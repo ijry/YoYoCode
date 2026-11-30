@@ -25,6 +25,7 @@ use crate::acp::types::{AcpEvent, ConnectionStatus, EventEnvelope, PromptInputBl
 use crate::acp::InternalEventBus;
 use crate::db::entities::conversation::ConversationStatus;
 use crate::db::service::conversation_service;
+use crate::db::service::message_queue_control_service;
 use crate::db::service::message_queue_service::{self, QueueItemInput};
 use crate::db::AppDatabase;
 use crate::models::agent::AgentType;
@@ -257,6 +258,72 @@ pub async fn worker(
     }
 }
 
+/// `TurnComplete` releases the in-memory gate before the lifecycle subscriber
+/// persists its queue completion. Both barriers must settle before recovery:
+/// sending after only the first one races admission's active-attempt check;
+/// copying a new session at that point snapshots unfinished execution state.
+async fn wait_for_turn_settlement(
+    state: Option<&Arc<RwLock<SessionState>>>,
+    db: &AppDatabase,
+    conversation_id: i32,
+    timeout: Duration,
+) -> Result<(), AcpError> {
+    let owner = conversation_id.to_string();
+    tokio::time::timeout(timeout, async {
+        loop {
+            let in_flight = if let Some(state) = state {
+                let s = state.read().await;
+                if s.conversation_id != Some(conversation_id) {
+                    return Err(AcpError::protocol("recovery conversation binding changed"));
+                }
+                // A denial may arrive after the recovery request was queued.
+                if crate::acp::approval_review::blocks_automatic_continuation(
+                    s.session_failures.values(),
+                ) {
+                    return Err(AcpError::protocol("automatic recovery blocked by approval denial"));
+                }
+                s.turn_in_flight
+            } else {
+                // A failed compact can lose its process entirely. The durable
+                // barrier still has to settle before a fresh session is made.
+                false
+            };
+            let control = message_queue_control_service::get_state(&db.conn, &owner)
+                .await
+                .map_err(|e| AcpError::protocol(format!("read recovery queue state: {e}")))?;
+            // Waiting must not overrule a Stop/Pause or take over a recovery
+            // already requested by the user while this worker was suspended.
+            if control.hold.is_some() {
+                return Err(AcpError::protocol("automatic recovery blocked by a manual queue hold"));
+            }
+            if control.active_attempt_id.is_none() {
+                // Until completion commits, error can still describe the
+                // PREVIOUS failed attempt, not the turn we are waiting for.
+                // A removed connection has no live failure records to inspect;
+                // completion preserves the approval error on the durable barrier.
+                if control.error.as_deref()
+                    .and_then(crate::acp::service_error::agent_error_code)
+                    .as_deref()
+                    == Some(crate::acp::service_error::APPROVAL_REVIEW_TURN_LIMIT_CODE)
+                {
+                    return Err(AcpError::protocol("automatic recovery blocked by approval denial"));
+                }
+                if !matches!(control.status.as_str(), "open" | "paused") {
+                    return Err(AcpError::protocol("another queue recovery already requested"));
+                }
+                if !in_flight {
+                    return Ok(());
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .map_err(|_| AcpError::protocol(
+        "turn-limit recovery timed out waiting for the live turn and durable queue attempt to settle",
+    ))?
+}
+
 enum CompactTurnOutcome {
     Completed,
     Failed,
@@ -357,21 +424,15 @@ async fn handle_compact_continuation(
         .get_state(&request.connection_id)
         .await
         .ok_or(AcpError::ProcessExited)?;
-    // The rejected turn is still settling when the handoff is made. Wait for
-    // its own TurnComplete before reading the event watermark, otherwise that
-    // event would be mistaken for the compaction's ending.
-    tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            let s = state.read().await;
-            if !s.turn_in_flight {
-                return;
-            }
-            drop(s);
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
-    })
-    .await
-    .map_err(|_| AcpError::protocol("rejected turn did not settle before compaction"))?;
+    // Settle BOTH barriers before subscribing/sending: the rejected turn's
+    // ending is not the compaction's, nor is its durable attempt reusable.
+    wait_for_turn_settlement(
+        Some(&state),
+        db,
+        request.conversation_id,
+        Duration::from_secs(10),
+    )
+    .await?;
 
     let (advertised, watermark) = {
         let s = state.read().await;
@@ -488,6 +549,17 @@ async fn handle_continuation(
     manager: &ConnectionManager,
     data_dir: &Path,
 ) -> Result<(), AcpError> {
+    let state = manager.get_state(&request.connection_id).await;
+    // This path also runs as fallback after a failed compact, including a dead
+    // process. Settle its durable completion before cancel/snapshot/create.
+    wait_for_turn_settlement(
+        state.as_ref(),
+        db,
+        request.conversation_id,
+        Duration::from_secs(10),
+    )
+    .await?;
+
     // Stop the rejected turn first. `cancel` already flips the row to
     // `Cancelled` and broadcasts the status change, so no UI is left showing
     // a session that can no longer make progress.
@@ -883,6 +955,303 @@ mod tests {
             }
             assert_eq!(rx.try_recv().unwrap().turn_started_at_ms, 102);
         }
+    }
+
+    #[tokio::test]
+    async fn compact_recovery_waits_for_durable_rejected_turn_settlement() {
+        use crate::db::service::message_queue_control_service as control;
+        use crate::db::test_helpers;
+
+        let db = test_helpers::fresh_in_memory_db().await;
+        let folder = test_helpers::seed_folder(&db, "/tmp/compact-settlement").await;
+        let cid = test_helpers::seed_conversation(&db, folder, AgentType::Codex).await;
+        let owner = cid.to_string();
+        let manager = ConnectionManager::new();
+        let mut commands = manager
+            .insert_test_connection_live("conn-limit", AgentType::Codex, None, EventEmitter::Noop)
+            .await;
+        let state = manager.get_state("conn-limit").await.unwrap();
+        {
+            let mut s = state.write().await;
+            s.conversation_id = Some(cid);
+            s.folder_id = Some(folder);
+            // TurnComplete has already cleared the live gate, but its
+            // lifecycle subscriber has not committed complete_attempt yet.
+            s.turn_in_flight = false;
+        }
+        let rejected =
+            control::begin_attempt(&db.conn, &owner, "conn-limit", "user-turn", "{}", None)
+                .await
+                .unwrap();
+        let request = ContinuationRequest {
+            conversation_id: cid,
+            connection_id: "conn-limit".into(),
+            agent_type: AgentType::Codex,
+            working_dir: "/tmp/compact-settlement".into(),
+            folder_id: folder,
+            owner_window_label: "test-window".into(),
+            selection: ConversationSelection::default(),
+            turn_started_at_ms: 100,
+            emitter: EventEmitter::Noop,
+        };
+        let bus = InternalEventBus::new(Arc::new(crate::acp::EventBusMetrics::default()));
+        let recover = handle_compact_continuation(&request, &db, &manager, Path::new("."), &bus);
+        let lifecycle = async {
+            // Hold the durable barrier long enough for the worker to observe
+            // it. There must not be a compact command before this commit.
+            tokio::time::sleep(Duration::from_millis(75)).await;
+            assert!(commands.try_recv().is_err());
+            control::complete_attempt(
+                &db.conn,
+                &control::QueueTurnCompletion {
+                    attempt_id: rejected.id,
+                    owner_id: owner.clone(),
+                    success: false,
+                    cancelled: false,
+                    user_cancelled: false,
+                    error: Some(failure_record().details.unwrap()),
+                },
+            )
+            .await
+            .unwrap();
+            let command = tokio::time::timeout(Duration::from_secs(2), commands.recv())
+                .await
+                .expect("compact must be sent after durable settlement")
+                .unwrap();
+            let crate::acp::connection::ConnectionCommand::Prompt { blocks, .. } = command else {
+                panic!("expected compact prompt");
+            };
+            assert!(matches!(&blocks[..], [PromptInputBlock::Text { text }] if text == "/compact"));
+            let attempt = control::get_state(&db.conn, &owner)
+                .await
+                .unwrap()
+                .active_attempt_id
+                .expect("compact owns its own durable attempt");
+            control::complete_attempt(
+                &db.conn,
+                &control::QueueTurnCompletion {
+                    attempt_id: attempt,
+                    owner_id: owner.clone(),
+                    success: true,
+                    cancelled: false,
+                    user_cancelled: false,
+                    error: None,
+                },
+            )
+            .await
+            .unwrap();
+            let seq = {
+                let mut s = state.write().await;
+                s.turn_in_flight = false;
+                s.event_seq += 1;
+                s.event_seq
+            };
+            bus.send(Arc::new(EventEnvelope {
+                seq,
+                connection_id: "conn-limit".into(),
+                payload: AcpEvent::TurnComplete {
+                    session_id: "session".into(),
+                    stop_reason: "end_turn".into(),
+                    agent_type: "codex".into(),
+                },
+            }));
+        };
+        let (result, ()) = tokio::join!(recover, lifecycle);
+        result.expect("recovery must not race the lifecycle DB completion");
+        let items = message_queue_service::list(&db.conn, &owner).await.unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].id, format!("system:turn-limit-continue:{cid}:100"));
+        assert!(control::can_drain(&db.conn, &owner).await.unwrap());
+        assert!(
+            commands.try_recv().is_err(),
+            "only one compact command is sent"
+        );
+    }
+
+    #[tokio::test]
+    async fn settlement_waits_for_the_live_gate_even_without_a_durable_attempt() {
+        let db = crate::db::test_helpers::fresh_in_memory_db().await;
+        let state = Arc::new(RwLock::new(failed_state()));
+        state.write().await.turn_in_flight = true;
+        let wait = wait_for_turn_settlement(Some(&state), &db, 42, Duration::from_secs(1));
+        tokio::pin!(wait);
+        assert!(tokio::time::timeout(Duration::from_millis(40), &mut wait)
+            .await
+            .is_err());
+        state.write().await.turn_in_flight = false;
+        wait.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn settlement_timeout_preserves_the_active_durable_attempt() {
+        use crate::db::service::message_queue_control_service as control;
+        // A timeout can cancel an SQLx query and replace its connection. Use
+        // production-like disk SQLite: replacing :memory: loses its schema.
+        let dir = tempfile::tempdir().unwrap();
+        let db = crate::db::test_helpers::fresh_disk_db(dir.path()).await;
+        let state = Arc::new(RwLock::new(failed_state()));
+        let active = control::begin_attempt(&db.conn, "42", "conn-limit", "user", "{}", None)
+            .await
+            .unwrap();
+        let before = control::get_state(&db.conn, "42").await.unwrap();
+        let error = wait_for_turn_settlement(Some(&state), &db, 42, Duration::from_millis(40))
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("durable queue attempt"));
+        let after = control::get_state(&db.conn, "42").await.unwrap();
+        assert_eq!(after.active_attempt_id.as_deref(), Some(active.id.as_str()));
+        assert_eq!(after.revision, before.revision);
+    }
+
+    #[tokio::test]
+    async fn settlement_rechecks_manual_pause_and_approval_denial_while_waiting() {
+        use crate::db::service::message_queue_control_service as control;
+        for block in ["manual-pause", "approval-denial"] {
+            let db = crate::db::test_helpers::fresh_in_memory_db().await;
+            let state = Arc::new(RwLock::new(failed_state()));
+            let active = control::begin_attempt(&db.conn, "42", "conn-limit", "user", "{}", None)
+                .await
+                .unwrap();
+            let wait = wait_for_turn_settlement(Some(&state), &db, 42, Duration::from_secs(1));
+            tokio::pin!(wait);
+            assert!(tokio::time::timeout(Duration::from_millis(40), &mut wait)
+                .await
+                .is_err());
+            if block == "manual-pause" {
+                control::pause_queue(&db.conn, "42").await.unwrap();
+            } else {
+                let failure = crate::acp::approval_review::turn_limit_failure("late-denial");
+                state
+                    .write()
+                    .await
+                    .session_failures
+                    .insert(failure.id.clone(), failure);
+            }
+            let before = control::get_state(&db.conn, "42").await.unwrap();
+            wait.await
+                .expect_err("automatic recovery must respect a late user/safety block");
+            let after = control::get_state(&db.conn, "42").await.unwrap();
+            assert_eq!(after.active_attempt_id.as_deref(), Some(active.id.as_str()));
+            assert_eq!(after.hold, before.hold);
+            assert_eq!(after.revision, before.revision);
+        }
+    }
+
+    #[tokio::test]
+    async fn settlement_does_not_take_over_a_manually_requested_continuation() {
+        use crate::db::service::message_queue_control_service as control;
+        let db = crate::db::test_helpers::fresh_in_memory_db().await;
+        let state = Arc::new(RwLock::new(failed_state()));
+        let active = control::begin_attempt(&db.conn, "42", "conn-limit", "user", "{}", None)
+            .await
+            .unwrap();
+        control::complete_attempt(
+            &db.conn,
+            &control::QueueTurnCompletion {
+                attempt_id: active.id.clone(),
+                owner_id: "42".into(),
+                success: false,
+                cancelled: false,
+                user_cancelled: false,
+                error: Some("turn limit".into()),
+            },
+        )
+        .await
+        .unwrap();
+        control::request_continue(&db.conn, "42", &active.id)
+            .await
+            .unwrap();
+        let before = control::get_state(&db.conn, "42").await.unwrap();
+        wait_for_turn_settlement(Some(&state), &db, 42, Duration::from_secs(1))
+            .await
+            .expect_err("the manual recovery already owns admission");
+        let after = control::get_state(&db.conn, "42").await.unwrap();
+        assert_eq!(after.status, "resume_requested");
+        assert_eq!(after.revision, before.revision);
+    }
+
+    #[tokio::test]
+    async fn settlement_preserves_new_session_fallback_after_source_disconnect() {
+        use crate::db::service::message_queue_control_service as control;
+        let db = crate::db::test_helpers::fresh_in_memory_db().await;
+        let state = Arc::new(RwLock::new(failed_state()));
+        state.write().await.status = ConnectionStatus::Disconnected;
+        for source in [Some(&state), None] {
+            wait_for_turn_settlement(source, &db, 42, Duration::from_secs(1))
+                .await
+                .expect("a settled lost process must still allow a fresh-session fallback");
+        }
+        let active = control::begin_attempt(&db.conn, "42", "conn-limit", "user", "{}", None)
+            .await
+            .unwrap();
+        let approval = crate::acp::approval_review::turn_limit_failure("lost-process");
+        control::complete_attempt(
+            &db.conn,
+            &control::QueueTurnCompletion {
+                attempt_id: active.id,
+                owner_id: "42".into(),
+                success: false,
+                cancelled: false,
+                user_cancelled: false,
+                error: approval.details,
+            },
+        )
+        .await
+        .unwrap();
+        for source in [Some(&state), None] {
+            wait_for_turn_settlement(source, &db, 42, Duration::from_secs(1))
+                .await
+                .expect_err("a durable approval denial blocks recovery even without live state");
+        }
+    }
+
+    #[tokio::test]
+    async fn settlement_does_not_treat_a_previous_approval_error_as_the_current_failure() {
+        use crate::db::service::message_queue_control_service as control;
+        let db = crate::db::test_helpers::fresh_in_memory_db().await;
+        let state = Arc::new(RwLock::new(failed_state()));
+        let previous = control::begin_attempt(&db.conn, "42", "conn-limit", "previous", "{}", None)
+            .await
+            .unwrap();
+        let approval = crate::acp::approval_review::turn_limit_failure("previous-turn");
+        control::complete_attempt(
+            &db.conn,
+            &control::QueueTurnCompletion {
+                attempt_id: previous.id,
+                owner_id: "42".into(),
+                success: false,
+                cancelled: false,
+                user_cancelled: false,
+                error: approval.details,
+            },
+        )
+        .await
+        .unwrap();
+        // An explicit later user turn is admitted over the error pause. The
+        // old error stays on the barrier until THIS attempt is completed.
+        let current = control::begin_attempt(&db.conn, "42", "conn-limit", "user", "{}", None)
+            .await
+            .unwrap();
+        let wait = wait_for_turn_settlement(Some(&state), &db, 42, Duration::from_secs(1));
+        tokio::pin!(wait);
+        assert!(tokio::time::timeout(Duration::from_millis(40), &mut wait)
+            .await
+            .is_err());
+        control::complete_attempt(
+            &db.conn,
+            &control::QueueTurnCompletion {
+                attempt_id: current.id,
+                owner_id: "42".into(),
+                success: false,
+                cancelled: false,
+                user_cancelled: false,
+                error: failure_record().details,
+            },
+        )
+        .await
+        .unwrap();
+        wait.await
+            .expect("only the current turn's durable failure can block its recovery");
     }
 
     #[test]
