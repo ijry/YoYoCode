@@ -1,4 +1,3 @@
-use crate::acp::temp_reclaim as codeg_temp_reclaim;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -306,29 +305,6 @@ pub async fn acp_clear_binary_cache(
         .await
         .map_err(|e| AppCommandError::task_execution_failed(e.to_string()))?;
     Ok(Json(()))
-}
-
-pub async fn acp_scan_leaked_temp(
-) -> Result<Json<codeg_temp_reclaim::LeakedTempScan>, AppCommandError> {
-    let result = acp_commands::acp_scan_leaked_temp()
-        .await
-        .map_err(|e| AppCommandError::task_execution_failed(e.to_string()))?;
-    Ok(Json(result))
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AcpReclaimLeakedTempParams {
-    pub paths: Vec<String>,
-}
-
-pub async fn acp_reclaim_leaked_temp(
-    Json(params): Json<AcpReclaimLeakedTempParams>,
-) -> Result<Json<codeg_temp_reclaim::LeakedTempReclaim>, AppCommandError> {
-    let result = acp_commands::acp_reclaim_leaked_temp(params.paths)
-        .await
-        .map_err(|e| AppCommandError::task_execution_failed(e.to_string()))?;
-    Ok(Json(result))
 }
 
 #[derive(Deserialize)]
@@ -843,6 +819,10 @@ pub struct AcpUpdateAgentEnvParams {
     pub enabled: bool,
     pub env: BTreeMap<String, String>,
     pub model_provider_id: Option<i32>,
+    #[serde(default)]
+    pub model_provider_protocol: Option<crate::models::model_provider::ProviderProtocol>,
+    #[serde(default)]
+    pub model_provider_model: Option<String>,
 }
 
 pub async fn acp_update_agent_env(
@@ -855,7 +835,11 @@ pub async fn acp_update_agent_env(
         params.agent_type,
         params.enabled,
         params.env,
-        params.model_provider_id,
+        acp_commands::ProviderBindingRequest::from_args(
+            params.model_provider_id,
+            params.model_provider_protocol,
+            params.model_provider_model,
+        ),
         db,
         &state.connection_manager,
         &state.data_dir,
@@ -1227,15 +1211,6 @@ pub async fn acp_validate_pi_command(
     )))
 }
 
-pub async fn acp_sync_antigravity_settings(
-    Extension(state): Extension<Arc<AppState>>,
-) -> Result<Json<crate::acp::connection::AntigravitySyncReport>, AppCommandError> {
-    let result = acp_commands::acp_sync_antigravity_settings_core(&state.db)
-        .await
-        .map_err(|e| AppCommandError::task_execution_failed(e.to_string()))?;
-    Ok(Json(result))
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AcpAntigravityLoginStartParams {
@@ -1285,11 +1260,11 @@ pub async fn acp_antigravity_login_cancel(
 
 pub async fn acp_antigravity_sign_out(
     Extension(state): Extension<Arc<AppState>>,
-) -> Result<Json<crate::acp::connection::AntigravitySyncReport>, AppCommandError> {
-    let result = acp_commands::acp_antigravity_sign_out_core(&state.db, &state.connection_manager)
+) -> Result<Json<()>, AppCommandError> {
+    acp_commands::acp_antigravity_sign_out_core(&state.db, &state.connection_manager)
         .await
         .map_err(|e| AppCommandError::task_execution_failed(e.to_string()))?;
-    Ok(Json(result))
+    Ok(Json(()))
 }
 
 #[derive(Deserialize)]
