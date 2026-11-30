@@ -30,7 +30,7 @@ pub struct TurnLimitContinuationSettings {
 impl Default for TurnLimitContinuationSettings {
     fn default() -> Self {
         Self {
-            mode: TurnLimitContinuationMode::NewSession,
+            mode: TurnLimitContinuationMode::Off,
         }
     }
 }
@@ -151,12 +151,12 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn default_is_new_session_and_round_trips_through_app_metadata() {
+    async fn default_is_off_and_round_trips_through_app_metadata() {
         let db = crate::db::test_helpers::fresh_in_memory_db().await;
         let config = TurnLimitContinuationRuntimeConfig::new();
-        assert_eq!(load_settings(&db.conn).await.mode, TurnLimitContinuationMode::NewSession);
+        assert_eq!(load_settings(&db.conn).await.mode, TurnLimitContinuationMode::Off);
         apply_persisted_config(&db.conn, &config).await;
-        assert_eq!(config.mode().await, TurnLimitContinuationMode::NewSession);
+        assert_eq!(config.mode().await, TurnLimitContinuationMode::Off);
 
         let saved = set_settings_core(
             &db.conn,
@@ -175,6 +175,24 @@ mod tests {
             .await
             .unwrap()
             .is_none());
+    }
+
+    #[tokio::test]
+    async fn invalid_settings_default_to_off() {
+        let db = crate::db::test_helpers::fresh_in_memory_db().await;
+        for raw in ["not json", r#"{"mode":"unknown"}"#] {
+            app_metadata_service::upsert_value(
+                &db.conn,
+                KEY_AUTO_CONTINUE_ON_TURN_LIMIT_MODE,
+                raw,
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                load_settings(&db.conn).await.mode,
+                TurnLimitContinuationMode::Off
+            );
+        }
     }
 
     #[tokio::test]

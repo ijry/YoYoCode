@@ -49,14 +49,14 @@ const CONTINUATION_PROMPT: &str = "请继续上面会话的工作。";
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TurnLimitContinuationMode {
-    Off,
     #[default]
+    Off,
     NewSession,
     Compact,
 }
 
-/// Hot-swappable recovery mode. Default to a new session: hitting the limit
-/// otherwise leaves the user with a dead session and no automatic recovery.
+/// Hot-swappable recovery mode. Automatic recovery is off unless the user
+/// explicitly enables it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TurnLimitContinuationConfig {
     pub mode: TurnLimitContinuationMode,
@@ -965,9 +965,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn runtime_config_defaults_to_new_session_and_is_hot_swappable() {
+    async fn runtime_config_defaults_to_off_and_is_hot_swappable() {
         let config = TurnLimitContinuationRuntimeConfig::new();
-        assert_eq!(config.mode().await, TurnLimitContinuationMode::NewSession);
+        assert_eq!(config.mode().await, TurnLimitContinuationMode::Off);
         config
             .set(TurnLimitContinuationConfig {
                 mode: TurnLimitContinuationMode::Compact,
