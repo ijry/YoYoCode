@@ -55,15 +55,13 @@ describe("TurnLimitContinuationSettingsSection", () => {
     await user.click(await screen.findByRole("combobox"))
     await user.click(
       await screen.findByRole("option", {
-        name: "Compact then continue (unverified)",
+        name: "Compact, then put the continuation at the front of the queue",
       })
     )
 
     await waitFor(() => expect(updateSettings).toHaveBeenCalledWith("compact"))
     expect(
-      await screen.findByText(
-        /Note: compaction keeps the same session and may not reset the provider's turn counter\./
-      )
+      await screen.findByText(/If the queue is paused, resume it manually\./)
     ).toBeInTheDocument()
   })
 
@@ -75,7 +73,7 @@ describe("TurnLimitContinuationSettingsSection", () => {
     await user.click(await screen.findByRole("combobox"))
     await user.click(
       await screen.findByRole("option", {
-        name: "Compact then continue (unverified)",
+        name: "Compact, then put the continuation at the front of the queue",
       })
     )
 

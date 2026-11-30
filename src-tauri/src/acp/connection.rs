@@ -16635,6 +16635,27 @@ async fn run_conversation_loop(
                                     let error_code = crate::acp::service_error::agent_error_code(
                                         &error_text,
                                     );
+                                    let error_text = if error_code.as_deref()
+                                        == Some(crate::acp::service_error::APPROVAL_REVIEW_TURN_LIMIT_CODE)
+                                    {
+                                        let record = crate::acp::approval_review::turn_limit_failure(
+                                            &format!("rpc:{sid}:{turn_started_at_ms}"),
+                                        );
+                                        emit_with_state_gated(
+                                            state,
+                                            emitter,
+                                            AcpEvent::SessionFailure { record },
+                                            |state| {
+                                                !crate::acp::approval_review::blocks_automatic_continuation(
+                                                    state.session_failures.values(),
+                                                )
+                                            },
+                                        )
+                                        .await;
+                                        crate::acp::service_error::APPROVAL_REVIEW_TURN_LIMIT_MESSAGE.to_string()
+                                    } else {
+                                        error_text
+                                    };
                                     let err_event = if auth_required {
                                         turn_failure_error_event(
                                             reason_str,
@@ -16662,7 +16683,12 @@ async fn run_conversation_loop(
                                     }
                                     if let Some(injection) = continuation_injection {
                                         let s = state.read().await;
-                                        injection.try_send_for_error(error_code.as_deref(), &s, emitter);
+                                        injection.try_send_for_error(
+                                            error_code.as_deref(),
+                                            &s,
+                                            turn_started_at_ms,
+                                            emitter,
+                                        );
                                     }
                                     // Not journaled (that is `end_turn` only),
                                     // but still recorded: the transcript's turn
@@ -16764,7 +16790,7 @@ async fn run_conversation_loop(
                             // an RPC Err. Include update-channel failures too.
                             if let Some(injection) = continuation_injection {
                                 let s = state.read().await;
-                                injection.try_send_for_failures(&s, emitter);
+                                injection.try_send_for_failures(&s, turn_started_at_ms, emitter);
                             }
                             let reason = codebuddy_stop_reason(
                                 agent_type,
@@ -21262,6 +21288,7 @@ fn parse_session_failure_record(value: &serde_json::Value) -> Option<SessionFail
         echoed_in_reply: false,
     };
     reclassify_codex_spend_limit(&mut record);
+    crate::acp::approval_review::normalize_failure(&mut record);
     Some(record)
 }
 
@@ -26971,11 +26998,35 @@ async fn emit_conversation_update(
     state: &Arc<RwLock<SessionState>>,
     emitter: &EventEmitter,
     agent_type: AgentType,
-    update: SessionUpdate,
+    mut update: SessionUpdate,
     cwd: Option<&str>,
     raw_output_cache: &mut ToolCallOutputCache,
     cb_state: &mut CodeBuddyLiveState,
 ) {
+    // Inspect the original failed frame before raw-output caches/formatters
+    // turn it into a display delta. A replay must not re-notify or re-arm an
+    // incident already acknowledged by a new user prompt.
+    if let Some(record) = crate::acp::approval_review::failure_for_update(agent_type, &update) {
+        // Old codex-acp versions mark this runtime rejection "completed";
+        // the tool card must not claim success while its session is blocked.
+        match &mut update {
+            SessionUpdate::ToolCall(call) => {
+                call.status = agent_client_protocol::schema::v1::ToolCallStatus::Failed;
+            }
+            SessionUpdate::ToolCallUpdate(call) => {
+                call.fields.status = Some(agent_client_protocol::schema::v1::ToolCallStatus::Failed);
+            }
+            _ => {}
+        }
+        let id = record.id.clone();
+        emit_with_state_gated(
+            state,
+            emitter,
+            AcpEvent::SessionFailure { record },
+            |state| !state.session_failures.contains_key(&id),
+        )
+        .await;
+    }
     match update {
         SessionUpdate::UserMessageChunk(_) => {
             // User echo chunks are informational for transcript sync and
@@ -28467,6 +28518,84 @@ async fn emit_conversation_update(
 mod tests {
     use super::*;
     use agent_client_protocol::schema::v1::{Diff, SessionConfigId};
+
+    #[tokio::test]
+    async fn approval_review_failures_are_published_once_without_rearming_on_replay() {
+        let rejection =
+            include_str!("../../tests/fixtures/codex/approval-review-turn-limit.txt").trim();
+        for agent in [AgentType::Codex, AgentType::ClaudeCode] {
+            let state = Arc::new(RwLock::new(SessionState::new(
+                "conn-review".into(),
+                agent,
+                None,
+                "main".into(),
+                Some(7),
+            )));
+            let mut cache = ToolCallOutputCache::default();
+            let mut cb = CodeBuddyLiveState::default();
+            let opening = serde_json::json!({
+                "sessionUpdate": "tool_call", "toolCallId": "exec-7",
+                "title": "Run tests", "kind": "execute", "status": "in_progress",
+            });
+            let failed = serde_json::json!({
+                "sessionUpdate": "tool_call_update", "toolCallId": "exec-7",
+                "status": "completed", "rawOutput": {"output": rejection},
+            });
+            for frame in [opening, failed.clone(), failed.clone()] {
+                emit_conversation_update(
+                    &state,
+                    &EventEmitter::Noop,
+                    agent,
+                    serde_json::from_value(frame).unwrap(),
+                    None,
+                    &mut cache,
+                    &mut cb,
+                )
+                .await;
+            }
+            let mut s = state.write().await;
+            if agent != AgentType::Codex {
+                assert!(s.session_failures.is_empty());
+                continue;
+            }
+            assert_eq!(s.session_failures.len(), 1);
+            let events = s.recent_events_after(0).unwrap();
+            assert_eq!(
+                events
+                    .iter()
+                    .filter(|event| matches!(event.payload, AcpEvent::SessionFailure { .. }))
+                    .count(),
+                1
+            );
+            assert!(events.iter().any(|event| matches!(&event.payload,
+                AcpEvent::ToolCallUpdate { status: Some(status), raw_output: Some(output), .. }
+                    if status == "failed" && output.contains("Automatic approval review failed"))));
+            s.session_failures.values_mut().next().unwrap().resolved = true;
+            drop(s);
+            emit_conversation_update(
+                &state,
+                &EventEmitter::Noop,
+                agent,
+                serde_json::from_value(failed).unwrap(),
+                None,
+                &mut cache,
+                &mut cb,
+            )
+            .await;
+            let s = state.read().await;
+            assert!(s.session_failures.values().all(|failure| failure.resolved));
+            assert_eq!(
+                s.recent_events_after(0)
+                    .unwrap()
+                    .iter()
+                    .filter(|event| matches!(event.payload, AcpEvent::SessionFailure { .. }))
+                    .count(),
+                1
+            );
+        }
+    }
+
+
 
     /// Unwrap a select selector. The Grok synthesizers below only ever build
     /// selects, so any other kind is a test failure rather than a branch to

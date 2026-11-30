@@ -249,7 +249,16 @@ pub async fn complete_attempt(
         .await?
         .ok_or_else(|| DbError::NotFound("queue attempt".into()))?;
     let recovery_of: Option<String> = attempt.try_get("", "recovery_of")?;
-    let open = completion.success || (completion.cancelled && recovery_of.is_none());
+    // A queued "continue" predates this denial and is not informed approval
+    // to replay the rejected action. A late cancellation cannot clear it either.
+    let approval_blocked = completion
+        .error
+        .as_deref()
+        .and_then(crate::acp::service_error::agent_error_code)
+        .as_deref()
+        == Some(crate::acp::service_error::APPROVAL_REVIEW_TURN_LIMIT_CODE);
+    let open = completion.success
+        || (!approval_blocked && completion.cancelled && recovery_of.is_none());
     let result_status = if completion.success {
         "completed"
     } else if completion.cancelled {
@@ -295,6 +304,7 @@ pub async fn complete_attempt(
     // 它出队后如果再次报错，队首就是普通消息，队列照旧停下来等人。
     // 显式手动暂停优先于队首「继续」指令，不能由报错自动清除。
     let auto_resumed = !open
+        && !approval_blocked
         && hold.as_deref() != Some(HOLD_MANUAL_PAUSE)
         && result_status == "failed"
         && next_pending_is_continue(&txn, &completion.owner_id)

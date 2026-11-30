@@ -13583,9 +13583,9 @@
     "title": "达到会话轮次上限时",
     "description": "当智能体因会话轮次上限被拒绝时，选择自动恢复方式。",
     "optionOff": "关闭",
-    "optionCompact": "压缩上下文后继续（未验证）",
+    "optionCompact": "压缩后将继续项置于队列首位",
     "optionNewSession": "在新会话中继续",
-    "compactWarning": "注意：压缩不会更换会话，可能不会重置服务商的轮次上限。",
+    "compactWarning": "先压缩旧会话，再把继续项放到队列首位；如果队列已暂停，需要手动恢复。",
     "saveFailed": "保存设置失败：{message}"
   },
   "AboutSettings": {

@@ -13544,9 +13544,9 @@
     "title": "When the session turn limit is hit",
     "description": "Choose how the backend recovers when a provider rejects a turn for reaching the session turn limit.",
     "optionOff": "Off",
-    "optionCompact": "Compact then continue (unverified)",
+    "optionCompact": "اضغط السياق ثم ضع المتابعة في مقدمة قائمة الانتظار",
     "optionNewSession": "Continue in a new session",
-    "compactWarning": "Note: compaction keeps the same session and may not reset the provider's turn counter.",
+    "compactWarning": "بعد ضغط الجلسة القديمة، تُضاف رسالة المتابعة إلى مقدمة قائمة الانتظار. إذا كانت القائمة متوقفة، يجب استئنافها يدويًا.",
     "saveFailed": "Failed to save setting: {message}"
   },
   "AboutSettings": {

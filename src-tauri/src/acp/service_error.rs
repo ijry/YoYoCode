@@ -37,6 +37,15 @@ use serde_json::Value;
 
 use crate::acp::js_text::is_js_blank;
 
+/// An approval reviewer is a separate execution gate, not a main-session limit.
+/// Never use this code to automatically replay an approval-rejected action.
+pub(crate) const APPROVAL_REVIEW_TURN_LIMIT_CODE: &str = "approval_review_turn_limit_exceeded";
+
+pub(crate) const APPROVAL_REVIEW_TURN_LIMIT_MESSAGE: &str =
+    "Execution was blocked because the approval service reached its model-turn limit. \
+The command was not executed; this is not a repository-permission error. \
+Restore the approval service, then explicitly review the action before retrying.";
+
 /// codex-acp 2.3.0's `INVALID_ENCRYPTED_CONTENT_MESSAGE`, word for word.
 pub(crate) const INVALID_ENCRYPTED_CONTENT_MESSAGE: &str =
     "The current provider can't read this thread's earlier reasoning, \
@@ -88,6 +97,9 @@ const SERVICE_ERROR_TYPES: &[&str] = &[
 /// encrypted-content check comes first and reads any JSON, as the adapter's
 /// does: its gateway shapes carry keys the envelope rule refuses.
 pub(crate) fn readable_service_error_message(text: &str) -> Option<String> {
+    if agent_error_code(text).as_deref() == Some(APPROVAL_REVIEW_TURN_LIMIT_CODE) {
+        return Some(APPROVAL_REVIEW_TURN_LIMIT_MESSAGE.to_string());
+    }
     if WORKSPACE_ROUTING_UNAVAILABLE_MESSAGES.contains(&text) {
         return Some(workspace_routing_unavailable_message(text));
     }
@@ -179,6 +191,9 @@ fn agent_error_code_in_text(text: &str, remaining: usize) -> Option<String> {
     if remaining == 0 {
         return None;
     }
+    if is_approval_review_turn_limit(text) {
+        return Some(APPROVAL_REVIEW_TURN_LIMIT_CODE.to_string());
+    }
     if let Ok(value) = serde_json::from_str::<Value>(text) {
         return agent_error_code_in_value(&value, remaining - 1);
     }
@@ -192,18 +207,36 @@ fn agent_error_code_in_text(text: &str, remaining: usize) -> Option<String> {
             return agent_error_code_in_value(&value, remaining - 1);
         }
     }
-    // Newer adapters replace the envelope with error.message. Recognize only
-    // this provider's specific bilingual limit advice, never /compact alone.
+    has_session_turn_limit_advice(text).then(|| "session_turn_limit_exceeded".to_string())
+}
+
+/// Only the execution runtime's fail-closed rejection qualifies. A command
+/// printing a log/fixture starts with its ordinary execution-result envelope,
+/// not this prefix; quoted tool/user data is not an error carrier either.
+pub(crate) fn is_approval_review_turn_limit(text: &str) -> bool {
+    let text = text.trim();
+    let text = text.strip_prefix("ACP protocol error: ").unwrap_or(text);
+    let text = text.strip_prefix("Internal error: ").unwrap_or(text);
+    ["exec_command", "shell_command"]
+        .iter()
+        .any(|tool| text.starts_with(&format!("{tool} failed: CreateProcess {{ message:")))
+        && text.contains("Rejected(")
+        && text.contains("This action was rejected due to unacceptable risk.")
+        && text.contains("Reason: Automatic approval review failed:")
+        && has_session_turn_limit_advice(text)
+}
+
+fn has_session_turn_limit_advice(text: &str) -> bool {
+    // Match the provider's specific limit advice, never /compact alone.
     let has_turn_count = |prefix: &str, suffix: &str| {
         text.split_once(prefix)
             .and_then(|(_, rest)| rest.split_once(suffix))
             .is_some_and(|(count, _)| count.parse::<u64>().is_ok_and(|count| count > 0))
     };
-    (text.contains("/compact")
+    text.contains("/compact")
         && text.contains("/new")
         && (has_turn_count("This conversation has reached ", " model turns.")
-            || has_turn_count("当前会话模型已回复 ", " 轮，达到上限。")))
-    .then(|| "session_turn_limit_exceeded".to_string())
+            || has_turn_count("当前会话模型已回复 ", " 轮，达到上限。"))
 }
 
 fn agent_error_code_in_value(value: &Value, remaining: usize) -> Option<String> {
@@ -214,6 +247,26 @@ fn agent_error_code_in_value(value: &Value, remaining: usize) -> Option<String> 
         return agent_error_code_in_text(text, remaining - 1);
     }
     let error = value.get("error").unwrap_or(value);
+    // A gateway may label the outer request as a main-session limit even
+    // though its actual message is an execution-approval rejection. Preserve
+    // that safety boundary before considering an outer code or auto-recovery.
+    for carrier in [
+        error.get("message"),
+        error.get("data"),
+        error.get("details"),
+        error
+            .get("metadata")
+            .and_then(|metadata| metadata.get("raw")),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if agent_error_code_in_value(carrier, remaining - 1).as_deref()
+            == Some(APPROVAL_REVIEW_TURN_LIMIT_CODE)
+        {
+            return Some(APPROVAL_REVIEW_TURN_LIMIT_CODE.to_string());
+        }
+    }
     if let Some(code) = error.get("code").and_then(Value::as_str) {
         if !code.is_empty() {
             return Some(code.to_string());
@@ -645,4 +698,64 @@ mod tests {
             assert_eq!(agent_error_code(text).as_deref(), *want, "{text:?}");
         }
     }
+
+    #[test]
+    fn approval_review_limit_is_not_a_main_session_limit() {
+        let rejection =
+            include_str!("../../tests/fixtures/codex/approval-review-turn-limit.txt").trim();
+        let cases = [
+            rejection.to_string(),
+            format!("ACP protocol error: {rejection}"),
+            format!("Internal error: {rejection}"),
+            json!(rejection).to_string(),
+            json!({"message": rejection}).to_string(),
+            json!({"error": {"message": rejection}}).to_string(),
+            json!({"error": {"code": "session_turn_limit_exceeded", "message": rejection}}).to_string(),
+            json!({"error": {"code": "session_turn_limit_exceeded", "metadata": {"raw": rejection}}})
+                .to_string(),
+            format!(
+                "Internal error: {}: {{\"requestId\":\"test\"}}",
+                json!({"data": rejection})
+            ),
+        ];
+        for text in cases {
+            assert_eq!(
+                agent_error_code(&text).as_deref(),
+                Some("approval_review_turn_limit_exceeded"),
+                "approval refusal must not enter ordinary auto-continuation: {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn approval_review_limit_has_an_actionable_explanation() {
+        let rejection =
+            include_str!("../../tests/fixtures/codex/approval-review-turn-limit.txt").trim();
+        for text in [
+            rejection.to_string(),
+            json!({"error": {"message": rejection}}).to_string(),
+        ] {
+            let message = readable_service_error_message(&text)
+                .expect("a review-service limit must not read as missing repository permissions");
+            assert!(message.contains("approval service"), "{message}");
+            assert!(message.contains("not executed"), "{message}");
+        }
+    }
+
+    #[test]
+    fn quoted_review_failures_and_real_permission_denials_are_not_main_turn_limits() {
+        let rejection =
+            include_str!("../../tests/fixtures/codex/approval-review-turn-limit.txt").trim();
+        for text in [
+            json!({"toolResult": rejection}).to_string(),
+            "exec_command failed: CreateProcess { message: \"Access is denied. (os error 5)\" }"
+                .to_string(),
+            "This action was rejected due to unacceptable risk. The user declined execution."
+                .to_string(),
+            "Automatic approval review failed: temporary network failure.".to_string(),
+        ] {
+            assert_eq!(agent_error_code(&text), None, "{text}");
+        }
+    }
+
 }

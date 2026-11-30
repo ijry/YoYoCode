@@ -5,11 +5,11 @@
 //! `session_turn_limit_exceeded`. `connection.rs` extracts that code onto the
 //! `AcpEvent::Error` or reads it from a terminal AIR failure, then hands a
 //! [`ContinuationRequest`] to this module through
-//! [`ContinuationInjection`]. The worker here does what the UI's "continue in
-//! a new session" button does, but without a client: settle the old row,
-//! create a fresh session with the OLD selector state (so the model is the
-//! same), and auto-send the continuation prompt. Both frontends only render
-//! the events this flow already emits.
+//! [`ContinuationInjection`]. The worker here does what the UI's continuation
+//! action does, but without a client: compact mode persists a priority queue
+//! item, while the fallback settles the old row, creates a fresh session with
+//! the OLD selector state (so the model is the same), and sends its prompt.
+//! Both frontends only render the events this flow already emits.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -25,11 +25,13 @@ use crate::acp::types::{AcpEvent, ConnectionStatus, EventEnvelope, PromptInputBl
 use crate::acp::InternalEventBus;
 use crate::db::entities::conversation::ConversationStatus;
 use crate::db::service::conversation_service;
+use crate::db::service::message_queue_service::{self, QueueItemInput};
 use crate::db::AppDatabase;
 use crate::models::agent::AgentType;
 use crate::models::ConversationSelection;
 use crate::web::event_bridge::{
-    emit_event, ConversationChange, EventEmitter, CONVERSATION_CHANGED_EVENT,
+    emit_event, ConversationChange, EventEmitter, MessageQueueChange, CONVERSATION_CHANGED_EVENT,
+    MESSAGE_QUEUE_CHANGED_EVENT,
 };
 
 /// The provider code this module reacts to.
@@ -41,12 +43,10 @@ pub const TURN_LIMIT_EXCEEDED_CODE: &str = "session_turn_limit_exceeded";
 const CONTINUATION_PROMPT: &str = "请继续上面会话的工作。";
 
 /// What to do when a provider rejects a turn for hitting the session's turn
-/// limit. `Compact` keeps the same session and auto-sends the continuation
-/// after the compaction turn; it is offered as unverified because compaction
+/// limit. `Compact` keeps the same session and queues the continuation at the
+/// front of the persisted queue after compaction; it is offered as unverified because compaction
 /// has no mechanism here to reset a provider-side turn counter.
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize,
-)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TurnLimitContinuationMode {
     Off,
@@ -99,6 +99,10 @@ pub struct ContinuationRequest {
     /// The OLD session's live selector state, so the new session runs on the
     /// same model. Passed as one-shot client values to the new session.
     pub selection: ConversationSelection,
+    /// Stable identity of the rejected user turn. The same turn can report
+    /// its limit through both the RPC error and a terminal failure record, but
+    /// a later prompt in the same conversation must be eligible again.
+    pub turn_started_at_ms: u64,
     pub emitter: EventEmitter,
 }
 
@@ -120,9 +124,17 @@ impl ContinuationInjection {
         &self,
         code: Option<&str>,
         state: &SessionState,
+        turn_started_at_ms: u64,
         emitter: &EventEmitter,
     ) {
-        if code != Some(TURN_LIMIT_EXCEEDED_CODE) {
+        if code != Some(TURN_LIMIT_EXCEEDED_CODE)
+            || state.suppress_turn_limit_continuation
+            || crate::acp::approval_review::blocks_automatic_continuation(
+                state.session_failures.values(),
+            )
+        {
+            // Recovery prompts must not recursively recover themselves, and
+            // no limit may replay an approval-rejected command.
             return;
         }
         let (Some(conversation_id), Some(folder_id)) = (state.conversation_id, state.folder_id)
@@ -144,6 +156,7 @@ impl ContinuationInjection {
             folder_id,
             owner_window_label: state.owner_window_label.clone(),
             selection: crate::acp::selection::selection_snapshot(state),
+            turn_started_at_ms,
             emitter: emitter.clone(),
         });
     }
@@ -151,7 +164,12 @@ impl ContinuationInjection {
     /// Terminal failures may arrive in response metadata OR on the update
     /// channel. The live state merges both and settles old failures when the
     /// next user turn starts, so inspect only its unresolved terminal records.
-    pub(crate) fn try_send_for_failures(&self, state: &SessionState, emitter: &EventEmitter) {
+    pub(crate) fn try_send_for_failures(
+        &self,
+        state: &SessionState,
+        turn_started_at_ms: u64,
+        emitter: &EventEmitter,
+    ) {
         let code = state
             .session_failures
             .values()
@@ -167,7 +185,7 @@ impl ContinuationInjection {
                             .filter(|code| code == TURN_LIMIT_EXCEEDED_CODE)
                     })
             });
-        self.try_send_for_error(code.as_deref(), state, emitter);
+        self.try_send_for_error(code.as_deref(), state, turn_started_at_ms, emitter);
     }
 
     /// Never block the error path: the event must still be emitted and the
@@ -195,10 +213,11 @@ pub async fn worker(
     bus: Arc<InternalEventBus>,
     config: TurnLimitContinuationRuntimeConfig,
 ) {
-    // One continuation per failed conversation: a provider may emit the same
-    // rejection more than once for one turn. Never removed — a compaction that
-    // fails to reset the provider counter must not loop forever.
-    let mut handled = HashSet::<i32>::new();
+    // One continuation per rejected turn: a provider may emit the same
+    // rejection through multiple paths for one turn. Do not key this only by
+    // conversation, because a user may stop and submit a later turn in that
+    // same conversation which hits the limit again.
+    let mut handled = HashSet::<(String, u64)>::new();
     while let Some(request) = rx.recv().await {
         let mode = config.mode().await;
         if mode == TurnLimitContinuationMode::Off {
@@ -208,10 +227,15 @@ pub async fn worker(
             );
             continue;
         }
-        if !handled.insert(request.conversation_id) {
+        if !claim_continuation(
+            &mut handled,
+            &request.connection_id,
+            request.turn_started_at_ms,
+        ) {
             tracing::debug!(
-                "[turn-limit-continuation] already recovered conversation {}",
-                request.conversation_id
+                "[turn-limit-continuation] already recovered connection {} turn {}",
+                request.connection_id,
+                request.turn_started_at_ms
             );
             continue;
         }
@@ -318,9 +342,10 @@ async fn wait_for_compaction_turn(
 }
 
 /// The `compact` mode: send the agent's compact command on the SAME session,
-/// wait for that turn, then auto-send the continuation prompt. Compaction here
-/// does not reset a provider-side turn counter, so a failed/absent command
-/// falls back to the `new_session` path rather than sending into a full context.
+/// wait for that turn, then queue the continuation prompt at the front of the
+/// persisted queue. Compaction here does not reset a provider-side turn
+/// counter, so a failed/absent command falls back to the `new_session` path
+/// rather than sending into a full context.
 async fn handle_compact_continuation(
     request: &ContinuationRequest,
     db: &AppDatabase,
@@ -352,11 +377,9 @@ async fn handle_compact_continuation(
         let s = state.read().await;
         (s.available_commands.clone(), s.event_seq)
     };
-    let Some(command) = crate::work_task::compact::resolve_compact_command(
-        None,
-        request.agent_type,
-        &advertised,
-    ) else {
+    let Some(command) =
+        crate::work_task::compact::resolve_compact_command(None, request.agent_type, &advertised)
+    else {
         tracing::warn!(
             "[turn-limit-continuation] no compact command for {:?}; falling back to a new session",
             request.agent_type
@@ -367,15 +390,14 @@ async fn handle_compact_continuation(
     // Subscribe BEFORE the send: the turn can finish the instant it is queued.
     let mut rx = bus.subscribe();
     manager
-        .send_prompt_linked(
+        .send_turn_limit_recovery_prompt(
             db,
             &request.connection_id,
             vec![PromptInputBlock::Text {
                 text: command.clone(),
             }],
-            Some(request.folder_id),
-            Some(request.conversation_id),
-            None,
+            request.folder_id,
+            request.conversation_id,
         )
         .await?;
     tracing::info!(
@@ -398,19 +420,66 @@ async fn handle_compact_continuation(
         .map_err(|e| AcpError::protocol(format!("read old conversation: {e}")))?
         .title
         .unwrap_or_else(|| format!("session {}", request.conversation_id));
-    manager
-        .send_prompt_linked(
-            db,
-            &request.connection_id,
-            vec![PromptInputBlock::Text {
-                text: build_continuation_prompt(&title, request.conversation_id),
-            }],
-            Some(request.folder_id),
-            Some(request.conversation_id),
-            None,
-        )
-        .await?;
+    let owner_id = request.conversation_id.to_string();
+    let inserted = message_queue_service::enqueue_front_once(
+        &db.conn,
+        &owner_id,
+        continuation_queue_item(&title, request.conversation_id, request.turn_started_at_ms),
+    )
+    .await
+    .map_err(|e| AcpError::protocol(format!("queue continuation prompt: {e}")))?;
+    if inserted {
+        let items = message_queue_service::list(&db.conn, &owner_id)
+            .await
+            .map_err(|e| AcpError::protocol(format!("read continuation queue: {e}")))?;
+        emit_event(
+            &request.emitter,
+            MESSAGE_QUEUE_CHANGED_EVENT,
+            MessageQueueChange {
+                owner_id: owner_id.clone(),
+                origin: "backend-turn-limit".into(),
+                items,
+            },
+        );
+        manager.notify_message_queue(request.conversation_id);
+        tracing::info!(
+            "[turn-limit-continuation] queued continuation for conversation {}",
+            request.conversation_id
+        );
+    } else {
+        tracing::debug!(
+            "[turn-limit-continuation] continuation already queued or settled for conversation {}",
+            request.conversation_id
+        );
+    }
     Ok(())
+}
+
+fn claim_continuation(
+    handled: &mut HashSet<(String, u64)>,
+    connection_id: &str,
+    turn_started_at_ms: u64,
+) -> bool {
+    handled.insert((connection_id.to_owned(), turn_started_at_ms))
+}
+
+fn continuation_queue_item(
+    title: &str,
+    conversation_id: i32,
+    turn_started_at_ms: u64,
+) -> QueueItemInput {
+    QueueItemInput {
+        id: format!("system:turn-limit-continue:{conversation_id}:{turn_started_at_ms}"),
+        draft_json: serde_json::json!({
+            "blocks": [{
+                "type": "text",
+                "text": build_continuation_prompt(title, conversation_id),
+            }]
+        })
+        .to_string(),
+        mode_id: None,
+        adopt_send_time_mode: true,
+    }
 }
 
 async fn handle_continuation(
@@ -422,7 +491,10 @@ async fn handle_continuation(
     // Stop the rejected turn first. `cancel` already flips the row to
     // `Cancelled` and broadcasts the status change, so no UI is left showing
     // a session that can no longer make progress.
-    if let Err(e) = manager.cancel(&db.conn, &request.connection_id, false).await {
+    if let Err(e) = manager
+        .cancel(&db.conn, &request.connection_id, false)
+        .await
+    {
         tracing::warn!(
             "[turn-limit-continuation] could not cancel {}: {e}",
             request.connection_id
@@ -541,15 +613,14 @@ async fn handle_continuation(
     .map_err(|_| AcpError::InitializeTimeout)??;
 
     manager
-        .send_prompt_linked(
+        .send_turn_limit_recovery_prompt(
             db,
             &spawned.connection_id,
             vec![PromptInputBlock::Text {
                 text: build_continuation_prompt(&title, request.conversation_id),
             }],
-            Some(folder_id),
-            Some(new_id),
-            None,
+            folder_id,
+            new_id,
         )
         .await?;
     tracing::info!(
@@ -593,7 +664,7 @@ mod tests {
         let mut state = failed_state();
         let record = failure_record();
         state.session_failures.insert(record.id.clone(), record);
-        injection.try_send_for_failures(&state, &EventEmitter::Noop);
+        injection.try_send_for_failures(&state, 100, &EventEmitter::Noop);
         let request = rx
             .try_recv()
             .expect("terminal AIR failures must reach the recovery worker");
@@ -618,7 +689,7 @@ mod tests {
         for record in [warning, resolved, other] {
             let mut state = failed_state();
             state.session_failures.insert(record.id.clone(), record);
-            injection.try_send_for_failures(&state, &EventEmitter::Noop);
+            injection.try_send_for_failures(&state, 100, &EventEmitter::Noop);
             assert!(rx.try_recv().is_err());
         }
     }
@@ -631,7 +702,7 @@ mod tests {
         let mut record = failure_record();
         record.title = record.details.take().unwrap();
         state.session_failures.insert(record.id.clone(), record);
-        injection.try_send_for_failures(&state, &EventEmitter::Noop);
+        injection.try_send_for_failures(&state, 100, &EventEmitter::Noop);
         assert_eq!(rx.try_recv().unwrap().conversation_id, 42);
     }
 
@@ -644,17 +715,202 @@ mod tests {
         record.title = "This conversation has reached 100 model turns. Run /compact to continue with a summarized context, or /new to start a new session.".into();
         record.details = None;
         state.session_failures.insert(record.id.clone(), record);
-        injection.try_send_for_failures(&state, &EventEmitter::Noop);
+        injection.try_send_for_failures(&state, 100, &EventEmitter::Noop);
         assert_eq!(rx.try_recv().unwrap().conversation_id, 42);
     }
 
+    #[test]
+    fn an_unresolved_approval_rejection_blocks_all_automatic_turn_limit_recovery() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let injection = ContinuationInjection::new(tx);
+        let mut state = failed_state();
+        let mut approval = failure_record();
+        approval.id = "review:exec-7".into();
+        approval.title = "Execution approval failed".into();
+        approval.details =
+            Some(r#"{"error":{"code":"approval_review_turn_limit_exceeded"}}"#.into());
+        state.session_failures.insert(approval.id.clone(), approval);
+        let main = failure_record();
+        state.session_failures.insert(main.id.clone(), main);
+        injection.try_send_for_error(
+            Some(TURN_LIMIT_EXCEEDED_CODE),
+            &state,
+            100,
+            &EventEmitter::Noop,
+        );
+        injection.try_send_for_failures(&state, 100, &EventEmitter::Noop);
+        assert!(
+            rx.try_recv().is_err(),
+            "automatic continuation would replay an approval-rejected action"
+        );
+        state
+            .session_failures
+            .get_mut("review:exec-7")
+            .unwrap()
+            .resolved = true;
+        injection.try_send_for_failures(&state, 100, &EventEmitter::Noop);
+        assert_eq!(rx.try_recv().unwrap().conversation_id, 42);
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn automatic_recovery_turn_cannot_recover_itself_but_later_user_can() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let injection = ContinuationInjection::new(tx);
+        let mut state = failed_state();
+        state.suppress_turn_limit_continuation = true;
+        let failure = failure_record();
+        state.session_failures.insert(failure.id.clone(), failure);
+        injection.try_send_for_error(
+            Some(TURN_LIMIT_EXCEEDED_CODE),
+            &state,
+            101,
+            &EventEmitter::Noop,
+        );
+        injection.try_send_for_failures(&state, 101, &EventEmitter::Noop);
+        assert!(
+            rx.try_recv().is_err(),
+            "automatic recovery must not recursively recover itself"
+        );
+
+        state.suppress_turn_limit_continuation = false;
+        injection.try_send_for_failures(&state, 102, &EventEmitter::Noop);
+        assert_eq!(rx.try_recv().unwrap().turn_started_at_ms, 102);
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn prompt_admission_marks_only_automatic_recovery_and_resets_for_a_user() {
+        use crate::db::test_helpers;
+        for origin in [
+            "direct-recovery",
+            "queued-recovery",
+            "ordinary-queue",
+            "manual-recovery",
+        ] {
+            let db = test_helpers::fresh_in_memory_db().await;
+            let folder = test_helpers::seed_folder(&db, "/tmp/recovery-boundary").await;
+            let cid = test_helpers::seed_conversation(&db, folder, AgentType::Codex).await;
+            let manager = ConnectionManager::new();
+            let mut commands = manager
+                .insert_test_connection_live(
+                    "conn-limit",
+                    AgentType::Codex,
+                    None,
+                    EventEmitter::Noop,
+                )
+                .await;
+            let state = manager.get_state("conn-limit").await.unwrap();
+            {
+                let mut state = state.write().await;
+                state.conversation_id = Some(cid);
+                state.folder_id = Some(folder);
+            }
+            let blocks = || {
+                vec![PromptInputBlock::Text {
+                    text: "/compact".into(),
+                }]
+            };
+            match origin {
+                "direct-recovery" => manager
+                    .send_turn_limit_recovery_prompt(&db, "conn-limit", blocks(), folder, cid)
+                    .await
+                    .unwrap(),
+                "manual-recovery" => manager
+                    .send_manual_queued_prompt(
+                        &db,
+                        "conn-limit",
+                        blocks(),
+                        folder,
+                        cid,
+                        None,
+                        "queue-system:turn-limit-continue:42:100".into(),
+                    )
+                    .await
+                    .unwrap(),
+                _ => manager
+                    .send_queued_prompt(
+                        &db,
+                        "conn-limit",
+                        blocks(),
+                        folder,
+                        cid,
+                        None,
+                        if origin == "queued-recovery" {
+                            "queue-system:turn-limit-continue:42:100"
+                        } else {
+                            "queue-user-queued-work"
+                        }
+                        .into(),
+                    )
+                    .await
+                    .unwrap(),
+            };
+            assert!(commands.try_recv().is_ok());
+            let automatic = matches!(origin, "direct-recovery" | "queued-recovery");
+            assert_eq!(
+                state.read().await.suppress_turn_limit_continuation,
+                automatic,
+                "{origin}"
+            );
+
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            let injection = ContinuationInjection::new(tx);
+            {
+                let current = state.read().await;
+                injection.try_send_for_error(
+                    Some(TURN_LIMIT_EXCEEDED_CODE),
+                    &current,
+                    101,
+                    &EventEmitter::Noop,
+                );
+            }
+            assert_eq!(rx.try_recv().is_err(), automatic, "{origin}");
+
+            // An actual later admission replaces the policy: this is not a
+            // permanent connection-wide ban on recovery after compaction.
+            state.write().await.turn_in_flight = false;
+            manager.send_prompt("conn-limit", blocks()).await.unwrap();
+            assert!(!state.read().await.suppress_turn_limit_continuation);
+            {
+                let current = state.read().await;
+                injection.try_send_for_error(
+                    Some(TURN_LIMIT_EXCEEDED_CODE),
+                    &current,
+                    102,
+                    &EventEmitter::Noop,
+                );
+            }
+            assert_eq!(rx.try_recv().unwrap().turn_started_at_ms, 102);
+        }
+    }
+
+    #[test]
+    fn same_conversation_can_recover_again_for_a_new_turn() {
+        let mut handled = HashSet::new();
+
+        assert!(claim_continuation(&mut handled, "conn-limit", 100));
+        assert!(
+            !claim_continuation(&mut handled, "conn-limit", 100),
+            "duplicate error paths for one turn must still be coalesced"
+        );
+        assert!(
+            claim_continuation(&mut handled, "conn-limit", 101),
+            "a later user turn in the same conversation must be recoverable"
+        );
+    }
     #[test]
     fn an_unbound_session_does_not_request_recovery() {
         let (tx, mut rx) = mpsc::unbounded_channel();
         let injection = ContinuationInjection::new(tx);
         let mut state = failed_state();
         state.conversation_id = None;
-        injection.try_send_for_error(Some(TURN_LIMIT_EXCEEDED_CODE), &state, &EventEmitter::Noop);
+        injection.try_send_for_error(
+            Some(TURN_LIMIT_EXCEEDED_CODE),
+            &state,
+            100,
+            &EventEmitter::Noop,
+        );
         assert!(rx.try_recv().is_err());
     }
 
@@ -686,6 +942,18 @@ mod tests {
             wait_for_compaction_turn(&mut rx, &state, "conn-limit", 10).await,
             CompactTurnOutcome::Failed
         ));
+    }
+
+    #[test]
+    fn compact_continuation_is_persisted_as_a_priority_queue_prompt() {
+        let item = continuation_queue_item("My task", 42, 100);
+        assert_eq!(item.id, "system:turn-limit-continue:42:100");
+        assert!(item.adopt_send_time_mode);
+        let draft: serde_json::Value = serde_json::from_str(&item.draft_json).unwrap();
+        assert_eq!(
+            draft["blocks"][0]["text"],
+            "[My task](codeg://session/42) 请继续上面会话的工作。"
+        );
     }
 
     #[test]

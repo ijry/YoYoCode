@@ -6,9 +6,9 @@
  * the desktop settings page; mobile reaches the same value through the HTTP
  * mirror of the Tauri commands.
  *
- * "compact" is deliberately labelled unverified in the UI: compaction keeps
- * the same agent session and there is no code path here that resets a
- * provider-side turn counter. It may still be the user's preferred attempt.
+ * "compact" keeps the same session and puts its continuation at the front
+ * of the persisted queue. A paused queue still requires manual resumption;
+ * compaction does not guarantee a reset of the provider-side turn counter.
  */
 
 import { useCallback, useEffect, useState } from "react"

@@ -13544,9 +13544,9 @@
     "title": "When the session turn limit is hit",
     "description": "Choose how the backend recovers when a provider rejects a turn for reaching the session turn limit.",
     "optionOff": "Off",
-    "optionCompact": "Compact then continue (unverified)",
+    "optionCompact": "Compactar e colocar a continuação no início da fila",
     "optionNewSession": "Continue in a new session",
-    "compactWarning": "Note: compaction keeps the same session and may not reset the provider's turn counter.",
+    "compactWarning": "A sessão anterior é compactada e a continuação é colocada no início da fila. Se a fila estiver pausada, retome-a manualmente.",
     "saveFailed": "Failed to save setting: {message}"
   },
   "AboutSettings": {

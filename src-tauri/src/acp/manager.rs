@@ -1507,6 +1507,7 @@ impl ConnectionManager {
         receipt: Option<crate::acp::prompt_receipt::PromptReceipt>,
         // The token of a `RewindHold` this prompt is the edited message for.
         hold_token: Option<&str>,
+        suppress_turn_limit_continuation: bool,
     ) -> Result<(), AcpError> {
         // Reject an empty prompt BEFORE touching the concurrency gate. An empty
         // prompt produces no turn — and thus no `TurnComplete` to clear the gate
@@ -1575,6 +1576,9 @@ impl ConnectionManager {
             }
             s.rewind_hold = None;
             s.turn_in_flight = true;
+            // Bound to this admitted turn under the same gate: a failed or
+            // competing send cannot suppress another user prompt.
+            s.suppress_turn_limit_continuation = suppress_turn_limit_continuation;
         }
         permit.send(ConnectionCommand::Prompt {
             blocks,
@@ -1607,7 +1611,7 @@ impl ConnectionManager {
     ) -> Result<(), AcpError> {
         let prompt_lock = self.clone_prompt_lock(conn_id).await?;
         let _guard = prompt_lock.lock_owned().await;
-        self.send_prompt_inner(conn_id, blocks, None, Vec::new(), None, None, None)
+        self.send_prompt_inner(conn_id, blocks, None, Vec::new(), None, None, None, false)
             .await
     }
 
@@ -1650,6 +1654,37 @@ impl ConnectionManager {
         .await
     }
 
+    /// A prompt sent by turn-limit recovery must not recursively recover its
+    /// own rejection. The policy is attached atomically at prompt admission,
+    /// not held across a future that can finish before the turn settles.
+    pub(crate) async fn send_turn_limit_recovery_prompt(
+        &self,
+        db: &AppDatabase,
+        conn_id: &str,
+        blocks: Vec<PromptInputBlock>,
+        folder_id: i32,
+        conversation_id: i32,
+    ) -> Result<Option<i32>, AcpError> {
+        self.send_prompt_linked_full(
+            db,
+            conn_id,
+            blocks,
+            Some(folder_id),
+            Some(conversation_id),
+            None,
+            None,
+            Vec::new(),
+            None,
+            None,
+            None,
+            None,
+            None,
+            true,
+            true,
+        )
+        .await
+    }
+
     /// As [`send_prompt_linked`], plus an optional `client_message_id`: the
     /// id the sending UI assigned to its own optimistic user turn. When the
     /// user prompt is broadcast as [`AcpEvent::UserMessage`] (for cross-client
@@ -1684,6 +1719,7 @@ impl ConnectionManager {
             None,
             None,
             true,
+            false,
         )
         .await
     }
@@ -1714,6 +1750,7 @@ impl ConnectionManager {
             None,
             None,
             None,
+            false,
             false,
         )
         .await
@@ -1749,6 +1786,7 @@ impl ConnectionManager {
             None,
             None,
             None,
+            false,
             false,
         )
         .await
@@ -1822,6 +1860,12 @@ impl ConnectionManager {
         message_id: String,
         manual_override: bool,
     ) -> Result<Option<i32>, AcpError> {
+        // Queue dispatch namespaces the persisted item ID for the optimistic
+        // user message. Classify the item, not that transport-level prefix.
+        let suppress_turn_limit_continuation = !manual_override
+            && crate::db::service::message_queue_service::is_turn_limit_continuation(
+                message_id.strip_prefix("queue-").unwrap_or(&message_id),
+            );
         self.send_prompt_linked_full(
             db,
             conn_id,
@@ -1837,6 +1881,7 @@ impl ConnectionManager {
             Some(mode_id),
             None,
             manual_override,
+            suppress_turn_limit_continuation,
         )
         .await
     }
@@ -1848,7 +1893,7 @@ impl ConnectionManager {
         let blocks = vec![PromptInputBlock::Text { text:
             "继续之前因错误中断的任务。从中断处接着完成尚未完成的部分，不要重新执行已完成操作，也不要开始待发送队列中的后续任务。".into() }];
         self.send_prompt_linked_full(db, conn_id, blocks, Some(folder_id), Some(conversation_id),
-            None, Some(format!("queue-resume-{}", uuid::Uuid::new_v4())), Vec::new(), None, None, None, Some(None), Some(failed_attempt.to_owned()), false).await
+            None, Some(format!("queue-resume-{}", uuid::Uuid::new_v4())), Vec::new(), None, None, None, Some(None), Some(failed_attempt.to_owned()), false, false).await
     }
 
     /// As [`send_prompt_linked`], plus `internal_suffix`: Codeg-authored
@@ -1882,6 +1927,7 @@ impl ConnectionManager {
             None,
             None,
             false,
+            false,
         )
         .await
     }
@@ -1908,6 +1954,7 @@ impl ConnectionManager {
         // a picked queue row). Only such a send may be admitted through an
         // error pause; an automatic queue drain must never lift it.
         manual_override: bool,
+        suppress_turn_limit_continuation: bool,
     ) -> Result<Option<i32>, AcpError> {
         // Reject an empty prompt up front, BEFORE any side effects: linking /
         // creating the conversation row, flipping it to InProgress, or emitting
@@ -2547,6 +2594,7 @@ impl ConnectionManager {
                 reply_token,
                 receipt,
                 hold_token.as_deref(),
+                suppress_turn_limit_continuation,
             )
             .await
         {
@@ -2949,6 +2997,7 @@ impl ConnectionManager {
             None,
             None,
             true,
+            false,
         )
         .await
     }
@@ -8958,6 +9007,7 @@ mod tests {
             None,
             None,
             None,
+            false,
         );
         let res = tokio::time::timeout(std::time::Duration::from_millis(50), fut).await;
         assert!(
@@ -8996,18 +9046,18 @@ mod tests {
 
         let (blocks, user) = prompt(Some("optimistic-other"));
         let other = mgr
-            .send_prompt_inner(conn_id, blocks, user, Vec::new(), None, None, None)
+            .send_prompt_inner(conn_id, blocks, user, Vec::new(), None, None, None, false)
             .await;
         assert!(matches!(other, Err(AcpError::TurnInProgress)));
         let (blocks, user) = prompt(None);
         let anonymous = mgr
-            .send_prompt_inner(conn_id, blocks, user, Vec::new(), None, None, None)
+            .send_prompt_inner(conn_id, blocks, user, Vec::new(), None, None, None, false)
             .await;
         assert!(matches!(anonymous, Err(AcpError::TurnInProgress)));
         assert!(!state.read().await.turn_in_flight);
 
         let (blocks, user) = prompt(Some("optimistic-edit"));
-        mgr.send_prompt_inner(conn_id, blocks, user, Vec::new(), None, None, None)
+        mgr.send_prompt_inner(conn_id, blocks, user, Vec::new(), None, None, None, false)
             .await
             .expect("the edited message is admitted");
         let s = state.read().await;

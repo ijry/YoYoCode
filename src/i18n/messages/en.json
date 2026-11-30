@@ -13583,9 +13583,9 @@
     "title": "When the session turn limit is hit",
     "description": "Choose how the backend recovers when a provider rejects a turn for reaching the session turn limit.",
     "optionOff": "Off",
-    "optionCompact": "Compact then continue (unverified)",
+    "optionCompact": "Compact, then put the continuation at the front of the queue",
     "optionNewSession": "Continue in a new session",
-    "compactWarning": "Note: compaction keeps the same session and may not reset the provider's turn counter.",
+    "compactWarning": "Compacts the old session, then puts the continuation at the front of the queue. If the queue is paused, resume it manually.",
     "saveFailed": "Failed to save setting: {message}"
   },
   "AboutSettings": {

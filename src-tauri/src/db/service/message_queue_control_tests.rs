@@ -132,6 +132,44 @@ async fn a_failed_turn_auto_resumes_when_the_queued_head_is_a_continue_instructi
 }
 
 #[tokio::test]
+async fn an_approval_review_limit_cannot_be_resumed_by_a_prequeued_continue() {
+    for error in [
+        include_str!("../../../tests/fixtures/codex/approval-review-turn-limit.txt").trim().to_string(),
+        r#"{"error":{"code":"approval_review_turn_limit_exceeded","message":"The command was not executed."}}"#.to_string(),
+    ] {
+        let db = test_helpers::fresh_in_memory_db().await;
+        save_draft(&db.conn, "B", &draft_with_text("继续之前因错误中断的任务。"))
+            .await;
+        let attempt = begin(&db.conn, None).await;
+        let mut completion = completed(&attempt, false, false);
+        completion.error = Some(error.clone());
+        let state = complete_attempt(&db.conn, &completion).await.unwrap();
+        assert_eq!(state.status, "paused", "an approval rejection requires a new informed decision");
+        assert_eq!(state.failed_attempt_id.as_deref(), Some(attempt.id.as_str()));
+        assert_eq!(state.error.as_deref(), Some(error.as_str()));
+        assert!(message_queue_service::claim_next(&db.conn, "42", "must-not-replay")
+            .await.unwrap().is_none());
+    }
+}
+
+#[tokio::test]
+async fn a_cancel_after_an_approval_rejection_still_cannot_auto_resume_the_queue() {
+    let db = test_helpers::fresh_in_memory_db().await;
+    save_draft(&db.conn, "B", &draft_with_text("继续。")).await;
+    let attempt = begin(&db.conn, None).await;
+    let mut completion = completed(&attempt, false, true);
+    completion.error = Some(r#"{"error":{"code":"approval_review_turn_limit_exceeded"}}"#.into());
+    let state = complete_attempt(&db.conn, &completion).await.unwrap();
+    assert_eq!(state.status, "paused");
+    assert!(
+        message_queue_service::claim_next(&db.conn, "42", "no-replay")
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
 async fn a_failed_turn_keeps_the_queue_paused_for_a_plain_head() {
     let db = test_helpers::fresh_in_memory_db().await;
     save_draft(&db.conn, "B", &draft_with_text("task A")).await;

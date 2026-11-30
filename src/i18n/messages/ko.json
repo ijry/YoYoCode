@@ -13544,9 +13544,9 @@
     "title": "When the session turn limit is hit",
     "description": "Choose how the backend recovers when a provider rejects a turn for reaching the session turn limit.",
     "optionOff": "Off",
-    "optionCompact": "Compact then continue (unverified)",
+    "optionCompact": "압축한 뒤 계속 항목을 대기열 맨 앞에 넣기",
     "optionNewSession": "Continue in a new session",
-    "compactWarning": "Note: compaction keeps the same session and may not reset the provider's turn counter.",
+    "compactWarning": "이전 세션을 압축한 다음 계속 항목을 대기열 맨 앞에 넣습니다. 대기열이 일시 중지된 경우 수동으로 다시 시작해야 합니다.",
     "saveFailed": "Failed to save setting: {message}"
   },
   "AboutSettings": {

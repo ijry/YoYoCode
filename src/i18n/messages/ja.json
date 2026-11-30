@@ -13544,9 +13544,9 @@
     "title": "When the session turn limit is hit",
     "description": "Choose how the backend recovers when a provider rejects a turn for reaching the session turn limit.",
     "optionOff": "Off",
-    "optionCompact": "Compact then continue (unverified)",
+    "optionCompact": "圧縮して続行項目をキューの先頭に置く",
     "optionNewSession": "Continue in a new session",
-    "compactWarning": "Note: compaction keeps the same session and may not reset the provider's turn counter.",
+    "compactWarning": "以前のセッションを圧縮し、続行項目をキューの先頭に置きます。キューが一時停止中の場合は手動で再開してください。",
     "saveFailed": "Failed to save setting: {message}"
   },
   "AboutSettings": {

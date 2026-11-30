@@ -13544,9 +13544,9 @@
     "title": "When the session turn limit is hit",
     "description": "Choose how the backend recovers when a provider rejects a turn for reaching the session turn limit.",
     "optionOff": "Off",
-    "optionCompact": "Compact then continue (unverified)",
+    "optionCompact": "Komprimieren und die Fortsetzung an den Anfang der Warteschlange stellen",
     "optionNewSession": "Continue in a new session",
-    "compactWarning": "Note: compaction keeps the same session and may not reset the provider's turn counter.",
+    "compactWarning": "Die alte Sitzung wird komprimiert; die Fortsetzung wird an den Anfang der Warteschlange gestellt. Bei pausierter Warteschlange ist ein manuelles Fortsetzen erforderlich.",
     "saveFailed": "Failed to save setting: {message}"
   },
   "AboutSettings": {

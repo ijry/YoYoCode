@@ -3,8 +3,8 @@ use std::collections::{HashMap, HashSet};
 use chrono::{DateTime, Utc};
 use sea_orm::{
     ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, Condition, ConnectionTrait,
-    DatabaseConnection, DatabaseTransaction, DbBackend, EntityTrait, QueryFilter, QueryOrder,
-    Set, Statement, TransactionTrait,
+    DatabaseConnection, DatabaseTransaction, DbBackend, EntityTrait, QueryFilter, QueryOrder, Set,
+    Statement, TransactionTrait,
 };
 use serde::Deserialize;
 
@@ -32,6 +32,11 @@ const SUBMITTED: &str = "submitted";
 const REMOVED: &str = "removed";
 const FAILED: &str = "failed";
 const UNCERTAIN: &str = "uncertain";
+const TURN_LIMIT_CONTINUATION_PREFIX: &str = "system:turn-limit-continue:";
+
+pub(crate) fn is_turn_limit_continuation(item_id: &str) -> bool {
+    item_id.starts_with(TURN_LIMIT_CONTINUATION_PREFIX)
+}
 
 fn to_item(m: message_queue_item::Model) -> MessageQueueItem {
     MessageQueueItem {
@@ -51,9 +56,7 @@ async fn list_on<C: ConnectionTrait>(
 ) -> Result<Vec<MessageQueueItem>, DbError> {
     let rows = message_queue_item::Entity::find()
         .filter(message_queue_item::Column::OwnerId.eq(owner_id))
-        .filter(
-            message_queue_item::Column::DeliveryState.is_not_in([SUBMITTED, REMOVED]),
-        )
+        .filter(message_queue_item::Column::DeliveryState.is_not_in([SUBMITTED, REMOVED]))
         .order_by_asc(message_queue_item::Column::SortOrder)
         .order_by_asc(message_queue_item::Column::Id)
         .all(conn)
@@ -204,14 +207,31 @@ pub async fn save(
         .iter()
         .filter(|row| matches!(row.delivery_state.as_str(), CLAIMED | SENDING))
         .collect();
+    // Backend-created recovery prompts are priority items. A stale client may
+    // not know about them yet, so retain them and keep them immediately after
+    // live claims instead of letting a whole-queue save delete or reorder them.
+    let priority: Vec<&message_queue_item::Model> = rows
+        .iter()
+        .filter(|row| {
+            is_turn_limit_continuation(&row.item_uid)
+                && !matches!(
+                    row.delivery_state.as_str(),
+                    CLAIMED | SENDING | SUBMITTED | REMOVED
+                )
+        })
+        .collect();
     let retained: HashSet<&str> = items.iter().map(|item| item.id.as_str()).collect();
     for row in &rows {
         // Scheduled rows are only touched through the schedule/remove patch
         // APIs: a legacy full save that omits one keeps it (and its time)
         // instead of deleting it, and removed ids stay tombstoned so a stale
-        // list cannot resurrect them.
-        if !matches!(row.delivery_state.as_str(), CLAIMED | SENDING | SUBMITTED | REMOVED)
-            && row.scheduled_at.is_none()
+        // list cannot resurrect them. Backend recovery prompts are likewise
+        // retained until explicitly removed by the user.
+        if !matches!(
+            row.delivery_state.as_str(),
+            CLAIMED | SENDING | SUBMITTED | REMOVED
+        ) && row.scheduled_at.is_none()
+            && !is_turn_limit_continuation(&row.item_uid)
             && !retained.contains(row.item_uid.as_str())
         {
             message_queue_item::Entity::delete_by_id(row.id)
@@ -226,9 +246,21 @@ pub async fn save(
         active.update(&txn).await?;
     }
     let mut position = protected.len() as i32;
+    for row in priority {
+        let mut active: message_queue_item::ActiveModel = row.clone().into();
+        active.sort_order = Set(position);
+        active.update(&txn).await?;
+        position += 1;
+    }
     for item in items {
+        if is_turn_limit_continuation(&item.id) {
+            continue;
+        }
         if let Some(row) = existing.get(item.id.as_str()) {
-            if matches!(row.delivery_state.as_str(), CLAIMED | SENDING | SUBMITTED | REMOVED) {
+            if matches!(
+                row.delivery_state.as_str(),
+                CLAIMED | SENDING | SUBMITTED | REMOVED
+            ) {
                 continue;
             }
             let changed = row.draft_json != item.draft_json
@@ -305,9 +337,7 @@ pub async fn claim_next(
     let now = Utc::now();
     let head = message_queue_item::Entity::find()
         .filter(message_queue_item::Column::OwnerId.eq(owner_id))
-        .filter(
-            message_queue_item::Column::DeliveryState.is_not_in([SUBMITTED, REMOVED, PAUSED]),
-        )
+        .filter(message_queue_item::Column::DeliveryState.is_not_in([SUBMITTED, REMOVED, PAUSED]))
         // Individually paused rows are transparent to automatic delivery.
         // A pending message whose schedule has not arrived is transparent:
         // the head skips it so ordinary messages keep flowing. Failed,
@@ -665,6 +695,79 @@ pub async fn enqueue(
     Ok(())
 }
 
+/// Insert one backend priority item after live claims and before all other
+/// queue entries. The stable id makes retries idempotent; an existing row,
+/// including a tombstone, is never resurrected by an automatic retry.
+pub async fn enqueue_front_once(
+    conn: &DatabaseConnection,
+    owner_id: &str,
+    item: QueueItemInput,
+) -> Result<bool, DbError> {
+    if item.id.is_empty() {
+        return Err(DbError::Validation(
+            "queue item ids must be non-empty".into(),
+        ));
+    }
+    let txn = write_transaction(conn).await?;
+    if message_queue_item::Entity::find()
+        .filter(message_queue_item::Column::OwnerId.eq(owner_id))
+        .filter(message_queue_item::Column::ItemUid.eq(&item.id))
+        .one(&txn)
+        .await?
+        .is_some()
+    {
+        txn.commit().await?;
+        return Ok(false);
+    }
+    let rows = message_queue_item::Entity::find()
+        .filter(message_queue_item::Column::OwnerId.eq(owner_id))
+        .filter(message_queue_item::Column::DeliveryState.is_not_in([SUBMITTED, REMOVED]))
+        .order_by_asc(message_queue_item::Column::SortOrder)
+        .order_by_asc(message_queue_item::Column::Id)
+        .all(&txn)
+        .await?;
+    let now = Utc::now();
+    let mut position = 0i32;
+    for row in rows
+        .iter()
+        .filter(|row| matches!(row.delivery_state.as_str(), CLAIMED | SENDING))
+    {
+        let mut active: message_queue_item::ActiveModel = row.clone().into();
+        active.sort_order = Set(position);
+        active.update(&txn).await?;
+        position += 1;
+    }
+    let insert_position = position;
+    for row in rows
+        .iter()
+        .filter(|row| !matches!(row.delivery_state.as_str(), CLAIMED | SENDING))
+    {
+        let mut active: message_queue_item::ActiveModel = row.clone().into();
+        active.sort_order = Set(position + 1);
+        active.update(&txn).await?;
+        position += 1;
+    }
+    message_queue_item::ActiveModel {
+        id: NotSet,
+        owner_id: Set(owner_id.into()),
+        item_uid: Set(item.id),
+        draft_json: Set(item.draft_json),
+        mode_id: Set(item.mode_id),
+        adopt_send_time_mode: Set(item.adopt_send_time_mode),
+        scheduled_at: Set(None),
+        sort_order: Set(insert_position),
+        delivery_state: Set(PENDING.into()),
+        claim_token: Set(None),
+        last_error: Set(None),
+        created_at: Set(now),
+        updated_at: Set(now),
+    }
+    .insert(&txn)
+    .await?;
+    txn.commit().await?;
+    Ok(true)
+}
+
 /// Move one pending or paused item between ordinary and scheduled, keeping its id,
 /// body, attachments, mode and pause. Other states (in flight, failed,
 /// uncertain, settled or removed) is rejected so the time can never change
@@ -786,9 +889,7 @@ pub async fn remove(
 /// conversation. Due-but-unclaimed items are excluded: the periodic scan
 /// already covers them, and returning them here would wake the drainer in a
 /// tight loop while an owner is busy or paused.
-pub async fn next_schedule(
-    conn: &DatabaseConnection,
-) -> Result<Option<DateTime<Utc>>, DbError> {
+pub async fn next_schedule(conn: &DatabaseConnection) -> Result<Option<DateTime<Utc>>, DbError> {
     let row = message_queue_item::Entity::find()
         .filter(message_queue_item::Column::DeliveryState.eq(PENDING))
         .filter(message_queue_item::Column::ScheduledAt.gt(Utc::now()))
@@ -817,6 +918,54 @@ mod tests {
             mode_id: None,
             adopt_send_time_mode: false,
         }
+    }
+
+    #[tokio::test]
+    async fn priority_continuation_is_inserted_once_after_active_items_and_survives_stale_save() {
+        let db = test_helpers::fresh_in_memory_db().await;
+        save(
+            &db.conn,
+            "42",
+            vec![item("a", "A"), item("b", "B"), item("c", "C")],
+        )
+        .await
+        .unwrap();
+        let active = claim_next(&db.conn, "42", "claim-a")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(active.item.id, "a");
+
+        let continuation = item("system:turn-limit-continue:42", "继续");
+        assert!(enqueue_front_once(&db.conn, "42", continuation.clone())
+            .await
+            .unwrap());
+        assert!(!enqueue_front_once(&db.conn, "42", continuation)
+            .await
+            .unwrap());
+
+        let items = list(&db.conn, "42").await.unwrap();
+        assert_eq!(
+            items
+                .iter()
+                .map(|item| item.id.as_str())
+                .collect::<Vec<_>>(),
+            ["a", "system:turn-limit-continue:42", "b", "c"]
+        );
+        assert_eq!(items[0].delivery_state.as_deref(), Some("claimed"));
+
+        // A stale client sends the old whole-queue snapshot after the backend
+        // has inserted its recovery prompt. The system row must not disappear.
+        let saved = save(&db.conn, "42", vec![item("b", "B"), item("c", "C")])
+            .await
+            .unwrap();
+        assert_eq!(
+            saved
+                .iter()
+                .map(|item| item.id.as_str())
+                .collect::<Vec<_>>(),
+            ["a", "system:turn-limit-continue:42", "b", "c"]
+        );
     }
 
     #[tokio::test]
