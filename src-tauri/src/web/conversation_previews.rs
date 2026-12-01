@@ -7,12 +7,13 @@ use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, DbErr, Statement, 
 use serde::Serialize;
 use tokio::sync::Notify;
 
+use super::preview_activity::PreviewActivity;
 use super::preview_projection::{PreviewProjection, ProjectedPreview};
-use crate::acp::types::ConnectionStatus;
 use crate::acp::AcpEvent;
 
-pub const PREVIEW_INTERVAL: Duration = Duration::from_millis(300);
+pub const PREVIEW_INTERVAL: Duration = Duration::from_millis(100);
 pub const MAX_PREVIEW_IDS: usize = 4096;
+const PERSIST_DEBOUNCE: Duration = Duration::from_millis(500);
 const IDLE_CACHE_LIMIT: usize = 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -21,6 +22,9 @@ pub struct ConversationPreview {
     pub text: String,
     pub kind: &'static str,
     pub revision: u64,
+    pub stream_id: u64,
+    pub offset: u64,
+    pub active: bool,
 }
 
 impl From<ProjectedPreview> for ConversationPreview {
@@ -28,8 +32,11 @@ impl From<ProjectedPreview> for ConversationPreview {
         Self {
             conversation_id: value.conversation_id,
             text: value.text,
-            kind: "text",
+            kind: value.kind,
             revision: value.revision,
+            stream_id: value.stream_id,
+            offset: value.offset,
+            active: value.active,
         }
     }
 }
@@ -37,6 +44,7 @@ impl From<ProjectedPreview> for ConversationPreview {
 #[derive(Default)]
 pub struct PreviewHub {
     projection: Mutex<PreviewProjection>,
+    activity: Mutex<PreviewActivity>,
     database: OnceLock<DatabaseConnection>,
     flush_wake: Arc<Notify>,
     flush_gate: tokio::sync::Mutex<()>,
@@ -58,7 +66,7 @@ impl PreviewHub {
                     _ = checkpoint.tick() => {},
                     _ = wake.notified() => {
                         // Coalesce simultaneous turn endings into one database transaction.
-                        tokio::time::sleep(PREVIEW_INTERVAL).await;
+                        tokio::time::sleep(PERSIST_DEBOUNCE).await;
                     }
                 }
                 let Some(hub) = weak.upgrade() else {
@@ -71,39 +79,18 @@ impl PreviewHub {
         });
     }
 
-    /// Called under the canonical SessionState event lock: revisions follow event order.
-    /// Only visible MAIN-thread assistant text is captured; never reasoning or tool output.
+    /// Called under the canonical session lock. No full attach or transcript reads.
     pub fn observe(&self, id: i32, event: &AcpEvent) {
-        match event {
-            AcpEvent::ContentDelta {
-                text,
-                parent_tool_use_id: None,
-            } => {
-                self.projection
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .append(id, text);
-            }
-            AcpEvent::StatusChanged {
-                status: ConnectionStatus::Prompting,
-            } => {
-                self.projection
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .begin_turn(id);
-            }
-            AcpEvent::TurnComplete { .. }
-            | AcpEvent::Error { terminal: true, .. }
-            | AcpEvent::StatusChanged {
-                status: ConnectionStatus::Disconnected,
-            } => {
-                self.projection
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .end_turn(id);
-                self.flush_wake.notify_one();
-            }
-            _ => {}
+        if id <= 0 {
+            return;
+        }
+        let flush = {
+            let mut activity = self.activity.lock().unwrap_or_else(|e| e.into_inner());
+            let mut projection = self.projection.lock().unwrap_or_else(|e| e.into_inner());
+            activity.observe(&mut projection, id, event)
+        };
+        if flush {
+            self.flush_wake.notify_one();
         }
     }
 
@@ -135,7 +122,7 @@ impl PreviewHub {
             // Bound SQL parameters, even when the visible list is large.
             for chunk in ids.chunks(400) {
                 let placeholders = vec!["?"; chunk.len()].join(",");
-                let sql = format!("SELECT c.id, p.text FROM conversation c LEFT JOIN conversation_preview p ON p.conversation_id = c.id WHERE c.deleted_at IS NULL AND c.id IN ({placeholders})");
+                let sql = format!("SELECT c.id, p.text, p.kind FROM conversation c LEFT JOIN conversation_preview p ON p.conversation_id = c.id WHERE c.deleted_at IS NULL AND c.id IN ({placeholders})");
                 for row in db
                     .query_all(Statement::from_sql_and_values(
                         DbBackend::Sqlite,
@@ -156,8 +143,17 @@ impl PreviewHub {
                             ConversationPreview {
                                 conversation_id: id,
                                 text,
-                                kind: "text",
+                                kind: match row.try_get::<String>("", "kind")?.as_str() {
+                                    "thinking" => "thinking",
+                                    "tool" => "tool",
+                                    "agent" => "agent",
+                                    "status" => "status",
+                                    _ => "text",
+                                },
                                 revision: 0,
+                                stream_id: 0,
+                                offset: 0,
+                                active: false,
                             },
                         );
                     }
@@ -192,8 +188,8 @@ impl PreviewHub {
             for row in &pending {
                 transaction.execute(Statement::from_sql_and_values(
                     DbBackend::Sqlite,
-                    "INSERT INTO conversation_preview (conversation_id, text) SELECT id, ? FROM conversation WHERE id = ? AND deleted_at IS NULL ON CONFLICT(conversation_id) DO UPDATE SET text = excluded.text",
-                    vec![row.text.clone().into(), row.conversation_id.into()],
+                    "INSERT INTO conversation_preview (conversation_id, text, kind) SELECT id, ?, ? FROM conversation WHERE id = ? AND deleted_at IS NULL ON CONFLICT(conversation_id) DO UPDATE SET text = excluded.text, kind = excluded.kind",
+                    vec![row.text.clone().into(), row.kind.into(), row.conversation_id.into()],
                 )).await?;
             }
             transaction.commit().await?;

@@ -8,6 +8,10 @@ pub struct ProjectedPreview {
     pub conversation_id: i32,
     pub text: String,
     pub revision: u64,
+    pub kind: &'static str,
+    pub stream_id: u64,
+    pub offset: u64,
+    pub active: bool,
 }
 
 struct Entry {
@@ -16,6 +20,7 @@ struct Entry {
     reset_on_text: bool,
     terminal: bool,
     dirty: bool,
+    source: String,
 }
 
 #[derive(Default)]
@@ -25,13 +30,47 @@ pub struct PreviewProjection {
     pins: HashMap<i32, usize>,
 }
 
+#[derive(Clone, Copy)]
+pub struct PreviewFragment<'a> {
+    pub kind: &'static str,
+    pub source: &'a str,
+    pub label: &'a str,
+    pub text: &'a str,
+    pub chunk: bool,
+}
+
 impl PreviewProjection {
+    #[cfg(test)]
     pub fn append(&mut self, id: i32, text: &str) {
+        self.fragment(
+            id,
+            PreviewFragment {
+                kind: "text",
+                source: "main",
+                label: "",
+                text,
+                chunk: true,
+            },
+        );
+    }
+
+    /// Chunks share a source; notices are separated even within the same source.
+    pub fn fragment(&mut self, id: i32, fragment: PreviewFragment<'_>) {
+        let PreviewFragment {
+            kind,
+            source,
+            label,
+            text,
+            chunk,
+        } = fragment;
         if id <= 0 || text.is_empty() {
             return;
         }
         let has_text = text.chars().any(|c| !c.is_whitespace() && !c.is_control());
-        if !has_text && !self.entries.contains_key(&id) {
+        if !has_text {
+            if let Some(entry) = self.entries.get_mut(&id) {
+                entry.pending_space = true;
+            }
             return;
         }
         let entry = self.entries.entry(id).or_insert_with(|| Entry {
@@ -39,62 +78,87 @@ impl PreviewProjection {
                 conversation_id: id,
                 text: String::new(),
                 revision: 0,
+                kind,
+                stream_id: self.revision + 1,
+                offset: 0,
+                active: true,
             },
             pending_space: false,
             reset_on_text: false,
             terminal: false,
             dirty: false,
+            source: String::new(),
         });
-        if !has_text {
-            entry.pending_space = true;
-            return;
-        }
-        let previous = entry.value.text.clone();
-        let mut tail = if entry.reset_on_text {
-            VecDeque::new()
-        } else {
-            entry.value.text.chars().collect()
-        };
         if entry.reset_on_text {
+            entry.value.text.clear();
+            entry.value.offset = 0;
+            entry.value.stream_id = self.revision + 1;
+            entry.source.clear();
             entry.pending_space = false;
         }
         entry.reset_on_text = false;
         entry.terminal = false;
-        for ch in text.chars() {
+        let boundary = !chunk || entry.source != source || entry.value.kind != kind;
+        let prefix = if boundary {
+            format!(
+                "{}{}",
+                if entry.value.text.is_empty() {
+                    ""
+                } else {
+                    " · "
+                },
+                label
+            )
+        } else {
+            String::new()
+        };
+        let mut tail: VecDeque<_> = entry.value.text.chars().collect();
+        for ch in prefix.chars().chain(text.chars()) {
             if ch.is_whitespace() {
                 entry.pending_space = true;
             } else if !ch.is_control() {
                 if entry.pending_space && !tail.is_empty() {
                     tail.push_back(' ');
+                    entry.value.offset += 1;
                 }
                 entry.pending_space = false;
                 tail.push_back(ch);
+                entry.value.offset += 1;
                 while tail.len() > PREVIEW_TEXT_LIMIT {
                     tail.pop_front();
                 }
             }
         }
         entry.value.text = tail.into_iter().collect::<String>().trim_start().to_owned();
-        if previous != entry.value.text {
-            self.revision += 1;
-            entry.value.revision = self.revision;
-            entry.dirty = true;
-        }
+        entry.source = source.chars().take(160).collect();
+        entry.value.kind = kind;
+        entry.value.active = true;
+        // The tail can be byte-identical for repeated tokens: the cursor must still advance.
+        self.revision += 1;
+        entry.value.revision = self.revision;
+        entry.dirty = true;
     }
 
     pub fn begin_turn(&mut self, id: i32) {
-        if let Some(entry) = self.entries.get_mut(&id) {
-            if entry.terminal {
-                entry.reset_on_text = true;
-            }
-            entry.terminal = false;
-        }
+        self.set_active(id, true);
     }
 
     pub fn end_turn(&mut self, id: i32) {
+        self.set_active(id, false);
+    }
+
+    pub fn set_active(&mut self, id: i32, active: bool) {
         if let Some(entry) = self.entries.get_mut(&id) {
-            entry.reset_on_text = true;
-            entry.terminal = true;
+            if entry.value.active != active {
+                self.revision += 1;
+                entry.value.revision = self.revision;
+                entry.value.active = active;
+                entry.dirty = true;
+            }
+            if !active {
+                entry.reset_on_text = true;
+            }
+            entry.terminal = !active;
         }
     }
 
@@ -165,6 +229,14 @@ impl PreviewProjection {
 mod tests {
     use super::*;
     #[test]
+    fn repeated_text_advances_even_when_the_bounded_tail_is_identical() {
+        let mut p = PreviewProjection::default();
+        p.append(1, &"a".repeat(128));
+        let cursor = p.changes(&[1], 0).0;
+        p.append(1, "a");
+        assert_eq!(p.changes(&[1], cursor).1.len(), 1);
+    }
+    #[test]
     fn coalesces_latest_values_and_scopes_revisions() {
         let mut p = PreviewProjection::default();
         p.append(1, "first");
@@ -195,7 +267,8 @@ mod tests {
         p.end_turn(1);
         p.append(1, "  ");
         assert_eq!(p.changes(&[1], 0).1[0].text, "finished");
-        assert!(p.changes(&[1], revision).1.is_empty());
+        assert_eq!(p.changes(&[1], revision).1[0].text, "finished");
+        assert!(!p.changes(&[1], revision).1[0].active);
         p.append(1, "next");
         assert_eq!(p.changes(&[1], revision).1[0].text, "next");
     }

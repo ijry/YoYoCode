@@ -6,6 +6,7 @@ pub mod conversation_previews;
 pub mod event_bridge;
 pub mod handlers;
 pub mod port_probe;
+mod preview_activity;
 mod preview_projection;
 pub mod proxy_auth;
 pub mod router;
