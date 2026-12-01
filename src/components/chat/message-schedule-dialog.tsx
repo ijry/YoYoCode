@@ -88,15 +88,13 @@ export function MessageScheduleDialog({
 
   useEffect(() => {
     if (!open) return
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- seed the form when its parent opens or retargets the dialog
     setOpenedAt(Date.now())
     const planned = initialAt ? isoToDateTimeLocalValue(initialAt) : null
     const parts = splitDateTimeLocalValue(planned ?? "")
     setDate(parts.date)
     setTime(parts.time)
     setCalendarOpen(false)
-    // `initialAt` seeds the fields but deliberately does not re-run this:
-    // while the dialog is open the inputs belong to the user.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialAt])
 
   const value = joinDateAndTime(date, time)

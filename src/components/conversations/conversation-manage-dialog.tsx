@@ -818,7 +818,9 @@ export function ConversationManageDialog({
           )
         )
         if (status === "completed") {
-          closeTabsForConversations(selectedConversations.map((conv) => conv.id))
+          closeTabsForConversations(
+            selectedConversations.map((conv) => conv.id)
+          )
         }
         toast.success(
           t("toastStatusUpdated", { count: selectedConversations.length })

@@ -800,6 +800,7 @@ function StoryboardPanel({
   )
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch the external episode and set its loading flag when the selection changes
     void reload()
   }, [reload])
 
@@ -826,6 +827,7 @@ function StoryboardPanel({
   )
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- load the external task list before subscribing to subsequent changes
     void reloadTasks()
     return subscribeComicChanged((changedFolder) => {
       if (changedFolder === folderId) {

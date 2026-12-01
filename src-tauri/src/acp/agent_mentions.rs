@@ -1137,7 +1137,7 @@ mod tests {
     fn the_renamed_scheme_routes_like_the_legacy_one() {
         for scheme in ["yoyocode", "codeg"] {
             let mut blocks = vec![PromptInputBlock::Text {
-                text: format!("ask [@Codex]({scheme}://agent/codex)").into(),
+                text: format!("ask [@Codex]({scheme}://agent/codex)"),
             }];
             append_agent_routes(&mut blocks, true);
             assert_eq!(blocks.len(), 2, "{scheme}");
@@ -1161,7 +1161,7 @@ mod tests {
     fn the_renamed_assistant_scheme_routes_like_the_legacy_one() {
         for scheme in ["yoyocode", "codeg"] {
             let mut blocks = vec![PromptInputBlock::Text {
-                text: format!("ask [@Reviewer]({scheme}://assistant/3)").into(),
+                text: format!("ask [@Reviewer]({scheme}://assistant/3)"),
             }];
             append_assistant_routes(&mut blocks, true);
             assert_eq!(blocks.len(), 2, "{scheme}");

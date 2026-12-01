@@ -410,7 +410,11 @@ export function QuickActions({ onSelect, agentType }: QuickActionsProps) {
   // open Experts, office cards open Office Tools — rather than injecting a
   // badge the agent can't act on.
   const notifyNotEnabled = useCallback(
-    (skillLabel: string, section: string, plugin?: { itemId: string } | null) => {
+    (
+      skillLabel: string,
+      section: string,
+      plugin?: { itemId: string } | null
+    ) => {
       if (plugin) {
         notifyNotEnabledViaHarness(skillLabel, "experts", plugin)
         return

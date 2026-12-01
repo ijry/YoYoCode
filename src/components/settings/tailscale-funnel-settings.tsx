@@ -210,6 +210,7 @@ export function TailscaleFunnelSettings({
 
   useEffect(() => {
     mounted.current = true
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial external status fetch; refresh sets its in-flight flag before awaiting the host
     void refresh()
     const onFocus = () => void refresh()
     window.addEventListener("focus", onFocus)

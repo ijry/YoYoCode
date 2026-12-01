@@ -51,7 +51,9 @@ vi.mock("@/lib/api", () => ({
   getTurnLimitContinuationSettings: vi.fn(async () => ({
     mode: "new_session" as const,
   })),
-  updateTurnLimitContinuationSettings: vi.fn(async (mode: string) => ({ mode })),
+  updateTurnLimitContinuationSettings: vi.fn(async (mode: string) => ({
+    mode,
+  })),
   updateSystemCloseBehaviorSettings: vi.fn(async (behavior: string) => ({
     behavior,
     tray_available: true,

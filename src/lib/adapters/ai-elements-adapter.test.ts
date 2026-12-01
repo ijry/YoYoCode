@@ -2364,7 +2364,8 @@ describe("extractUserResourcesFromText — codeg references stay inline", () => 
   // reading "linux.do" would look like the same thing listed twice.
   it("lists two pages of one site under it once", () => {
     const topic = "yoyocode://embedded/https%3A%2F%2Flinux.do%2Ft%2Ftopic%2F1"
-    const latest = "yoyocode://embedded/https%3A%2F%2Flinux.do%2Flatest%3Fpage%3D2"
+    const latest =
+      "yoyocode://embedded/https%3A%2F%2Flinux.do%2Flatest%3Fpage%3D2"
     const { resources } = extractUserResourcesFromText(
       `[Page screenshot](${topic}#a) [a.title](${latest}#b)`
     )
