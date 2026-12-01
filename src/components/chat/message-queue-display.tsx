@@ -574,7 +574,7 @@ export function MessageQueueDisplay({
     }
   }, [scheduleTarget, onScheduleItem])
 
-  // 折叠是展示透镜：相同 pending 文本的行并成一组（xN 徽标），任何行都不消失。
+  // 折叠是展示透镜：仅连续相同 pending 文本的行并成一组（xN 徽标），保持原序。
   // 拖拽在组级别进行，展开回真实行序交给既有 onReorder。useMemo 保持组对象
   // 引用稳定 —— Reorder 依赖 values 的引用一致性。
   const displayGroups = useMemo(

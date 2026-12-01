@@ -214,21 +214,21 @@ describe("foldQueueForDisplay", () => {
     ...extra,
   })
 
-  it("folds identical pending rows into one group with a copy count", () => {
+  it("folds consecutive identical pending rows into one group with a copy count", () => {
     const groups = foldQueueForDisplay(
       [
         row("a", "继续"),
-        row("b", "task A"),
+        row("b", "继续"),
         row("c", "继续"),
-        row("d", "继续"),
+        row("d", "task A"),
       ],
       null
     )
 
     expect(groups).toHaveLength(2)
     expect(groups[0].item.id).toBe("a")
-    expect(groups[0].copies.map((copy) => copy.id)).toEqual(["a", "c", "d"])
-    expect(groups[1].item.id).toBe("b")
+    expect(groups[0].copies.map((copy) => copy.id)).toEqual(["a", "b", "c"])
+    expect(groups[1].item.id).toBe("d")
     expect(groups[1].copies).toHaveLength(1)
   })
 
@@ -249,20 +249,64 @@ describe("foldQueueForDisplay", () => {
     expect(groups[0].copies).toHaveLength(1)
   })
 
-  it("preserves first-occurrence order for groups and standalone rows", () => {
+  it("keeps non-consecutive identical rows in their original positions", () => {
+    const queue = [
+      row("a", "task A"),
+      row("b", "继续"),
+      row("c", "task A"),
+      row("d", "继续"),
+    ]
+    const groups = foldQueueForDisplay(queue, null)
+
+    expect(groups.map((group) => group.item.id)).toEqual(["a", "b", "c", "d"])
+    expect(groups.every((group) => group.copies.length === 1)).toBe(true)
+    expect(expandFoldedGroups(groups)).toEqual(queue)
+  })
+
+  it("folds each consecutive run separately without changing queue order", () => {
+    const queue = [
+      row("a1", "task A"),
+      row("a2", "task A"),
+      row("b", "task B"),
+      row("a3", "task A"),
+      row("a4", "task A"),
+    ]
+    const groups = foldQueueForDisplay(queue, null)
+
+    expect(groups.map((group) => group.copies.map((copy) => copy.id))).toEqual([
+      ["a1", "a2"],
+      ["b"],
+      ["a3", "a4"],
+    ])
+    expect(expandFoldedGroups(groups)).toEqual(queue)
+  })
+
+  it.each([
+    { name: "scheduled", extra: { scheduledAt: "2026-12-01T00:00:00Z" } },
+    { name: "claimed", extra: { deliveryState: "claimed" } },
+    { name: "sending", extra: { deliveryState: "sending" } },
+    { name: "failed", extra: { deliveryState: "failed" } },
+    { name: "uncertain", extra: { deliveryState: "uncertain" } },
+    { name: "paused", extra: { deliveryState: "paused" } },
+    { name: "edited", extra: {} },
+  ])("does not fold across a $name row", ({ name, extra }) => {
+    const queue = [
+      row("before", "继续"),
+      row("barrier", "继续", extra),
+      row("after1", "继续"),
+      row("after2", "继续"),
+    ]
     const groups = foldQueueForDisplay(
-      [
-        row("a", "task A"),
-        row("b", "继续"),
-        row("c", "task A"),
-        row("d", "继续"),
-      ],
-      null
+      queue,
+      name === "edited" ? "barrier" : null
     )
 
-    expect(groups.map((group) => group.item.id)).toEqual(["a", "b"])
-    expect(groups[0].copies.map((copy) => copy.id)).toEqual(["a", "c"])
-    expect(groups[1].copies.map((copy) => copy.id)).toEqual(["b", "d"])
+    expect(groups.map((group) => group.copies.map((copy) => copy.id))).toEqual([
+      ["before"],
+      ["barrier"],
+      ["after1", "after2"],
+    ])
+    expect(expandFoldedGroups(groups)).toEqual(queue)
   })
 })
 

@@ -112,7 +112,7 @@ export function shouldRejectDuplicateCreate(
   return !hasPersistedId && createPending
 }
 
-// ─── +1 折叠：相同 pending 消息折叠为一条 xN 组，「继续」行支持 +1 ─────────
+// ─── +1 折叠：连续相同 pending 消息折叠为一条 xN 组，「继续」行支持 +1 ─────────
 
 /**
  * 队首消息算不算一条「继续」指令 —— Rust 侧
@@ -183,31 +183,29 @@ export interface FoldedQueueGroup<T extends QueueFoldRow = QueueFoldRow> {
 }
 
 /**
- * 把队列折叠成展示组：相同 displayText 的 pending 行（未定时、非编辑中）并成
- * 一组，按首现位置排列；其余行（带状态 UI / 定时 / 编辑中）独立成单元素组，
- * 任何行都不会消失。组的计数随拷贝发出自然减一（drain 后 pending 拷贝变少）。
+ * 把队列折叠成展示组：仅连续且 displayText 相同的 pending 行（未定时、非编辑中）
+ * 并成一组；其余行（带状态 UI / 定时 / 编辑中）独立成单元素组并隔断折叠，
+ * 保持真实队列顺序。组的计数随拷贝发出自然减一（drain 后 pending 拷贝变少）。
  */
 export function foldQueueForDisplay<T extends QueueFoldRow>(
   queue: T[],
   editingId: string | null
 ): FoldedQueueGroup<T>[] {
   const groups: FoldedQueueGroup<T>[] = []
-  const byText = new Map<string, FoldedQueueGroup<T>>()
+  let currentGroup: FoldedQueueGroup<T> | null = null
   for (const item of queue) {
     const foldable =
       item.id !== editingId && item.deliveryState == null && !item.scheduledAt
     if (!foldable) {
       groups.push({ item, copies: [item] })
+      currentGroup = null
       continue
     }
-    const key = item.draft.displayText
-    const existing = byText.get(key)
-    if (existing) {
-      existing.copies.push(item)
+    if (currentGroup?.item.draft.displayText === item.draft.displayText) {
+      currentGroup.copies.push(item)
     } else {
-      const group: FoldedQueueGroup<T> = { item, copies: [item] }
-      byText.set(key, group)
-      groups.push(group)
+      currentGroup = { item, copies: [item] }
+      groups.push(currentGroup)
     }
   }
   return groups

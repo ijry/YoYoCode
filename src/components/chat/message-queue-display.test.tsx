@@ -229,14 +229,28 @@ describe("MessageQueueDisplay reorder", () => {
   it("expands reordered folded groups back to the real queue", () => {
     const onReorder = vi.fn()
     renderDisplay({
+      queue: [item("q1", "same"), item("q2", "same"), item("q3", "other")],
+      onReorder,
+    })
+    fireEvent.click(screen.getByTestId("message-queue-reorder-group"))
+    expect(onReorder).toHaveBeenCalledWith([
+      expect.objectContaining({ id: "q3" }),
+      expect.objectContaining({ id: "q1" }),
+      expect.objectContaining({ id: "q2" }),
+    ])
+  })
+
+  it("reorders non-consecutive identical rows independently", () => {
+    const onReorder = vi.fn()
+    renderDisplay({
       queue: [item("q1", "same"), item("q2", "other"), item("q3", "same")],
       onReorder,
     })
     fireEvent.click(screen.getByTestId("message-queue-reorder-group"))
     expect(onReorder).toHaveBeenCalledWith([
+      expect.objectContaining({ id: "q3" }),
       expect.objectContaining({ id: "q2" }),
       expect.objectContaining({ id: "q1" }),
-      expect.objectContaining({ id: "q3" }),
     ])
   })
 })
@@ -759,7 +773,17 @@ describe("MessageQueueDisplay +1 fold", () => {
     plusOne.mockClear()
   })
 
-  it("folds identical pending rows into one row with an xN badge", () => {
+  it("folds consecutive identical pending rows into one row with an xN badge", () => {
+    renderDisplay({
+      queue: [item("q1", "继续"), item("q2", "继续"), item("q3", "继续")],
+    })
+
+    expect(screen.getByText("x3")).toBeInTheDocument()
+    expect(screen.queryByText("x2")).not.toBeInTheDocument()
+    expect(screen.getAllByText("继续")).toHaveLength(1)
+  })
+
+  it("keeps separated duplicates in order and counts only the consecutive run", () => {
     renderDisplay({
       queue: [
         item("q1", "继续"),
@@ -769,11 +793,11 @@ describe("MessageQueueDisplay +1 fold", () => {
       ],
     })
 
-    // 三份相同 pending 折叠成一行，按首现位置展示计数徽标。
-    expect(screen.getByText("x3")).toBeInTheDocument()
-    expect(screen.queryByText("x2")).not.toBeInTheDocument()
-    expect(screen.getAllByText("继续")).toHaveLength(1)
-    expect(screen.getByText("use pnpm")).toBeInTheDocument()
+    expect(screen.getByText("x2")).toBeInTheDocument()
+    expect(screen.queryByText("x3")).not.toBeInTheDocument()
+    expect(
+      screen.getAllByText(/^(继续|use pnpm)$/).map((node) => node.textContent)
+    ).toEqual(["继续", "use pnpm", "继续"])
   })
 
   it("offers +1 only on continue-type pending rows and enqueues a copy", async () => {
