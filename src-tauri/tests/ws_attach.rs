@@ -285,11 +285,57 @@ fn content_delta_envelope_serializes_to_expected_shape() {
     let env = EventEnvelope {
         seq: 7,
         connection_id: "c".into(),
-        payload: AcpEvent::ContentDelta { text: "x".into(), parent_tool_use_id: None },
+        payload: AcpEvent::ContentDelta {
+            text: "x".into(),
+            parent_tool_use_id: None,
+        },
     };
     let v = serde_json::to_value(&env).unwrap();
     assert_eq!(v["seq"], 7);
     assert_eq!(v["connection_id"], "c");
     assert_eq!(v["type"], "content_delta");
     assert_eq!(v["text"], "x");
+}
+
+#[tokio::test]
+async fn ws_list_previews_are_scoped_opt_in_and_stop_on_unsubscribe() {
+    let (server, state, _d, _s) = build_ws_server().await;
+    let open = || {
+        server
+            .get_websocket("/ws/events")
+            .add_header(SEC_WEBSOCKET_PROTOCOL, ws_auth_protocol(TEST_TOKEN))
+    };
+    let mut subscribed = open().await.into_websocket().await;
+    let mut unrelated = open().await.into_websocket().await;
+    let _ = next_json(&mut subscribed).await;
+    let _ = next_json(&mut unrelated).await;
+    let text = |value: &str| AcpEvent::ContentDelta {
+        text: value.into(),
+        parent_tool_use_id: None,
+    };
+    let hub = &state.event_broadcaster.previews;
+    hub.observe(1, &text("first"));
+    hub.observe(2, &text("outside scope"));
+    subscribed.send_json(&json!({ "action": "subscribe_previews", "subscription_id": "list", "conversation_ids": [1] })).await;
+    let snapshot = next_json(&mut subscribed).await;
+    assert_eq!(snapshot["type"], "previews");
+    assert_eq!(snapshot["snapshot"], true);
+    assert_eq!(snapshot["items"].as_array().unwrap().len(), 1);
+    assert_eq!(snapshot["items"][0]["text"], "first");
+    hub.observe(1, &text(" latest"));
+    let update = next_json(&mut subscribed).await;
+    assert_eq!(update["type"], "previews");
+    assert_eq!(update["snapshot"], false);
+    assert_eq!(update["items"][0]["text"], "first latest");
+    unrelated.send_json(&json!({ "action": "ping" })).await;
+    assert_eq!(next_json(&mut unrelated).await["type"], "pong");
+    subscribed
+        .send_json(&json!({ "action": "unsubscribe_previews", "subscription_id": "list" }))
+        .await;
+    subscribed.send_json(&json!({ "action": "ping" })).await;
+    assert_eq!(next_json(&mut subscribed).await["type"], "pong");
+    hub.observe(1, &text(" after hide"));
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    subscribed.send_json(&json!({ "action": "ping" })).await;
+    assert_eq!(next_json(&mut subscribed).await["type"], "pong");
 }

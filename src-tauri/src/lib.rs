@@ -975,6 +975,13 @@ mod tauri_app {
                     app_version,
                 ))
                 .map_err(|e| e.to_string())?;
+                let preview_hub = app
+                    .state::<std::sync::Arc<web::event_bridge::WebEventBroadcaster>>()
+                    .previews
+                    .clone();
+                tauri::async_runtime::block_on(async {
+                    preview_hub.start(database.conn.clone());
+                });
                 app.manage(database);
 
                 // The `yoyo-cli` startup put first on PATH (`cli_run::shim`),

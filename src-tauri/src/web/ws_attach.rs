@@ -48,7 +48,17 @@ pub enum ClientMsg {
         since_seq: Option<u64>,
     },
     /// Cancel a prior `attach` by `subscription_id`.
-    Detach { subscription_id: String },
+    Detach {
+        subscription_id: String,
+    },
+    /// Optional list previews: bounded text projections, never session attach.
+    SubscribePreviews {
+        subscription_id: String,
+        conversation_ids: Vec<i32>,
+    },
+    UnsubscribePreviews {
+        subscription_id: String,
+    },
     /// Liveness check. Server replies with `pong`.
     Ping,
 }
@@ -84,6 +94,11 @@ pub enum ServerMsg {
     Detached {
         subscription_id: String,
         reason: DetachReason,
+    },
+    Previews {
+        subscription_id: String,
+        snapshot: bool,
+        items: Vec<super::conversation_previews::ConversationPreview>,
     },
     /// Liveness response.
     Pong,
@@ -246,7 +261,8 @@ pub fn spawn_forwarder(
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
                     tracing::warn!(
                         "[WS attach] subscription {} lagged ({} events dropped); detaching",
-                        subscription_id, n
+                        subscription_id,
+                        n
                     );
                     metrics
                         .forwarder_lagged_count

@@ -340,6 +340,7 @@ async fn async_main(
 
     // Create shared broadcaster + internal ACP event bus.
     let broadcaster = Arc::new(WebEventBroadcaster::new());
+    broadcaster.previews.start(db.conn.clone());
     let event_bus_metrics = Arc::new(codeg_lib::acp::EventBusMetrics::default());
     let acp_event_bus = Arc::new(codeg_lib::acp::InternalEventBus::new(
         event_bus_metrics.clone(),

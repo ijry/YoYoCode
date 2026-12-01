@@ -9,6 +9,7 @@ use axum::{
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
+use super::conversation_previews::{PreviewScope, MAX_PREVIEW_IDS, PREVIEW_INTERVAL};
 use super::shutdown::ShutdownSignal;
 use super::ws_attach::{self, ClientMsg, DetachReason, ServerMsg, OUTBOUND_CAPACITY};
 use crate::app_state::AppState;
@@ -103,6 +104,10 @@ async fn handle_ws_connection(
     // epoch (see cleanup channel above) alongside the JoinHandle.
     let mut subscriptions: HashMap<String, ActiveSubscription> = HashMap::new();
     let mut next_epoch: u64 = 0;
+    let mut preview_subscriptions: HashMap<String, PreviewScope> = HashMap::new();
+    // One timer per socket, not per conversation; disabled when there is no interest.
+    let mut preview_tick = tokio::time::interval(PREVIEW_INTERVAL);
+    preview_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
     // Server→client ready handshake (legacy `__ready__` frame). Phase 1
     // keeps this so unmigrated transports still gate `acp_connect` on the
@@ -213,6 +218,19 @@ async fn handle_ws_connection(
                 }
             }
 
+            _ = preview_tick.tick(), if !preview_subscriptions.is_empty() => {
+                let mut failed = false;
+                for (subscription_id, scope) in &mut preview_subscriptions {
+                    let items = scope.changes();
+                    if items.is_empty() { continue; }
+                    let frame = ServerMsg::Previews { subscription_id: subscription_id.clone(), snapshot: false, items };
+                    // This loop owns the socket. Initial snapshots are sent directly in
+                    // the client-message branch before the next timer can run.
+                    if !send_preview_frame(&mut socket, frame).await { failed = true; break; }
+                }
+                if failed { break; }
+            }
+
             // Client-→-server messages. Text frames are parsed as
             // `ClientMsg`; everything else is ignored (binary, ping/pong
             // are handled by axum, close is handled by the None match arm).
@@ -221,14 +239,18 @@ async fn handle_ws_connection(
                     Some(Ok(Message::Text(text))) => {
                         match serde_json::from_str::<ClientMsg>(&text) {
                             Ok(cmsg) => {
-                                handle_client_msg(
+                                let preview_frame = handle_client_msg(
                                     cmsg,
                                     &state,
                                     &outbound_tx,
                                     &cleanup_tx,
                                     &mut subscriptions,
                                     &mut next_epoch,
+                                    &mut preview_subscriptions,
                                 ).await;
+                                if let Some(frame) = preview_frame {
+                                    if !send_preview_frame(&mut socket, frame).await { break; }
+                                }
                             }
                             Err(e) => {
                                 tracing::warn!("[WS][WARN] malformed client message: {e}");
@@ -258,7 +280,8 @@ async fn handle_client_msg(
     cleanup_tx: &mpsc::Sender<(String, u64)>,
     subscriptions: &mut HashMap<String, ActiveSubscription>,
     next_epoch: &mut u64,
-) {
+    previews: &mut HashMap<String, PreviewScope>,
+) -> Option<ServerMsg> {
     match msg {
         ClientMsg::Attach {
             subscription_id,
@@ -286,7 +309,7 @@ async fn handle_client_msg(
                     // spawning the forwarder so the client sees state
                     // before the first live event.
                     if outbound_tx.send(outcome.initial_msg).await.is_err() {
-                        return;
+                        return None;
                     }
                     // Allocate a fresh epoch for this spawn. wrapping_add is
                     // defensive — u64 overflow per WS session is impossible
@@ -320,10 +343,60 @@ async fn handle_client_msg(
                 sub.handle.abort();
             }
         }
+        ClientMsg::SubscribePreviews {
+            subscription_id,
+            conversation_ids,
+        } => {
+            const MAX_SCOPES: usize = 8;
+            if subscription_id.len() > 128
+                || conversation_ids.len() > MAX_PREVIEW_IDS
+                || (previews.len() >= MAX_SCOPES && !previews.contains_key(&subscription_id))
+            {
+                tracing::warn!("[WS previews] rejected oversized subscription");
+                return None;
+            }
+            let mut ids = conversation_ids;
+            ids.retain(|id| *id > 0);
+            ids.sort_unstable();
+            ids.dedup();
+            previews.remove(&subscription_id);
+            let mut scope = state.event_broadcaster.previews.subscribe(ids);
+            match scope.snapshot().await {
+                Ok(items) => {
+                    previews.insert(subscription_id.clone(), scope);
+                    return Some(ServerMsg::Previews {
+                        subscription_id,
+                        snapshot: true,
+                        items,
+                    });
+                }
+                Err(error) => tracing::warn!("[WS previews] snapshot failed: {error}"),
+            }
+        }
+        ClientMsg::UnsubscribePreviews { subscription_id } => {
+            previews.remove(&subscription_id);
+        }
         ClientMsg::Ping => {
             let _ = outbound_tx.send(ServerMsg::Pong).await;
         }
     }
+    None
+}
+
+async fn send_preview_frame(socket: &mut WebSocket, frame: ServerMsg) -> bool {
+    let Ok(text) = serde_json::to_string(&frame) else {
+        return false;
+    };
+    // Slow preview clients never grow a queue or block agent output. A stalled
+    // socket reconnects and obtains a fresh lightweight snapshot instead.
+    matches!(
+        tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            socket.send(Message::Text(text.into()))
+        )
+        .await,
+        Ok(Ok(()))
+    )
 }
 
 #[cfg(test)]

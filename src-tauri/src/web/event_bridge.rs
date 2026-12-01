@@ -26,6 +26,7 @@ impl Serialize for WebEvent {
 }
 
 pub struct WebEventBroadcaster {
+    pub previews: Arc<super::conversation_previews::PreviewHub>,
     sender: broadcast::Sender<WebEvent>,
 }
 
@@ -38,7 +39,7 @@ impl Default for WebEventBroadcaster {
 impl WebEventBroadcaster {
     pub fn new() -> Self {
         let (sender, _) = broadcast::channel(4096);
-        Self { sender }
+        Self { sender, previews: Arc::default() }
     }
 
     /// Serialize `payload` once and broadcast. Returns the serialized
@@ -164,6 +165,19 @@ impl EventEmitter {
                     .map(|s| Arc::clone(&s))
             }
             EventEmitter::WebOnly { bus, .. } => Some(Arc::clone(bus)),
+            EventEmitter::Noop => None,
+        }
+    }
+
+    pub fn preview_hub(&self) -> Option<Arc<super::conversation_previews::PreviewHub>> {
+        match self {
+            #[cfg(feature = "tauri-runtime")]
+            EventEmitter::Tauri(app) => {
+                use tauri::Manager;
+                app.try_state::<Arc<WebEventBroadcaster>>()
+                    .map(|b| Arc::clone(&b.previews))
+            }
+            EventEmitter::WebOnly { broadcaster, .. } => Some(Arc::clone(&broadcaster.previews)),
             EventEmitter::Noop => None,
         }
     }
@@ -726,6 +740,11 @@ where
         let next_seq = s.event_seq + 1;
         s.capture_queue_completion(&payload, next_seq);
         s.apply_event(&payload);
+        if let Some(id) = s.conversation_id {
+            if let Some(hub) = emitter.preview_hub() {
+                hub.observe(id, &payload);
+            }
+        }
         s.event_seq = next_seq;
         let envelope = Arc::new(EventEnvelope {
             seq: s.event_seq,
