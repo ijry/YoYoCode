@@ -299,3 +299,9 @@ manifest 里没有任何 identifier / app 身份字段，兼容门禁只有两�
 - 新助手引用兼容 `yoyocode://bot/` 和旧 `codeg://bot/`；MCP 工具审批与
   配置保留名兼容 `yoyocode-mcp` 和旧名称。
 - 新版最近会话使用上游时间分组与独立分页；其他列表保留本地每页 5 条。
+
+### 会话列表轻量预览（v0.50.1-plus.3）
+
+- 宿主统一事件入口将主线程助手文本投影为每会话 128 字符尾部；新增 web/conversation_previews.rs、web/preview_projection.rs 和 conversation_preview 独立表迁移。预览不更新会话排序时间，不采集思考/子代理/工具原始输出。
+- 既有鉴权 WS 新增 subscribe_previews / unsubscribe_previews 和 previews 快照、增量帧；按 socket 每 300ms 合并推送，只向明确订阅者发送，不建立列表完整 attach。结束持久化，缓存有界。
+- 配套 mcode 使用批量 scope 和行级缓存，左上角视图菜单复用默认关闭的偏好；本版只发布宿主。合并上游 event_bridge、web/ws、数据库迁移或启动代码时保留投影接线和作用域生命周期。
