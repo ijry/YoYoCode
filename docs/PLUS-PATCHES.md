@@ -305,3 +305,11 @@ manifest 里没有任何 identifier / app 身份字段，兼容门禁只有两�
 - 宿主统一事件入口将主线程助手文本投影为每会话 128 字符尾部；新增 web/conversation_previews.rs、web/preview_projection.rs 和 conversation_preview 独立表迁移。预览不更新会话排序时间，不采集思考/子代理/工具原始输出。
 - 既有鉴权 WS 新增 subscribe_previews / unsubscribe_previews 和 previews 快照、增量帧；按 socket 每 300ms 合并推送，只向明确订阅者发送，不建立列表完整 attach。结束持久化，缓存有界。
 - 配套 mcode 使用批量 scope 和行级缓存，左上角视图菜单复用默认关闭的偏好；本版只发布宿主。合并上游 event_bridge、web/ws、数据库迁移或启动代码时保留投影接线和作用域生命周期。
+
+
+### 会话列表语义活动流（v0.50.1-plus.4）
+
+- `f68c8b7b2`：在既有轻量预览上加入接口提供的思考、工具、子智能体与后台执行活动；新增 web/preview_activity.rs，有界语义缓存和父子投影不依赖详情 attach，不发送工具原始载荷。
+- 推送合并从 300ms 调为 100ms；stream_id / offset / active 支持精确增量字幕及停止静态保留。迟到分片/通知和未知任务增量遵循 SessionState 生命周期，不制造幽灵活跃轮次。
+- 仅新增 conversation_preview.kind 字段迁移，保留已发布迁移，仍不更新会话排序时间；落库与网络频率分离。同步上游 ACP 事件、数据库迁移或预览投影时保留这些接线及语义边界。
+- 配套 mcode 的流式字幕仍为默认关闭的可选能力；本次仅发布宿主。发布说明和实际测试限制见 docs/releasing/v0.50.1-plus.4.md，版本基线保持 0.50.1，由发布流水线注入 plus.4。
