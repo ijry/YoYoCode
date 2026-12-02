@@ -79,7 +79,8 @@ const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
     href: "/settings/error-handling",
     labelKey: "error_handling",
     icon: ShieldAlert,
-  },  {
+  },
+  {
     href: "/settings/collaboration",
     labelKey: "collaboration",
     icon: Bubbles,
