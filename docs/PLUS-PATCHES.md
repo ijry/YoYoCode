@@ -320,3 +320,6 @@ manifest 里没有任何 identifier / app 身份字段，兼容门禁只有两�
 - 1d4c8c10：按 stream disconnected before completion 前缀识别 Codex 断流，自动在原会话队列首位放置继续项；连续失败计数（默认开启/最多 3 次，可配 1–10），成功回合清零，上限时广播 max_retries_reached。新增「错误处理」设置 Tab，迁入原轮次上限配置并新增断流设置，i18n×10。
 - 冲突面：cp/service_error.rs、cp/turn_limit_continuation.rs、commands/turn_limit_continuation.rs、web/{event_bridge,router,handlers/turn_limit_continuation}.rs、commands/config_sync/portable_keys.rs、lib.rs、components/settings/{settings-shell,general-settings,turn-limit-continuation-settings,stream-disconnect-settings}.tsx、pp/settings/error-handling/、lib/{api,types}.ts、i18n/messages/×10。合并上游 ACP 事件/连接错误路径、设置导航或 i18n 时保留这些接线。
 - 发布说明与验证限制见 docs/releasing/v0.50.2-plus.1.md；版本基线保持 0.50.2，由发布流水线注入 plus.1。
+### 发行格式修正（v0.50.2-plus.2）
+
+- a484db25：general-settings.tsx 删除迁移后多余空行、settings-shell.tsx 补回对象分隔换行；仅 Prettier 格式修正，无行为变化。发布说明见 docs/releasing/v0.50.2-plus.2.md。
