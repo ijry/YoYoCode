@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <sub><a href="../../README.md">English</a> · <a href="./README.zh-CN.md">简体中文</a> · <a href="./README.zh-TW.md">繁體中文</a> · <strong>日本語</strong> · <a href="./README.ko.md">한국어</a> · <a href="./README.es.md">Español</a> · <a href="./README.de.md">Deutsch</a> · <a href="./README.fr.md">Français</a> · <a href="./README.pt.md">Português</a> · <a href="./README.ar.md">العربية</a></sub>
+  <sub><a href="./README.en.md">English</a> · <a href="../../README.md">简体中文</a> · <a href="./README.zh-TW.md">繁體中文</a> · <strong>日本語</strong> · <a href="./README.ko.md">한국어</a> · <a href="./README.es.md">Español</a> · <a href="./README.de.md">Deutsch</a> · <a href="./README.fr.md">Français</a> · <a href="./README.pt.md">Português</a> · <a href="./README.ar.md">العربية</a></sub>
 </p>
 
 <p align="center">
@@ -293,20 +293,6 @@ docker run -d -p 18989:18989 -v codeg-data:/data ghcr.io/ijry/YoYoCode:latest
 **モバイル** — モバイルアプリは [getmcode.lingyun.net](https://getmcode.lingyun.net) から入手し、デスクトップアプリの**Web サービス**または自分の `yoyocode-server` を指定します：URL とトークンで完了。ペアリング手順は[getmcode.lingyun.net](https://getmcode.lingyun.net)を参照。
 
 Compose、ビルド済みバイナリ、ソースからのビルド、その場での更新は [デプロイ](https://ijry.github.io/yoyocode-docs/getting-started/deployment) に、環境変数は [設定](https://ijry.github.io/yoyocode-docs/getting-started/configuration) にあります。
-
-## 👥 コミュニティとサポート
-
-- **WeChat** — QRコードをスキャンして、ディスカッション、フィードバック、アップデートのためのグループに参加してください：
-
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../images/weixin-dark.jpg" />
-    <img src="../images/weixin-light.jpg" alt="WeChat" width="200" />
-  </picture>
-
-- **イシュー** — バグを見つけた？欲しい機能がない？[イシューを作成してください](https://github.com/ijry/YoYoCode/issues)。
-- **プライバシー** — ローカル優先：解析・保存・プロジェクト操作はあなたのマシン上にとどまり、Web モードとサーバーモードはトークン認証で保護されます。詳細は [プライバシーとセキュリティ](https://ijry.github.io/yoyocode-docs/reference/privacy) を参照してください。
-- **LinuxDO** — [LinuxDO](https://linux.do) コミュニティのサポートに感謝します。
-- **応援する** — [リポジトリにスターを付けて](https://github.com/ijry/YoYoCode)、今後の進展をフォローしてください。
 
 ## 🤝 コントリビューション
 

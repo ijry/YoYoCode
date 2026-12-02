@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <sub><a href="../../README.md">English</a> · <a href="./README.zh-CN.md">简体中文</a> · <a href="./README.zh-TW.md">繁體中文</a> · <a href="./README.ja.md">日本語</a> · <a href="./README.ko.md">한국어</a> · <a href="./README.es.md">Español</a> · <a href="./README.de.md">Deutsch</a> · <a href="./README.fr.md">Français</a> · <a href="./README.pt.md">Português</a> · <strong>العربية</strong></sub>
+  <sub><a href="./README.en.md">English</a> · <a href="../../README.md">简体中文</a> · <a href="./README.zh-TW.md">繁體中文</a> · <a href="./README.ja.md">日本語</a> · <a href="./README.ko.md">한국어</a> · <a href="./README.es.md">Español</a> · <a href="./README.de.md">Deutsch</a> · <a href="./README.fr.md">Français</a> · <a href="./README.pt.md">Português</a> · <strong>العربية</strong></sub>
 </p>
 
 <p align="center">
@@ -293,20 +293,6 @@ docker run -d -p 18989:18989 -v codeg-data:/data ghcr.io/ijry/YoYoCode:latest
 **الهاتف واللوحي** — احصل على تطبيق الجوّال من [getmcode.lingyun.net](https://getmcode.lingyun.net) ثم وجّهه نحو **خدمة الويب** لتطبيق سطح المكتب أو `yoyocode-server` الخاص بك: الرابط والرمز، وانتهى الأمر. خطوات الاقتران في [getmcode.lingyun.net](https://getmcode.lingyun.net).
 
 يغطي [النشر](https://ijry.github.io/yoyocode-docs/getting-started/deployment) استخدام Compose والملفات التنفيذية الجاهزة والبناء من المصدر والتحديث في المكان؛ وتجد متغيرات البيئة في [الإعداد](https://ijry.github.io/yoyocode-docs/getting-started/configuration).
-
-## 👥 المجتمع والدعم
-
-- **WeChat** — امسح رمز QR للانضمام إلى مجموعتنا للنقاشات والملاحظات والتحديثات:
-
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../images/weixin-dark.jpg" />
-    <img src="../images/weixin-light.jpg" alt="WeChat" width="200" />
-  </picture>
-
-- **المشكلات** — وجدت خللًا أو تفتقد ميزةً ما؟ [افتح مشكلة](https://github.com/ijry/YoYoCode/issues).
-- **الخصوصية** — محلي أولاً: يبقى التحليل والتخزين وعمليات المشروع على جهازك، ووضعا الويب والخادم محميّان بمصادقة قائمة على الرموز. التفاصيل في [الخصوصية والأمان](https://ijry.github.io/yoyocode-docs/reference/privacy).
-- **LinuxDO** — شكراً لمجتمع [LinuxDO](https://linux.do) على دعمه.
-- **أظهر دعمك** — [امنح المستودع نجمة](https://github.com/ijry/YoYoCode) لتتابع جديده.
 
 ## 🤝 المساهمة
 

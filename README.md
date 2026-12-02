@@ -8,201 +8,201 @@
   <a href="https://github.com/ijry/YoYoCode/releases"><img src="https://img.shields.io/github/downloads/ijry/YoYoCode/total?style=flat&color=e91e63" alt="Total downloads" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/github/license/ijry/YoYoCode?style=flat&color=e91e63" alt="License" /></a>
   <a href="https://ijry.github.io/yoyocode-docs"><img src="https://img.shields.io/badge/docs-yoyocode--docs-3451b2?style=flat" alt="Documentation" /></a>
-  <a href="https://ijry.github.io/yoyocode-docs/getting-started/installation"><img src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Docker%20%7C%20iOS%20%7C%20Android-03a9f4?style=flat" alt="Platforms: macOS, Windows, Linux, Docker, iOS, Android" /></a>
+  <a href="https://ijry.github.io/yoyocode-docs/zh/getting-started/installation"><img src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Docker%20%7C%20iOS%20%7C%20Android-03a9f4?style=flat" alt="Platforms: macOS, Windows, Linux, Docker, iOS, Android" /></a>
 </p>
 
 <p align="center">
-  <sub><strong>English</strong> · <a href="./docs/readme/README.zh-CN.md">简体中文</a> · <a href="./docs/readme/README.zh-TW.md">繁體中文</a> · <a href="./docs/readme/README.ja.md">日本語</a> · <a href="./docs/readme/README.ko.md">한국어</a> · <a href="./docs/readme/README.es.md">Español</a> · <a href="./docs/readme/README.de.md">Deutsch</a> · <a href="./docs/readme/README.fr.md">Français</a> · <a href="./docs/readme/README.pt.md">Português</a> · <a href="./docs/readme/README.ar.md">العربية</a></sub>
+  <sub><a href="./docs/readme/README.en.md">English</a> · <strong>简体中文</strong> · <a href="./docs/readme/README.zh-TW.md">繁體中文</a> · <a href="./docs/readme/README.ja.md">日本語</a> · <a href="./docs/readme/README.ko.md">한국어</a> · <a href="./docs/readme/README.es.md">Español</a> · <a href="./docs/readme/README.de.md">Deutsch</a> · <a href="./docs/readme/README.fr.md">Français</a> · <a href="./docs/readme/README.pt.md">Português</a> · <a href="./docs/readme/README.ar.md">العربية</a></sub>
 </p>
 
 <p align="center">
-  <strong>The multi-agent coding workspace.</strong><br/>
-  Run every AI coding agent in one place — and let them work together.
+  <strong>多智能体编码工作台。</strong><br/>
+  把所有 AI 编码智能体收进同一个地方 —— 并让它们协同工作。
 </p>
 
-<h3 align="center"><a href="https://github.com/ijry/YoYoCode/releases/latest"><ins>Download YoYoCode</ins></a> · <a href="https://ijry.github.io/yoyocode-docs"><ins>Documentation</ins></a> · <a href="https://getmcode.lingyun.net"><ins>App · getmcode.lingyun.net</ins></a></h3>
+<h3 align="center"><a href="https://github.com/ijry/YoYoCode/releases/latest"><ins>下载 YoYoCode</ins></a> · <a href="https://ijry.github.io/yoyocode-docs/zh"><ins>使用文档</ins></a> · <a href="https://getmcode.lingyun.net"><ins>App · getmcode.lingyun.net</ins></a></h3>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./docs/images/workspace-dark.png" />
-    <img src="./docs/images/workspace-light.png" alt="The YoYoCode workspace: a conversation with an agent beside its live diffs and the project's files" width="960" />
+    <img src="./docs/images/workspace-light.png" alt="YoYoCode 工作区：与智能体的对话、实时 diff 与项目文件并排呈现" width="960" />
   </picture>
 </p>
 
 <table>
   <tr>
-    <td width="50%" valign="top">🧩 <strong>One interface for every agent</strong><br/>Twenty agents built in, and any ACP agent can join — all rendered as the same structured conversation, not a terminal.</td>
-    <td width="50%" valign="top">🔎 <strong>Sessions that travel</strong><br/>Import, search, and resume the history every agent keeps on disk, then hand it to a different agent.</td>
+    <td width="50%" valign="top">🧩 <strong>一个界面，容纳所有智能体</strong><br/>内置二十个智能体，任何兼容 ACP 的智能体都能加入——全部呈现为同一套结构化对话，而不是一个终端。</td>
+    <td width="50%" valign="top">🔎 <strong>会话随你流转</strong><br/>导入、搜索、续接每个智能体留在磁盘上的历史，还能把它交给另一个智能体接着做。</td>
   </tr>
   <tr>
-    <td width="50%" valign="top">🤝 <strong>Agents that work together</strong><br/>Delegate across agents with an <code>@</code>, or queue to-dos that run unattended in their own worktrees.</td>
-    <td width="50%" valign="top">🌍 <strong>Wherever you work</strong><br/>Desktop app, self-hosted server or Docker, iPhone, iPad, and Android — and Telegram, Lark, or WeChat.</td>
+    <td width="50%" valign="top">🤝 <strong>智能体协同工作</strong><br/>一个 <code>@</code> 就能跨智能体委派，也可以把待办任务排进队列，在各自的工作树里无人值守地跑。</td>
+    <td width="50%" valign="top">🌍 <strong>随时随地</strong><br/>桌面应用、自托管服务器或 Docker，iPhone、iPad 与 Android——还有 Telegram、飞书和微信。</td>
   </tr>
 </table>
 
-## 🆚 Compared with upstream Codeg
+## 🆚 与上游 Codeg 的差异
 
-[YoYoCode](https://github.com/ijry/YoYoCode) is a fork of [spacering-net/codeg](https://github.com/spacering-net/codeg). Everything upstream does is here, plus:
+[YoYoCode](https://github.com/ijry/YoYoCode) 是 [spacering-net/codeg](https://github.com/spacering-net/codeg) 的分支。上游的全部功能这里都有，此外还新增：
 
-| Feature | What it adds |
+| 功能 | 说明 |
 |---|---|
-| **📬 A persistent, backend-owned message queue** | The Rust backend fully owns claiming and delivering queued messages — atomic claim with delivery confirmation, stale-save revival protection, and startup / 30-second scan / turn-status triggers. It opens a session and reconnects on its own when no window or connection is open, so queued work runs unattended. |
-| **⏸️ Hold on stop, resume after errors** | Manually stopping a turn holds its queued messages instead of letting them trail into the next one; a failed turn pauses on a persisted gate and resumes in the same context, releasing later messages only after a genuine success. |
-| **⏰ Scheduled session messages** | Set a time and the message sends itself, with 30-minute / 2-hour presets built in. Ideal for unattended sending right after a quota reset — a scheduled message waits for its deadline without blocking other queued work. |
-| **🌐 Tailscale Funnel public access** | Publish your Web Service to a public HTTPS address in one click — login/authorization, device-approval and DNS handling, and cleanup of its own mappings. **MCode v2** pairing QR codes follow the current address and carry the access token. |
-| **📷 A full-featured screenshot tool** | Freeze the screen and pick from on-screen windows in stacking order with hover preview, or drag a freeform region. Then move, resize, annotate, pin, save, or copy the capture. On macOS, a short-lived authenticated helper captures natively through ScreenCaptureKit. |
-| **🧠 Model switches and ZCode providers** | Model changes made inside a session persist and are shown in the transcript; ZCode settings add a provider dropdown that pins `ZCODE_PROVIDER` to a specific account. |
-| **📚 Comic workbench** | An improved creation flow for the comic-workbench workspace. |
+| **📬 持久化、由后端接管的消息队列** | 队列的认领与发送完全由 Rust 后端控制——原子认领 + 发送确认、陈旧保存防复活，启动 / 每 30 秒扫描 / 保存与回合状态变化时触发投递。即使没有窗口打开、没有连接，它也会自行续会话建连，排队任务照常无人值守地跑完。 |
+| **⏸️ 停止时扣住、出错后续跑** | 手动停止回合会把排队消息扣住，不让它们尾随到下一轮；执行失败的回合停在持久化的恢复点上，可在原上下文继续，只有真正成功后才释放后续消息。 |
+| **⏰ 定时发送会话消息** | 给消息设好时间，到点自动发送，内置 30 分钟 / 2 小时预设。尤其适合额度重置后无人值守自动发送会话——定时消息在到点前不会阻挡队列里的其他消息。 |
+| **🌐 Tailscale Funnel 公网访问** | 一键把 Web 服务发布为公网 HTTPS 地址——含登录授权、设备审批与 DNS 问题区分，以及自有映射的清理。**MCode v2** 配对二维码跟随当前地址并携带访问令牌。 |
+| **📷 新增完善的截图工具** | 冻结屏幕后，可按叠放顺序从屏幕上的窗口中挑选选区（悬停预览），也可自由框选；选定后可移动、缩放、标注、钉在屏幕上、保存或复制。macOS 上通过短生命周期的鉴权 helper 使用 ScreenCaptureKit 原生捕获。 |
+| **🧠 模型切换与 ZCode 供应商** | 会话内的模型切换会持久化并显示在对话记录中；ZCode 设置新增供应商下拉，可把 `ZCODE_PROVIDER` 固定到指定账号。 |
+| **📚 漫画工作台** | 漫画工作台的创作流程改进。 |
 
-For the full list of fork-side changes and how they track upstream, see [PLUS-PATCHES.md](./docs/PLUS-PATCHES.md).
+分支侧改动的完整清单及与上游的同步方式，见 [PLUS-PATCHES.md](./docs/PLUS-PATCHES.md)。
 
-## ✨ Features
+## ✨ 功能特性
 
 <table>
 <tr>
 <td width="50%" valign="middle">
 
-### One Interface for Every Agent
+### 一个界面，容纳所有智能体
 
-Twenty agents, plus any ACP agent, in one rich chat with tool cards, live diffs, and interactive replies.
+二十个内置智能体，兼容任意 ACP 智能体。工具卡片、实时 diff 与交互式回复，尽在同一界面。
 
-[Docs →](https://ijry.github.io/yoyocode-docs/guide/supported-agents) · [Custom agents →](https://ijry.github.io/yoyocode-docs/guide/custom-agents) · [UI Render →](https://ijry.github.io/yoyocode-docs/guide/skills#cards-tables-and-charts-in-replies)
+[文档 →](https://ijry.github.io/yoyocode-docs/zh/guide/supported-agents) · [自定义智能体 →](https://ijry.github.io/yoyocode-docs/zh/guide/custom-agents) · [界面渲染 →](https://ijry.github.io/yoyocode-docs/zh/guide/skills#cards-tables-and-charts-in-replies)
 
 </td>
 <td width="50%">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/images/features/agents-dark.gif" />
-  <img src="./docs/images/features/agents-light.gif" alt="One Interface for Every Agent" width="100%" />
+  <img src="./docs/images/features/agents-light.gif" alt="一个界面，容纳所有智能体" width="100%" />
 </picture>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="middle">
 
-### Every Session, Searchable
+### 每个会话，都搜得到
 
-Import, search, and resume any agent's history. Share sessions with `@` mentions and organize them with tags.
+一键导入、搜索和续聊历史会话。用 `@` 跨智能体分享上下文，用标签整理对话。
 
-[Docs →](https://ijry.github.io/yoyocode-docs/guide/aggregation) · [Tags →](https://ijry.github.io/yoyocode-docs/guide/workspace#tag-conversations)
+[文档 →](https://ijry.github.io/yoyocode-docs/zh/guide/aggregation) · [标签 →](https://ijry.github.io/yoyocode-docs/zh/guide/workspace#tag-conversations)
 
 </td>
 <td width="50%">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/images/features/sessions-dark.gif" />
-  <img src="./docs/images/features/sessions-light.gif" alt="Every Session, Searchable" width="100%" />
+  <img src="./docs/images/features/sessions-light.gif" alt="每个会话，都搜得到" width="100%" />
 </picture>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="middle">
 
-### Multi-Agent Collaboration
+### 多智能体协作
 
-`@` an agent to delegate. Run agents side by side and watch their progress stream into your conversation.
+用 `@` 委派任务，让多个智能体并行协作，进度实时汇入当前对话。
 
-[Docs →](https://ijry.github.io/yoyocode-docs/guide/multi-agent)
+[文档 →](https://ijry.github.io/yoyocode-docs/zh/guide/multi-agent)
 
 </td>
 <td width="50%">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/images/features/multi-agent-dark.gif" />
-  <img src="./docs/images/features/multi-agent-light.gif" alt="Multi-Agent Collaboration" width="100%" />
+  <img src="./docs/images/features/multi-agent-light.gif" alt="多智能体协作" width="100%" />
 </picture>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="middle">
 
-### To-dos That Run Unattended
+### 无人值守的待办任务
 
-Schedule tasks in isolated worktrees. Agents handle the work; you review and approve the changes.
+任务独享工作树，可立即执行或定时启动。智能体完成工作，你来验收改动。
 
-[Docs →](https://ijry.github.io/yoyocode-docs/guide/tasks) · [Auto-processing →](https://ijry.github.io/yoyocode-docs/guide/repository#let-it-pick-items-up-by-itself)
+[文档 →](https://ijry.github.io/yoyocode-docs/zh/guide/tasks) · [自动处理 →](https://ijry.github.io/yoyocode-docs/zh/guide/repository#let-it-pick-items-up-by-itself)
 
 </td>
 <td width="50%">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/images/features/todos-dark.gif" />
-  <img src="./docs/images/features/todos-light.gif" alt="To-dos That Run Unattended" width="100%" />
+  <img src="./docs/images/features/todos-light.gif" alt="无人值守的待办任务" width="100%" />
 </picture>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="middle">
 
-### Infinite Canvas
+### 无限画布
 
-Arrange chats, files, terminals, and notes on an infinite board. Keep every agent's work in view.
+在无限画布上摆放对话、文件、终端与便签，让多个智能体的工作一目了然。
 
-[Docs →](https://ijry.github.io/yoyocode-docs/guide/canvas)
+[文档 →](https://ijry.github.io/yoyocode-docs/zh/guide/canvas)
 
 </td>
 <td width="50%">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/images/features/canvas-dark.gif" />
-  <img src="./docs/images/features/canvas-light.gif" alt="Infinite Canvas" width="100%" />
+  <img src="./docs/images/features/canvas-light.gif" alt="无限画布" width="100%" />
 </picture>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="middle">
 
-### Desktop, Server, Mobile & Chat
+### 桌面、服务器、手机与聊天
 
-Work on desktop, server, Docker, or mobile. Reach your agents through Telegram, Lark, and WeChat.
+支持桌面、服务器、Docker 与移动端，也能通过 Telegram、飞书和微信与智能体对话。
 
-[Docs →](https://ijry.github.io/yoyocode-docs/getting-started/deployment) · [Remote workspaces →](https://ijry.github.io/yoyocode-docs/guide/workspace#desktop-and-browser) · [getmcode.lingyun.net →](https://getmcode.lingyun.net) · [Chat channels →](https://ijry.github.io/yoyocode-docs/guide/chat-channels)
+[文档 →](https://ijry.github.io/yoyocode-docs/zh/getting-started/deployment) · [远端工作区 →](https://ijry.github.io/yoyocode-docs/zh/guide/workspace#desktop-and-browser) · [getmcode.lingyun.net →](https://getmcode.lingyun.net) · [消息渠道 →](https://ijry.github.io/yoyocode-docs/zh/guide/chat-channels)
 
 </td>
 <td width="50%">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/images/features/anywhere-dark.gif" />
-  <img src="./docs/images/features/anywhere-light.gif" alt="Desktop, Server, Mobile & Chat" width="100%" />
+  <img src="./docs/images/features/anywhere-light.gif" alt="桌面、服务器、手机与聊天" width="100%" />
 </picture>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="middle">
 
-### Office Documents & Research
+### Office 文档与科学研究
 
-Create Office files with live previews and view PDFs beside chat. Research skills work with any agent.
+生成 Office 文档并实时预览，直接查看 PDF。内置科研技能，任意智能体都能调用。
 
-[Docs →](https://ijry.github.io/yoyocode-docs/guide/office) · [Research →](https://ijry.github.io/yoyocode-docs/guide/research)
+[文档 →](https://ijry.github.io/yoyocode-docs/zh/guide/office) · [科学研究 →](https://ijry.github.io/yoyocode-docs/zh/guide/research)
 
 </td>
 <td width="50%">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/images/features/office-dark.gif" />
-  <img src="./docs/images/features/office-light.gif" alt="Office Documents & Research" width="100%" />
+  <img src="./docs/images/features/office-light.gif" alt="Office 文档与科学研究" width="100%" />
 </picture>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="middle">
 
-### Browser & Computer Use
+### 浏览器与电脑操作
 
-Share pages and errors from the desktop browser. Let agents operate shared windows with Computer Use (preview).
+从桌面内置浏览器分享页面与报错，用电脑操作（预览版）让智能体操作共享窗口。
 
-[Docs →](https://ijry.github.io/yoyocode-docs/guide/browser) · [Computer Use →](https://ijry.github.io/yoyocode-docs/guide/computer-use)
+[文档 →](https://ijry.github.io/yoyocode-docs/zh/guide/browser) · [电脑操作 →](https://ijry.github.io/yoyocode-docs/zh/guide/computer-use)
 
 </td>
 <td width="50%">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/images/features/browser-dark.gif" />
-  <img src="./docs/images/features/browser-light.gif" alt="Browser & Computer Use" width="100%" />
+  <img src="./docs/images/features/browser-light.gif" alt="浏览器与电脑操作" width="100%" />
 </picture>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="middle">
 
-### Command Line & CI
+### 命令行与 CI
 
-Run prompts from scripts or CI with `yoyo-cli`. Connect to a running YoYoCode for replies or JSON events.
+`yoyo-cli` 将脚本与 CI 接入正在运行的 YoYoCode，输出智能体回复或 JSON 事件。
 
-[Docs →](https://ijry.github.io/yoyocode-docs/guide/command-line)
+[文档 →](https://ijry.github.io/yoyocode-docs/zh/guide/command-line)
 
 </td>
 <td width="50%" valign="middle">
@@ -219,24 +219,24 @@ git diff | yoyo-cli -a codex \
 </tr>
 </table>
 
-**Also in the box:**
+**还有这些：**
 
-- **[The Full Engineering Loop](https://ijry.github.io/yoyocode-docs/guide/workspace)** — a code editor, live diffs, [Git & worktrees](https://ijry.github.io/yoyocode-docs/guide/git), a three-pane merge editor, terminals, and split views
-- **[Repository Panel](https://ijry.github.io/yoyocode-docs/guide/repository)** — issues, pull requests, checks, and merges for GitHub, GitLab, Gitea, and Forgejo; any issue or PR can become a to-do
-- **[Automations](https://ijry.github.io/yoyocode-docs/guide/automations)** — save a configured composer and run it headlessly, on a cron schedule or on demand
-- **[Token Usage](https://ijry.github.io/yoyocode-docs/guide/token-usage)** — trends, cache hit rate, an activity heatmap, usage by folder, agent, model, and session, and what it would cost at API list prices
-- **[Fork & Steer](https://ijry.github.io/yoyocode-docs/guide/workspace#follow-along-%E2%80%94-the-conversation)** — fork a conversation from a finished reply, or send a message into a turn that is still running, on agents that support it
-- **[Skills](https://ijry.github.io/yoyocode-docs/guide/skills) & [MCP](https://ijry.github.io/yoyocode-docs/guide/mcp)** — skill packs per agent, a local MCP scan, and registry search and install
-- **[Project Boot](https://ijry.github.io/yoyocode-docs/guide/project-boot)** — scaffold a new project visually, with a live preview
-- **[Notifications](https://ijry.github.io/yoyocode-docs/reference/settings/general#desktop-notifications)** — desktop notifications, sounds, and a flashing taskbar button or bouncing Dock icon when a turn ends or an agent needs you
-- **[Make It Yours](https://ijry.github.io/yoyocode-docs/reference/settings/appearance)** — twelve themes you can recolor token by token, wallpapers, corner radius, chat width, custom CSS, and a desktop pet — in any of ten interface languages
-- **[Backup & Sync](https://ijry.github.io/yoyocode-docs/reference/settings/system#backup-restore)** — encrypted backups, and configuration sync between machines through a file or your own WebDAV server
-- **[URL Scheme](./docs/url-scheme.md)** — `yoyocode://session/<id>` opens a conversation from another app (desktop)
-- **And more** — nearly every release adds something; the [release notes](https://github.com/ijry/YoYoCode/releases) are the full list
+- **[完整的工程闭环](https://ijry.github.io/yoyocode-docs/zh/guide/workspace)** — 代码编辑器、实时 diff、[Git 与工作树](https://ijry.github.io/yoyocode-docs/zh/guide/git)、三栏合并编辑器、终端与分屏
+- **[仓库面板](https://ijry.github.io/yoyocode-docs/zh/guide/repository)** — GitHub、GitLab、Gitea 与 Forgejo 的议题、拉取请求、检查与合并；任意议题或 PR 都能变成待办任务
+- **[自动化](https://ijry.github.io/yoyocode-docs/zh/guide/automations)** — 把配置好的输入框存成自动化，按 cron 计划或手动触发、无界面运行
+- **[Token 用量](https://ijry.github.io/yoyocode-docs/zh/guide/token-usage)** — 趋势与缓存命中率、活跃热力图、按文件夹、智能体、模型与会话的分项统计，以及按 API 标价估算的花费
+- **[分叉与插话](https://ijry.github.io/yoyocode-docs/zh/guide/workspace#follow-along-%E2%80%94-the-conversation)** — 在支持的智能体上，从已完成的回复分叉出新会话，或者在回合进行中插进一条消息
+- **[技能](https://ijry.github.io/yoyocode-docs/zh/guide/skills) 与 [MCP](https://ijry.github.io/yoyocode-docs/zh/guide/mcp)** — 按智能体启用的技能包、本地 MCP 扫描，以及注册表搜索与安装
+- **[项目启动器](https://ijry.github.io/yoyocode-docs/zh/guide/project-boot)** — 可视化创建新项目，并实时预览
+- **[通知与提醒](https://ijry.github.io/yoyocode-docs/zh/reference/settings/general#desktop-notifications)** — 回合结束或智能体需要你时，发出桌面通知和提示音，并让任务栏按钮闪烁、Dock 图标跳动
+- **[外观自定义](https://ijry.github.io/yoyocode-docs/zh/reference/settings/appearance)** — 十二套主题都能逐个色彩 token 重新调色，还有壁纸、圆角、聊天区域宽度、自定义 CSS 与桌面宠物——界面支持十种语言
+- **[备份与同步](https://ijry.github.io/yoyocode-docs/zh/reference/settings/system#backup-restore)** — 可加密的备份，以及通过文件或你自己的 WebDAV 服务器在多台机器之间同步配置
+- **[URL Scheme](./docs/url-scheme.md)** — 用 `yoyocode://session/<id>` 从其它应用直接打开一个会话（桌面端）
+- **还有更多** — 几乎每个版本都有新东西；完整清单见 [发布说明](https://github.com/ijry/YoYoCode/releases)
 
-## 🤖 Supported Agents
+## 🤖 支持的智能体
 
-YoYoCode talks to every agent over the [Agent Client Protocol](https://agentclientprotocol.com), so each one gets the same structured interface. Twenty come built in, and YoYoCode installs, pins, and updates most of them for you:
+YoYoCode 通过 [Agent Client Protocol](https://agentclientprotocol.com) 与每个智能体对话，所以它们拿到的都是同一套结构化界面。内置二十个，其中大部分 YoYoCode 都能替你安装、锁定版本并更新：
 
 <p>
   <a href="https://www.anthropic.com/claude-code"><kbd><img src="./docs/images/agents/claude-code.svg" alt="" width="16" valign="middle" /> Claude Code</kbd></a> &nbsp;
@@ -259,64 +259,50 @@ YoYoCode talks to every agent over the [Agent Client Protocol](https://agentclie
   <a href="./docs/agents/zcode.md"><kbd><img src="./docs/images/agents/zcode.svg" alt="" width="16" valign="middle" /> ZCode</kbd></a> &nbsp;
   <a href="https://docs.trae.cn/cli_about-trae-code-cli-2"><kbd><img src="./docs/images/agents/trae.svg" alt="" width="16" valign="middle" /> TRAE CLI</kbd></a> &nbsp;
   <a href="https://commandcode.ai"><kbd><img src="./docs/images/agents/command-code.svg" alt="" width="16" valign="middle" /> Command Code</kbd></a> &nbsp;
-  <a href="https://ijry.github.io/yoyocode-docs/guide/custom-agents"><kbd>+ any ACP agent</kbd></a>
+  <a href="https://ijry.github.io/yoyocode-docs/zh/guide/custom-agents"><kbd>+ 任意 ACP 智能体</kbd></a>
 </p>
 
-Not on the list? Pick any agent from the public ACP registry or paste its distribution JSON — YoYoCode installs it, checks that it launches, and treats it like a built-in. Runtime requirements and where each agent keeps its sessions: [Supported Agents](https://ijry.github.io/yoyocode-docs/guide/supported-agents).
+名单之外的呢？从公开的 ACP 注册表里挑一个，或者粘贴它的 distribution JSON——YoYoCode 会安装它、预检它能否启动，然后像对待内置智能体一样对待它。各自的运行环境要求以及会话在磁盘上的存放位置，见 [支持的智能体](https://ijry.github.io/yoyocode-docs/zh/guide/supported-agents)。
 
-## 📦 Install
+## 📦 安装
 
-**Desktop** — installers for macOS, Windows, and Linux are on [Releases](https://github.com/ijry/YoYoCode/releases/latest); setup steps in [Installation](https://ijry.github.io/yoyocode-docs/getting-started/installation).
+**桌面端** — macOS、Windows 与 Linux 的安装包都在 [Releases](https://github.com/ijry/YoYoCode/releases/latest)，安装步骤见 [安装](https://ijry.github.io/yoyocode-docs/zh/getting-started/installation)。
 
-**Server** — run YoYoCode headless and reach it from any browser. On Linux or macOS:
+**服务器** — 无界面运行 YoYoCode，用任意浏览器访问。Linux 或 macOS：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ijry/YoYoCode/main/install.sh | bash
 CODEG_STATIC_DIR=/usr/local/share/codeg/web yoyocode-server
 ```
 
-On Windows, in PowerShell:
+Windows（PowerShell）：
 
 ```powershell
 irm https://raw.githubusercontent.com/ijry/YoYoCode/main/install.ps1 | iex
 $env:CODEG_STATIC_DIR="$env:LOCALAPPDATA\yoyocode-server\web"; yoyocode-server
 ```
 
-**Docker** — the same server, in one container:
+**Docker** — 同一个服务器，装进一个容器：
 
 ```bash
 docker run -d -p 18989:18989 -v codeg-data:/data ghcr.io/ijry/YoYoCode:latest
 ```
 
-Either way, open `http://<host>:18989` in a browser and enter the access token the server prints when it starts (`docker logs` shows it for the container), or set `CODEG_TOKEN` to choose your own.
+无论哪种方式，都在浏览器里打开 `http://<host>:18989`，输入服务器启动时打印的访问令牌（容器用 `docker logs` 查看）；也可以用 `CODEG_TOKEN` 自己指定。
 
-**Mobile** — get the mobile app from [getmcode.lingyun.net](https://getmcode.lingyun.net), then point it at the **Web Service** of your desktop app or at your own `yoyocode-server`: URL, token, done. Pairing steps: open **Settings → Web Service** on the desktop (or the status-bar popover) and scan the connection QR code with the app. Remote access over a Tailscale Funnel HTTPS address is supported too. Pairing reference: [getmcode.lingyun.net](https://getmcode.lingyun.net).
+**移动端** — 从 [getmcode.lingyun.net](https://getmcode.lingyun.net) 获取移动端应用，然后指向桌面应用的**Web 服务**或你自己的 `yoyocode-server`：填 URL 和 token 即可。配对步骤见[getmcode.lingyun.net](https://getmcode.lingyun.net)。
 
-Compose, prebuilt binaries, source builds, and in-place updates are covered in [Deployment](https://ijry.github.io/yoyocode-docs/getting-started/deployment); environment variables in [Configuration](https://ijry.github.io/yoyocode-docs/getting-started/configuration).
+Compose、预编译二进制、源码构建与就地升级见 [部署](https://ijry.github.io/yoyocode-docs/zh/getting-started/deployment)；环境变量见 [配置](https://ijry.github.io/yoyocode-docs/zh/getting-started/configuration)。
 
-## 👥 Community & Support
+## 🤝 参与贡献
 
-- **WeChat** — scan the QR code to join our group for discussions, feedback, and updates:
-
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./docs/images/weixin-dark.jpg" />
-    <img src="./docs/images/weixin-light.jpg" alt="WeChat" width="200" />
-  </picture>
-
-- **Issues** — found a bug or missing a feature? [Open an issue](https://github.com/ijry/YoYoCode/issues).
-- **Privacy** — local-first: parsing, storage, and project operations stay on your machine, and web and server modes are guarded by token authentication. Details in [Privacy & Security](https://ijry.github.io/yoyocode-docs/reference/privacy).
-- **LinuxDO** — thanks to the [LinuxDO](https://linux.do) community for their support.
-- **Show support** — [star the repo](https://github.com/ijry/YoYoCode) to follow along.
-
-## 🤝 Contributing
-
-Issues and pull requests are welcome. To build YoYoCode yourself, start with [Development](https://ijry.github.io/yoyocode-docs/reference/development) and [Architecture](https://ijry.github.io/yoyocode-docs/reference/architecture).
+欢迎提交 issue 与 pull request。想自己构建 YoYoCode，可以从 [开发](https://ijry.github.io/yoyocode-docs/zh/reference/development) 与 [架构](https://ijry.github.io/yoyocode-docs/zh/reference/architecture) 开始。
 
 <a href="https://github.com/ijry/YoYoCode/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=ijry/YoYoCode" alt="YoYoCode contributors" />
+  <img src="https://contrib.rocks/image?repo=ijry/YoYoCode" alt="YoYoCode 贡献者" />
 </a>
 
-## ⭐ Star History
+## ⭐ Star 历史
 
 <a href="https://www.star-history.com/?repos=ijry%2FYoYoCode&type=date&releases=&legend=bottom-right">
  <picture>
@@ -326,15 +312,15 @@ Issues and pull requests are welcome. To build YoYoCode yourself, start with [De
  </picture>
 </a>
 
-## 🙏 Acknowledgments
+## 🙏 鸣谢
 
-- [Agent Client Protocol](https://agentclientprotocol.com) — the foundation that lets YoYoCode connect to every agent it supports
-- [Superpowers](https://github.com/obra/superpowers) — powers YoYoCode's expert skills module
-- [OfficeCLI](https://github.com/iOfficeAI/OfficeCLI) — powers YoYoCode's Office documents workflow
-- [scientific-agent-skills](https://github.com/K-Dense-AI/scientific-agent-skills) — powers YoYoCode's Scientific Research skills (MIT-licensed subset)
-- [json-render](https://github.com/vercel-labs/json-render) — powers YoYoCode's UI Render cards, tables, and charts
-- [cua-driver](https://github.com/trycua/cua) — powers YoYoCode's Computer Use
+- [Agent Client Protocol](https://agentclientprotocol.com)：YoYoCode 得以连接所有受支持智能体的基础
+- [Superpowers](https://github.com/obra/superpowers)：为 YoYoCode 的专家技能模块提供支持
+- [OfficeCLI](https://github.com/iOfficeAI/OfficeCLI)：为 YoYoCode 的 Office 文档工作流提供支持
+- [scientific-agent-skills](https://github.com/K-Dense-AI/scientific-agent-skills)：为 YoYoCode 的科学研究技能提供支持（MIT 许可的子集）
+- [json-render](https://github.com/vercel-labs/json-render)：为 YoYoCode 的界面渲染（卡片、表格与图表）提供支持
+- [cua-driver](https://github.com/trycua/cua)：为 YoYoCode 的电脑操作提供支持
 
-## 📜 License
+## 📜 许可证
 
-Apache-2.0. See [LICENSE](./LICENSE).
+Apache-2.0，详见 [LICENSE](./LICENSE)。

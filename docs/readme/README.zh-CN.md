@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <sub><a href="../../README.md">English</a> · <strong>简体中文</strong> · <a href="./README.zh-TW.md">繁體中文</a> · <a href="./README.ja.md">日本語</a> · <a href="./README.ko.md">한국어</a> · <a href="./README.es.md">Español</a> · <a href="./README.de.md">Deutsch</a> · <a href="./README.fr.md">Français</a> · <a href="./README.pt.md">Português</a> · <a href="./README.ar.md">العربية</a></sub>
+  <sub><a href="./README.en.md">English</a> · <strong>简体中文</strong> · <a href="./README.zh-TW.md">繁體中文</a> · <a href="./README.ja.md">日本語</a> · <a href="./README.ko.md">한국어</a> · <a href="./README.es.md">Español</a> · <a href="./README.de.md">Deutsch</a> · <a href="./README.fr.md">Français</a> · <a href="./README.pt.md">Português</a> · <a href="./README.ar.md">العربية</a></sub>
 </p>
 
 <p align="center">
@@ -293,20 +293,6 @@ docker run -d -p 18989:18989 -v codeg-data:/data ghcr.io/ijry/YoYoCode:latest
 **移动端** — 从 [getmcode.lingyun.net](https://getmcode.lingyun.net) 获取移动端应用，然后指向桌面应用的**Web 服务**或你自己的 `yoyocode-server`：填 URL 和 token 即可。配对步骤见[getmcode.lingyun.net](https://getmcode.lingyun.net)。
 
 Compose、预编译二进制、源码构建与就地升级见 [部署](https://ijry.github.io/yoyocode-docs/zh/getting-started/deployment)；环境变量见 [配置](https://ijry.github.io/yoyocode-docs/zh/getting-started/configuration)。
-
-## 👥 社区与支持
-
-- **微信** — 扫描下方二维码加入我们的微信群，参与讨论、反馈与更新：
-
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../images/weixin-dark.jpg" />
-    <img src="../images/weixin-light.jpg" alt="WeChat" width="200" />
-  </picture>
-
-- **问题反馈** — 遇到 bug，或者缺了什么功能？[提交 issue](https://github.com/ijry/YoYoCode/issues)。
-- **隐私** — 默认本地优先：解析、存储与项目操作都在你的机器上完成，Web 模式与服务器模式均使用令牌认证。详见 [隐私与安全](https://ijry.github.io/yoyocode-docs/zh/reference/privacy)。
-- **LinuxDO** — 感谢 [LinuxDO](https://linux.do) 社区的支持。
-- **支持我们** — [给仓库点个 Star](https://github.com/ijry/YoYoCode)，关注后续进展。
 
 ## 🤝 参与贡献
 

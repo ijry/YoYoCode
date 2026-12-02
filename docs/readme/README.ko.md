@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <sub><a href="../../README.md">English</a> · <a href="./README.zh-CN.md">简体中文</a> · <a href="./README.zh-TW.md">繁體中文</a> · <a href="./README.ja.md">日本語</a> · <strong>한국어</strong> · <a href="./README.es.md">Español</a> · <a href="./README.de.md">Deutsch</a> · <a href="./README.fr.md">Français</a> · <a href="./README.pt.md">Português</a> · <a href="./README.ar.md">العربية</a></sub>
+  <sub><a href="./README.en.md">English</a> · <a href="../../README.md">简体中文</a> · <a href="./README.zh-TW.md">繁體中文</a> · <a href="./README.ja.md">日本語</a> · <strong>한국어</strong> · <a href="./README.es.md">Español</a> · <a href="./README.de.md">Deutsch</a> · <a href="./README.fr.md">Français</a> · <a href="./README.pt.md">Português</a> · <a href="./README.ar.md">العربية</a></sub>
 </p>
 
 <p align="center">
@@ -293,20 +293,6 @@ docker run -d -p 18989:18989 -v codeg-data:/data ghcr.io/ijry/YoYoCode:latest
 **모바일** — 모바일 앱은 [getmcode.lingyun.net](https://getmcode.lingyun.net)에서 받고, 데스크톱 앱의 **웹 서비스**나 자신의 `yoyocode-server`를 지정하세요: URL과 토큰이면 끝입니다. 페어링 단계는 [getmcode.lingyun.net](https://getmcode.lingyun.net)을 참고하세요.
 
 Compose, 사전 빌드 바이너리, 소스 빌드, 제자리 업데이트는 [배포](https://ijry.github.io/yoyocode-docs/getting-started/deployment)에서, 환경 변수는 [설정](https://ijry.github.io/yoyocode-docs/getting-started/configuration)에서 다룹니다.
-
-## 👥 커뮤니티와 지원
-
-- **WeChat** — QR 코드를 스캔하여 토론, 피드백, 업데이트를 위한 그룹에 참여하세요:
-
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../images/weixin-dark.jpg" />
-    <img src="../images/weixin-light.jpg" alt="WeChat" width="200" />
-  </picture>
-
-- **이슈** — 버그를 찾았거나 원하는 기능이 없나요? [이슈를 열어 주세요](https://github.com/ijry/YoYoCode/issues).
-- **개인정보 보호** — 로컬 우선: 파싱, 저장, 프로젝트 작업은 내 컴퓨터 안에서 이루어지고, 웹 모드와 서버 모드는 토큰 기반 인증으로 보호됩니다. 자세한 내용은 [개인정보 보호 및 보안](https://ijry.github.io/yoyocode-docs/reference/privacy)을 참고하세요.
-- **LinuxDO** — [LinuxDO](https://linux.do) 커뮤니티의 지원에 감사드립니다.
-- **응원하기** — [저장소에 스타를 눌러](https://github.com/ijry/YoYoCode) 진행 상황을 함께 지켜봐 주세요.
 
 ## 🤝 기여하기
 

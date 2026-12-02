@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <sub><a href="../../README.md">English</a> · <a href="./README.zh-CN.md">简体中文</a> · <a href="./README.zh-TW.md">繁體中文</a> · <a href="./README.ja.md">日本語</a> · <a href="./README.ko.md">한국어</a> · <a href="./README.es.md">Español</a> · <a href="./README.de.md">Deutsch</a> · <strong>Français</strong> · <a href="./README.pt.md">Português</a> · <a href="./README.ar.md">العربية</a></sub>
+  <sub><a href="./README.en.md">English</a> · <a href="../../README.md">简体中文</a> · <a href="./README.zh-TW.md">繁體中文</a> · <a href="./README.ja.md">日本語</a> · <a href="./README.ko.md">한국어</a> · <a href="./README.es.md">Español</a> · <a href="./README.de.md">Deutsch</a> · <strong>Français</strong> · <a href="./README.pt.md">Português</a> · <a href="./README.ar.md">العربية</a></sub>
 </p>
 
 <p align="center">
@@ -293,20 +293,6 @@ Dans les deux cas, ouvrez `http://<host>:18989` dans un navigateur et saisissez 
 **Mobile** — récupérez l'app mobile sur [getmcode.lingyun.net](https://getmcode.lingyun.net) puis pointez-la vers le **service Web** de votre app de bureau ou votre propre `yoyocode-server` : URL, token, c'est tout. Étapes d'appairage dans [getmcode.lingyun.net](https://getmcode.lingyun.net).
 
 Compose, binaires précompilés, compilation depuis les sources et mises à jour sur place sont traités dans [Déploiement](https://ijry.github.io/yoyocode-docs/getting-started/deployment) ; les variables d'environnement dans [Configuration](https://ijry.github.io/yoyocode-docs/getting-started/configuration).
-
-## 👥 Communauté et support
-
-- **WeChat** — scannez le QR code et rejoignez notre groupe pour des discussions, des retours et des mises à jour :
-
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../images/weixin-dark.jpg" />
-    <img src="../images/weixin-light.jpg" alt="WeChat" width="200" />
-  </picture>
-
-- **Issues** — un bug trouvé ou une fonctionnalité manquante ? [Ouvrez une issue](https://github.com/ijry/YoYoCode/issues).
-- **Confidentialité** — local d'abord : l'analyse, le stockage et les opérations sur les projets restent sur votre machine, et les modes web et serveur sont protégés par une authentification par jeton. Détails dans [Confidentialité et sécurité](https://ijry.github.io/yoyocode-docs/reference/privacy).
-- **LinuxDO** — merci à la communauté [LinuxDO](https://linux.do) pour son soutien.
-- **Soutenez-nous** — [mettez une étoile au dépôt](https://github.com/ijry/YoYoCode) pour suivre le projet.
 
 ## 🤝 Contribuer
 

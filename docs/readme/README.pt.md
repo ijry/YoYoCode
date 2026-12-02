@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <sub><a href="../../README.md">English</a> · <a href="./README.zh-CN.md">简体中文</a> · <a href="./README.zh-TW.md">繁體中文</a> · <a href="./README.ja.md">日本語</a> · <a href="./README.ko.md">한국어</a> · <a href="./README.es.md">Español</a> · <a href="./README.de.md">Deutsch</a> · <a href="./README.fr.md">Français</a> · <strong>Português</strong> · <a href="./README.ar.md">العربية</a></sub>
+  <sub><a href="./README.en.md">English</a> · <a href="../../README.md">简体中文</a> · <a href="./README.zh-TW.md">繁體中文</a> · <a href="./README.ja.md">日本語</a> · <a href="./README.ko.md">한국어</a> · <a href="./README.es.md">Español</a> · <a href="./README.de.md">Deutsch</a> · <a href="./README.fr.md">Français</a> · <strong>Português</strong> · <a href="./README.ar.md">العربية</a></sub>
 </p>
 
 <p align="center">
@@ -293,20 +293,6 @@ Nos dois casos, abra `http://<host>:18989` no navegador e informe o token de ace
 **Celular e tablet** — obtenha o app móvel em [getmcode.lingyun.net](https://getmcode.lingyun.net) e aponte para o **serviço Web** do seu app desktop ou do seu `yoyocode-server`: URL, token, pronto. Passos de pareamento em [getmcode.lingyun.net](https://getmcode.lingyun.net).
 
 Compose, binários pré-compilados, builds a partir do código e atualizações no lugar estão em [Implantação](https://ijry.github.io/yoyocode-docs/getting-started/deployment); variáveis de ambiente, em [Configuração](https://ijry.github.io/yoyocode-docs/getting-started/configuration).
-
-## 👥 Comunidade e suporte
-
-- **WeChat** — escaneie o QR code para entrar em nosso grupo para discussões, feedback e atualizações:
-
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../images/weixin-dark.jpg" />
-    <img src="../images/weixin-light.jpg" alt="WeChat" width="200" />
-  </picture>
-
-- **Issues** — encontrou um bug ou sentiu falta de um recurso? [Abra uma issue](https://github.com/ijry/YoYoCode/issues).
-- **Privacidade** — local em primeiro lugar: análise, armazenamento e operações de projeto ficam na sua máquina, e os modos web e servidor são protegidos por autenticação baseada em token. Detalhes em [Privacidade e segurança](https://ijry.github.io/yoyocode-docs/reference/privacy).
-- **LinuxDO** — obrigado à comunidade [LinuxDO](https://linux.do) pelo apoio.
-- **Apoie o projeto** — [dê uma estrela ao repositório](https://github.com/ijry/YoYoCode) para acompanhar o desenvolvimento.
 
 ## 🤝 Como contribuir
 
