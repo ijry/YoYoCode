@@ -2437,6 +2437,8 @@ mod tauri_app {
                 feedback_commands::set_feedback_settings,
                 turn_limit_commands::get_turn_limit_continuation_settings,
                 turn_limit_commands::set_turn_limit_continuation_settings,
+                turn_limit_commands::get_stream_disconnect_settings,
+                turn_limit_commands::set_stream_disconnect_settings,
                 feedback_commands::submit_session_feedback,
                 question_commands::get_question_settings,
                 question_commands::set_question_settings,

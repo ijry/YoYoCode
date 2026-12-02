@@ -236,6 +236,7 @@ import type {
   SystemCloseBehaviorSettingsView,
   TurnLimitContinuationMode,
   TurnLimitContinuationSettings,
+  StreamDisconnectContinuationSettings,
   SystemRenderingSettings,
   SystemAutostartSettings,
   SystemTerminalSettings,
@@ -2141,6 +2142,15 @@ export async function updateTurnLimitContinuationSettings(
   })
 }
 
+export async function getStreamDisconnectSettings(): Promise<StreamDisconnectContinuationSettings> {
+  return getTransport().call("get_stream_disconnect_settings")
+}
+
+export async function updateStreamDisconnectSettings(
+  settings: StreamDisconnectContinuationSettings
+): Promise<StreamDisconnectContinuationSettings> {
+  return getTransport().call("set_stream_disconnect_settings", { settings })
+}
 export async function updateSystemCloseBehaviorSettings(
   behavior: CloseWindowBehavior
 ): Promise<SystemCloseBehaviorSettingsView> {

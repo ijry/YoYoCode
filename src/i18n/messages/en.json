@@ -49,6 +49,7 @@
     "preferences": "Preferences",
     "nav": {
       "general": "General",
+      "error_handling": "Error Handling",
       "appearance": "Appearance",
       "agents": "Agents",
       "shortcuts": "Shortcuts",
@@ -13716,6 +13717,17 @@
     "saved": "Provider saved",
     "invalidJson": "Adapter configuration must be a JSON object.",
     "unavailable": "Unavailable"
+  },
+  "StreamDisconnectSettings": {
+    "title": "Stream disconnected before completion",
+    "description": "When Codex reports that the response stream ended before the turn finished, Codeg puts a continuation at the front of the original conversation queue. No new session is created.",
+    "enable": "Auto-continue",
+    "enableHint": "Put a continuation in the original session when this error is detected.",
+    "maxCount": "Max consecutive retries",
+    "maxCountHint": "Stop after {max} consecutive failures; a successful turn resets the count (1-{max}).",
+    "save": "Save",
+    "saving": "Saving...",
+    "saveFailed": "Failed to save setting: {message}"
   },
   "TurnLimitContinuationSettings": {
     "title": "When the session turn limit is hit",

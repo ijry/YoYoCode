@@ -49,6 +49,7 @@
     "preferences": "偏好設定",
     "nav": {
       "general": "一般",
+      "error_handling": "錯誤處理",
       "appearance": "外觀",
       "agents": "智能體",
       "shortcuts": "快捷鍵",
@@ -13677,6 +13678,17 @@
       "rateLimited": "SRN 要求 Codeg 稍後再試。",
       "server": "SRN 回傳了錯誤。"
     }
+  },
+  "StreamDisconnectSettings": {
+    "title": "回應流提前中斷",
+    "description": "當 Codex 回報回應流在回覆完成前中斷時，codeg 會把繼續項放到原會話佇列前端，不會建立新會話。",
+    "enable": "自動繼續",
+    "enableHint": "偵測到該錯誤時，在原會話中自動發起繼續。",
+    "maxCount": "最大連續次數",
+    "maxCountHint": "連續失敗達到 {max} 次後停止；某輪成功會歸零（1-{max}）。",
+    "save": "儲存",
+    "saving": "儲存中…",
+    "saveFailed": "儲存設定失敗：{message}"
   },
   "TurnLimitContinuationSettings": {
     "title": "達到工作階段輪次上限時",

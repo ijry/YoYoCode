@@ -55,6 +55,12 @@ Switch back to the previous provider or start a new thread.";
 /// The provider error code the explanation is for.
 const INVALID_ENCRYPTED_CONTENT_CODE: &str = "invalid_encrypted_content";
 
+/// Codex's stream transport failure: the response closed before the model
+/// finished. It arrives as plain text with no JSON error code, so the
+/// prefix is the only stable carrier we can match.
+pub(crate) const STREAM_DISCONNECTED_CODE: &str = "stream_disconnected_before_completion";
+const STREAM_DISCONNECTED_PREFIX: &str = "stream disconnected before completion";
+
 /// codex-acp 2.4.0's `ACCOUNT_READ_UNAVAILABLE_MESSAGES`: the whole error text
 /// of a workspace lookup that got no answer from the ChatGPT backend. Matched
 /// exactly, as the adapter's `Set.has` does.
@@ -207,6 +213,9 @@ fn agent_error_code_in_text(text: &str, remaining: usize) -> Option<String> {
             return agent_error_code_in_value(&value, remaining - 1);
         }
     }
+    if is_stream_disconnect_error(text) {
+        return Some(STREAM_DISCONNECTED_CODE.to_string());
+    }
     has_session_turn_limit_advice(text).then(|| "session_turn_limit_exceeded".to_string())
 }
 
@@ -224,6 +233,17 @@ pub(crate) fn is_approval_review_turn_limit(text: &str) -> bool {
         && text.contains("This action was rejected due to unacceptable risk.")
         && text.contains("Reason: Automatic approval review failed:")
         && has_session_turn_limit_advice(text)
+}
+
+/// Agent-label and transport prefixes codeg/codex-acp put in front of a raw
+/// provider message must not hide the error we are matching.
+fn is_stream_disconnect_error(text: &str) -> bool {
+    let text = text.trim();
+    let text = text.strip_prefix("ACP protocol error: ").unwrap_or(text);
+    let text = text.strip_prefix("Internal error: ").unwrap_or(text);
+    let text = text.strip_prefix("Codex: ").unwrap_or(text);
+    let text = text.strip_prefix("Codex：").unwrap_or(text);
+    text.to_ascii_lowercase().starts_with(STREAM_DISCONNECTED_PREFIX)
 }
 
 fn has_session_turn_limit_advice(text: &str) -> bool {
@@ -646,6 +666,32 @@ mod tests {
         }
     }
 
+    #[test]
+    fn stream_disconnect_is_recognized_as_a_stable_code() {
+        const MESSAGE: &str = "stream disconnected before completion: stream closed before response.completed";
+        for text in [
+            MESSAGE.to_string(),
+            format!("  {MESSAGE}  "),
+            format!("Codex: {MESSAGE}"),
+            format!("Codex：{MESSAGE}"),
+            format!("ACP protocol error: {MESSAGE}"),
+            json!({"message": MESSAGE}).to_string(),
+            json!({"error": {"message": MESSAGE}}).to_string(),
+        ] {
+            assert_eq!(
+                agent_error_code(&text).as_deref(),
+                Some(STREAM_DISCONNECTED_CODE),
+                "{text:?}"
+            );
+        }
+        for unrelated in [
+            "the stream was disconnected before completion",
+            "stream closed before response.completed",
+            "the request exceeded the context window",
+        ] {
+            assert_eq!(agent_error_code(unrelated), None, "{unrelated:?}");
+        }
+    }
     #[test]
     fn agent_error_code_reads_acp_wrapped_provider_errors() {
         let body = json!({"error": {

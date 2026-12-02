@@ -20,6 +20,7 @@ import {
   MessageSquareText,
   MonitorCog,
   SendHorizontal,
+  ShieldAlert,
   Palette,
   Server,
   Settings,
@@ -44,6 +45,7 @@ interface SettingsNavItem {
   href: string
   labelKey:
     | "general"
+    | "error_handling"
     | "appearance"
     | "agents"
     | "model_providers"
@@ -74,6 +76,10 @@ const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
     icon: SlidersHorizontal,
   },
   {
+    href: "/settings/error-handling",
+    labelKey: "error_handling",
+    icon: ShieldAlert,
+  },  {
     href: "/settings/collaboration",
     labelKey: "collaboration",
     icon: Bubbles,

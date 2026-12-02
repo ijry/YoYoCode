@@ -49,6 +49,7 @@
     "preferences": "التفضيلات",
     "nav": {
       "general": "عام",
+      "error_handling": "معالجة الأخطاء",
       "appearance": "المظهر",
       "agents": "الوكلاء",
       "shortcuts": "الاختصارات",
@@ -13677,6 +13678,17 @@
       "rateLimited": "طلب SRN من Codeg الانتظار قبل إعادة المحاولة.",
       "server": "ردّ SRN بخطأ."
     }
+  },
+  "StreamDisconnectSettings": {
+    "title": "انقطع التدفق قبل الاكتمال",
+    "description": "عندما يبلغ Codex عن انتهاء تدفق الاستجابة قبل إنهاء الدور، يضع Codeg متابعة في مقدمة قائمة المحادثة الأصلية. لا يتم إنشاء جلسة جديدة.",
+    "enable": "متابعة تلقائية",
+    "enableHint": "إضافة متابعة في الجلسة الأصلية عند اكتشاف هذا الخطأ.",
+    "maxCount": "الحد الأقصى للمحاولات المتتالية",
+    "maxCountHint": "التوقف بعد {max} إخفاقات متتالية؛ الدور الناجح يعيد العد إلى الصفر (1-{max}).",
+    "save": "حفظ",
+    "saving": "جارٍ الحفظ...",
+    "saveFailed": "فشل حفظ الإعداد: {message}"
   },
   "TurnLimitContinuationSettings": {
     "title": "When the session turn limit is hit",

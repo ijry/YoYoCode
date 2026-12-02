@@ -24,7 +24,8 @@ describe("settingsNavItemsFor", () => {
     const labels = settingsNavItemsFor("tauri").map((item) => item.labelKey)
     const after = (label: (typeof labels)[number]) =>
       labels[labels.indexOf(label) + 1]
-    expect(after("general")).toBe("collaboration")
+    expect(after("general")).toBe("error_handling")
+    expect(after("error_handling")).toBe("collaboration")
     expect(after("quick_messages")).toBe("browser")
     expect(after("browser")).toBe("computer_use")
   })

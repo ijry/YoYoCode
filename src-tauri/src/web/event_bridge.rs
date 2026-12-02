@@ -276,6 +276,10 @@ pub enum TurnLimitRecoveryOutcome {
     CompactionUnavailable,
     /// The compact turn failed; continuation still queued in place.
     CompactionFailed,
+    /// A stream-disconnect recovery queued its continuation in the old session.
+    Queued,
+    /// The consecutive stream-disconnect retry cap was reached; no continuation.
+    MaxRetriesReached,
 }
 
 /// Payload for [`TURN_LIMIT_CONTINUATION_RECOVERY_EVENT`].
@@ -291,6 +295,12 @@ pub struct TurnLimitRecoveryReport {
 /// runs in a separate window, so a conversation view learns the flag flipped
 /// only via this backend broadcast. Payload: `QuestionSettings` (`{ "enabled":
 /// bool }`).
+/// Global side-channel announcing a write to the error-handling settings.
+/// Same cross-window rationale as [`FEEDBACK_SETTINGS_CHANGED_EVENT`].
+/// Payload: `StreamDisconnectContinuationSettings`.
+pub const ERROR_HANDLING_SETTINGS_CHANGED_EVENT: &str =
+    "error-handling-settings://changed";
+
 pub const QUESTION_SETTINGS_CHANGED_EVENT: &str = "question-settings://changed";
 
 /// Global side-channel announcing a `get_session_info` enable/disable. Same

@@ -7519,6 +7519,15 @@ export interface TurnLimitContinuationSettings {
 }
 
 /**
+ * Recovery for Codex's "stream disconnected before completion" failure.
+ * nabled defaults to true; max_count is the consecutive-failure cap
+ * (1-10) and resets after any successful turn.
+ */
+export interface StreamDisconnectContinuationSettings {
+  enabled: boolean
+  max_count: number
+}
+/**
  * What the settings UI reads: the stored preference plus a live platform
  * capability, same shape of pairing as {@link LogSettingsView}. `tray_available`
  * is never persisted — where the tray is unusable (Linux without one, failed

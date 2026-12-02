@@ -49,6 +49,7 @@
     "preferences": "Präferenzen",
     "nav": {
       "general": "Allgemein",
+      "error_handling": "Fehlerbehandlung",
       "appearance": "Darstellung",
       "agents": "Agenten",
       "shortcuts": "Kurzbefehle",
@@ -13677,6 +13678,17 @@
       "rateLimited": "SRN hat Codeg gebeten, vor einem neuen Versuch zu warten.",
       "server": "SRN hat mit einem Fehler geantwortet."
     }
+  },
+  "StreamDisconnectSettings": {
+    "title": "Stream vor Abschluss getrennt",
+    "description": "Wenn Codex meldet, dass der Antwortstrom vor Ende der Runde endete, stellt Codeg eine Fortsetzung an den Anfang der ursprünglichen Konversationswarteschlange. Es wird keine neue Sitzung erstellt.",
+    "enable": "Automatisch fortsetzen",
+    "enableHint": "Bei diesem Fehler eine Fortsetzung in der ursprünglichen Sitzung einreihen.",
+    "maxCount": "Maximale aufeinanderfolgende Versuche",
+    "maxCountHint": "Nach {max} aufeinanderfolgenden Fehlern stoppen; eine erfolgreiche Runde setzt den Zähler zurück (1-{max}).",
+    "save": "Speichern",
+    "saving": "Speichern...",
+    "saveFailed": "Einstellung konnte nicht gespeichert werden: {message}"
   },
   "TurnLimitContinuationSettings": {
     "title": "When the session turn limit is hit",

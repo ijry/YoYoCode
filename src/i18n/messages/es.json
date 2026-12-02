@@ -49,6 +49,7 @@
     "preferences": "Preferencias",
     "nav": {
       "general": "General",
+      "error_handling": "Manejo de errores",
       "appearance": "Apariencia",
       "agents": "Agentes",
       "shortcuts": "Atajos",
@@ -13677,6 +13678,17 @@
       "rateLimited": "SRN pidió a Codeg esperar antes de reintentar.",
       "server": "SRN respondió con un error."
     }
+  },
+  "StreamDisconnectSettings": {
+    "title": "Flujo desconectado antes de completar",
+    "description": "Cuando Codex informa de que el flujo de respuesta terminó antes de finalizar el turno, Codeg pone una continuación al frente de la cola de la conversación original. No se crea una sesión nueva.",
+    "enable": "Continuar automáticamente",
+    "enableHint": "Poner una continuación en la sesión original cuando se detecte este error.",
+    "maxCount": "Máximo de reintentos consecutivos",
+    "maxCountHint": "Detener tras {max} fallos consecutivos; un turno correcto reinicia el contador (1-{max}).",
+    "save": "Guardar",
+    "saving": "Guardando...",
+    "saveFailed": "No se pudo guardar la configuración: {message}"
   },
   "TurnLimitContinuationSettings": {
     "title": "When the session turn limit is hit",

@@ -15,7 +15,7 @@
 //! [`TURN_LIMIT_CONTINUATION_RECOVERY_EVENT`]. Both frontends only render the
 //! events this flow already emits.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -24,6 +24,7 @@ use tokio::sync::{broadcast, mpsc, RwLock};
 
 use crate::acp::error::AcpError;
 use crate::acp::manager::ConnectionManager;
+use crate::acp::service_error::STREAM_DISCONNECTED_CODE;
 use crate::acp::session_state::SessionState;
 use crate::acp::types::{AcpEvent, ConnectionStatus, EventEnvelope, PromptInputBlock};
 use crate::acp::InternalEventBus;
@@ -63,9 +64,28 @@ pub enum TurnLimitContinuationMode {
 
 /// Hot-swappable recovery mode. Automatic recovery is off unless the user
 /// explicitly enables it.
+/// Recovery settings for the stream-disconnect error. Enabled by default
+/// because a dead response stream leaves the turn unfinished; capped so a
+/// broken provider cannot retry forever.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StreamDisconnectContinuationConfig {
+    pub enabled: bool,
+    pub max_count: u32,
+}
+
+impl Default for StreamDisconnectContinuationConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_count: 3,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TurnLimitContinuationConfig {
     pub mode: TurnLimitContinuationMode,
+    pub stream_disconnect: StreamDisconnectContinuationConfig,
 }
 
 /// Shared handle read by the worker on every request, so a settings save
@@ -91,11 +111,27 @@ impl TurnLimitContinuationRuntimeConfig {
     pub async fn mode(&self) -> TurnLimitContinuationMode {
         self.inner.read().await.mode
     }
+    pub async fn stream_disconnect(&self) -> StreamDisconnectContinuationConfig {
+        self.inner.read().await.stream_disconnect.clone()
+    }
+
+    pub async fn set_stream_disconnect(&self, config: StreamDisconnectContinuationConfig) {
+        self.inner.write().await.stream_disconnect = config;
+    }
+}
+
+/// Which provider error asked for recovery. Both kinds share the intake and
+/// dedup path but take different recovery actions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContinuationKind {
+    TurnLimit,
+    StreamDisconnect,
 }
 
 /// Everything the manager-side worker needs to continue one failed session.
 #[derive(Clone)]
 pub struct ContinuationRequest {
+    pub kind: ContinuationKind,
     pub conversation_id: i32,
     pub connection_id: String,
     pub agent_type: AgentType,
@@ -133,8 +169,12 @@ impl ContinuationInjection {
         turn_started_at_ms: u64,
         emitter: &EventEmitter,
     ) {
-        if code != Some(TURN_LIMIT_EXCEEDED_CODE)
-            || state.suppress_turn_limit_continuation
+        let kind = match code {
+            Some(TURN_LIMIT_EXCEEDED_CODE) => ContinuationKind::TurnLimit,
+            Some(STREAM_DISCONNECTED_CODE) => ContinuationKind::StreamDisconnect,
+            _ => return,
+        };
+        if state.suppress_turn_limit_continuation
             || crate::acp::approval_review::blocks_automatic_continuation(
                 state.session_failures.values(),
             )
@@ -151,6 +191,7 @@ impl ContinuationInjection {
             return;
         };
         self.try_send(ContinuationRequest {
+            kind,
             conversation_id,
             connection_id: state.connection_id.clone(),
             agent_type: state.agent_type,
@@ -185,12 +226,9 @@ impl ContinuationInjection {
                     .details
                     .as_deref()
                     .and_then(crate::acp::service_error::agent_error_code)
-                    .filter(|code| code == TURN_LIMIT_EXCEEDED_CODE)
-                    .or_else(|| {
-                        crate::acp::service_error::agent_error_code(&record.title)
-                            .filter(|code| code == TURN_LIMIT_EXCEEDED_CODE)
-                    })
-            });
+                    .or_else(|| crate::acp::service_error::agent_error_code(&record.title))
+            })
+            .filter(|code| code == TURN_LIMIT_EXCEEDED_CODE || code == STREAM_DISCONNECTED_CODE);
         self.try_send_for_error(code.as_deref(), state, turn_started_at_ms, emitter);
     }
 
@@ -224,14 +262,38 @@ pub async fn worker(
     // conversation, because a user may stop and submit a later turn in that
     // same conversation which hits the limit again.
     let mut handled = HashSet::<(String, u64)>::new();
+    // Consecutive stream-disconnect failures per conversation; a successful
+    // turn clears the streak so a long-lived conversation keeps its budget.
+    let mut stream_failures = HashMap::<i32, u32>::new();
+    let mut success_rx = bus.subscribe();
     while let Some(request) = rx.recv().await {
-        let mode = config.mode().await;
-        if mode == TurnLimitContinuationMode::Off {
-            tracing::debug!(
-                "[turn-limit-continuation] off, skipping conversation {}",
-                request.conversation_id
+        // Settle completions that landed before this failure first. Only a
+        // genuine end_turn with no unresolved error record counts as success:
+        // AIR adapters can disguise a failure as end_turn.
+        while let Ok(env) = success_rx.try_recv() {
+            let successful = matches!(
+                &env.payload,
+                AcpEvent::TurnComplete { stop_reason, .. }
+                    if stop_reason == "end_turn" || stop_reason.is_empty()
             );
-            continue;
+            if successful {
+                if let Some(state) = manager.get_state(&env.connection_id).await {
+                    let (cid, failed) = {
+                        let s = state.read().await;
+                        (
+                            s.conversation_id,
+                            s.session_failures.values().any(|record| {
+                                record.severity == "error" && !record.resolved
+                            }),
+                        )
+                    };
+                    if let Some(cid) = cid {
+                        if !failed {
+                            stream_failures.remove(&cid);
+                        }
+                    }
+                }
+            }
         }
         if !claim_continuation(
             &mut handled,
@@ -245,14 +307,67 @@ pub async fn worker(
             );
             continue;
         }
-        let result = match mode {
-            TurnLimitContinuationMode::NewSession => {
-                handle_continuation(&request, &db, &manager, &data_dir).await
+        let result = match request.kind {
+            ContinuationKind::TurnLimit => {
+                let mode = config.mode().await;
+                match mode {
+                    TurnLimitContinuationMode::Off => {
+                        tracing::debug!(
+                            "[turn-limit-continuation] off, skipping conversation {}",
+                            request.conversation_id
+                        );
+                        Ok(())
+                    }
+                    TurnLimitContinuationMode::NewSession => {
+                        handle_continuation(&request, &db, &manager, &data_dir).await
+                    }
+                    TurnLimitContinuationMode::Compact => {
+                        handle_compact_continuation(&request, &db, &manager, &bus).await
+                    }
+                }
             }
-            TurnLimitContinuationMode::Compact => {
-                handle_compact_continuation(&request, &db, &manager, &bus).await
+            ContinuationKind::StreamDisconnect => {
+                let settings = config.stream_disconnect().await;
+                if !settings.enabled {
+                    tracing::debug!(
+                        "[turn-limit-continuation] stream-disconnect recovery disabled"
+                    );
+                    Ok(())
+                } else {
+                    let count = stream_failures.entry(request.conversation_id).or_insert(0);
+                    if *count >= settings.max_count {
+                        tracing::warn!(
+                            "[turn-limit-continuation] stream-disconnect cap {} reached for conversation {}",
+                            settings.max_count, request.conversation_id
+                        );
+                        emit_event(
+                            &request.emitter,
+                            TURN_LIMIT_CONTINUATION_RECOVERY_EVENT,
+                            TurnLimitRecoveryReport {
+                                conversation_id: request.conversation_id,
+                                outcome: TurnLimitRecoveryOutcome::MaxRetriesReached,
+                            },
+                        );
+                        Ok(())
+                    } else {
+                        *count += 1;
+                        match queue_continuation_in_old_session(&request, &db, &manager).await {
+                            Ok(()) => {
+                                emit_event(
+                                    &request.emitter,
+                                    TURN_LIMIT_CONTINUATION_RECOVERY_EVENT,
+                                    TurnLimitRecoveryReport {
+                                        conversation_id: request.conversation_id,
+                                        outcome: TurnLimitRecoveryOutcome::Queued,
+                                    },
+                                );
+                                Ok(())
+                            }
+                            Err(error) => Err(error),
+                        }
+                    }
+                }
             }
-            TurnLimitContinuationMode::Off => unreachable!("handled above"),
         };
         if let Err(e) = result {
             tracing::warn!(
@@ -437,11 +552,59 @@ async fn manual_recovery_took_over(db: &AppDatabase, conversation_id: i32) -> bo
     }
 }
 
-/// The `compact` mode: send the agent's compact command on the SAME session,
+/// Put the continuation at the front of the ORIGINAL conversation's queue.
+/// Shared by compact degradation and stream-disconnect recovery: neither
+/// creates a new session.
+async fn queue_continuation_in_old_session(
+    request: &ContinuationRequest,
+    db: &AppDatabase,
+    manager: &ConnectionManager,
+) -> Result<(), AcpError> {
+    let title = conversation_service::get_by_id(&db.conn, request.conversation_id)
+        .await
+        .map_err(|e| AcpError::protocol(format!("read old conversation: {e}")))?
+        .title
+        .unwrap_or_else(|| format!("session {}", request.conversation_id));
+    let owner_id = request.conversation_id.to_string();
+    let inserted = message_queue_service::enqueue_front_once(
+        &db.conn,
+        &owner_id,
+        continuation_queue_item(&title, request.conversation_id, request.turn_started_at_ms),
+    )
+    .await
+    .map_err(|e| AcpError::protocol(format!("queue continuation prompt: {e}")))?;
+    if inserted {
+        let items = message_queue_service::list(&db.conn, &owner_id)
+            .await
+            .map_err(|e| AcpError::protocol(format!("read continuation queue: {e}")))?;
+        emit_event(
+            &request.emitter,
+            MESSAGE_QUEUE_CHANGED_EVENT,
+            MessageQueueChange {
+                owner_id: owner_id.clone(),
+                origin: "backend-turn-limit".into(),
+                items,
+            },
+        );
+        manager.notify_message_queue(request.conversation_id);
+        tracing::info!(
+            "[turn-limit-continuation] queued continuation for conversation {}",
+            request.conversation_id
+        );
+    } else {
+        tracing::debug!(
+            "[turn-limit-continuation] continuation already queued or settled for conversation {}",
+            request.conversation_id
+        );
+    }
+    Ok(())
+}
+
+/// The compact mode: send the agent's compact command on the SAME session,
 /// wait for that turn, then queue the continuation prompt at the front of the
 /// persisted queue. This mode never creates a new session: an absent or failed
 /// compact command still lands the continuation in the old queue, and the
-/// degraded outcome is announced on `TURN_LIMIT_CONTINUATION_RECOVERY_EVENT`
+/// degraded outcome is announced on TURN_LIMIT_CONTINUATION_RECOVERY_EVENT
 /// so a client can warn the user the context was not actually compacted.
 async fn handle_compact_continuation(
     request: &ContinuationRequest,
@@ -532,43 +695,7 @@ async fn handle_compact_continuation(
         }
     };
 
-    let title = conversation_service::get_by_id(&db.conn, request.conversation_id)
-        .await
-        .map_err(|e| AcpError::protocol(format!("read old conversation: {e}")))?
-        .title
-        .unwrap_or_else(|| format!("session {}", request.conversation_id));
-    let owner_id = request.conversation_id.to_string();
-    let inserted = message_queue_service::enqueue_front_once(
-        &db.conn,
-        &owner_id,
-        continuation_queue_item(&title, request.conversation_id, request.turn_started_at_ms),
-    )
-    .await
-    .map_err(|e| AcpError::protocol(format!("queue continuation prompt: {e}")))?;
-    if inserted {
-        let items = message_queue_service::list(&db.conn, &owner_id)
-            .await
-            .map_err(|e| AcpError::protocol(format!("read continuation queue: {e}")))?;
-        emit_event(
-            &request.emitter,
-            MESSAGE_QUEUE_CHANGED_EVENT,
-            MessageQueueChange {
-                owner_id: owner_id.clone(),
-                origin: "backend-turn-limit".into(),
-                items,
-            },
-        );
-        manager.notify_message_queue(request.conversation_id);
-        tracing::info!(
-            "[turn-limit-continuation] queued continuation for conversation {}",
-            request.conversation_id
-        );
-    } else {
-        tracing::debug!(
-            "[turn-limit-continuation] continuation already queued or settled for conversation {}",
-            request.conversation_id
-        );
-    }
+    queue_continuation_in_old_session(request, db, manager).await?;
     emit_event(
         &request.emitter,
         TURN_LIMIT_CONTINUATION_RECOVERY_EVENT,
@@ -1048,6 +1175,7 @@ mod tests {
                 .await
                 .unwrap();
         let request = ContinuationRequest {
+            kind: ContinuationKind::TurnLimit,
             conversation_id: cid,
             connection_id: "conn-limit".into(),
             agent_type: AgentType::Codex,
@@ -1175,6 +1303,7 @@ mod tests {
         let mut global_rx = broadcaster.subscribe();
         let emitter = EventEmitter::test_web_only(broadcaster);
         let request = ContinuationRequest {
+            kind: ContinuationKind::TurnLimit,
             conversation_id: cid,
             connection_id: "conn-zcode".into(),
             agent_type: AgentType::ZCode,
@@ -1519,13 +1648,15 @@ mod tests {
         config
             .set(TurnLimitContinuationConfig {
                 mode: TurnLimitContinuationMode::Compact,
+                stream_disconnect: StreamDisconnectContinuationConfig::default(),
             })
             .await;
         assert_eq!(config.mode().await, TurnLimitContinuationMode::Compact);
         assert_eq!(
             config.snapshot().await,
             TurnLimitContinuationConfig {
-                mode: TurnLimitContinuationMode::Compact
+                mode: TurnLimitContinuationMode::Compact,
+                stream_disconnect: StreamDisconnectContinuationConfig::default(),
             }
         );
     }
@@ -1549,4 +1680,102 @@ mod tests {
             TurnLimitContinuationMode::Compact
         );
     }
-}
+
+    #[tokio::test]
+    async fn stream_disconnect_recovery_caps_consecutive_failures() {
+        use crate::db::service::message_queue_control_service as control;
+        use crate::db::test_helpers;
+        use crate::web::event_bridge::WebEventBroadcaster;
+
+        let db = test_helpers::fresh_in_memory_db().await;
+        let folder = test_helpers::seed_folder(&db, "/tmp/stream-cap").await;
+        let cid = test_helpers::seed_conversation(&db, folder, AgentType::Codex).await;
+        let owner = cid.to_string();
+        let manager = ConnectionManager::new();
+        let _commands = manager
+            .insert_test_connection_live("conn-stream", AgentType::Codex, None, EventEmitter::Noop)
+            .await;
+        let state = manager.get_state("conn-stream").await.unwrap();
+        {
+            let mut s = state.write().await;
+            s.conversation_id = Some(cid);
+            s.folder_id = Some(folder);
+            s.turn_in_flight = false;
+        }
+        let rejected =
+            control::begin_attempt(&db.conn, &owner, "conn-stream", "user", "{}", None)
+                .await
+                .unwrap();
+        control::complete_attempt(
+            &db.conn,
+            &control::QueueTurnCompletion {
+                attempt_id: rejected.id,
+                owner_id: owner.clone(),
+                success: false,
+                cancelled: false,
+                user_cancelled: false,
+                error: Some("stream disconnected before completion".into()),
+            },
+        )
+        .await
+        .unwrap();
+
+        let broadcaster = Arc::new(WebEventBroadcaster::new());
+        let mut events = broadcaster.subscribe();
+        let emitter = EventEmitter::test_web_only(broadcaster);
+        let config = TurnLimitContinuationRuntimeConfig::new();
+        config
+            .set(TurnLimitContinuationConfig {
+                mode: TurnLimitContinuationMode::Off,
+                stream_disconnect: StreamDisconnectContinuationConfig {
+                    enabled: true,
+                    max_count: 2,
+                },
+            })
+            .await;
+
+        let (tx, requests) = mpsc::unbounded_channel();
+        let bus = Arc::new(InternalEventBus::new(Arc::new(
+            crate::acp::EventBusMetrics::default(),
+        )));
+        let task = tokio::spawn(worker(
+            requests,
+            AppDatabase {
+                conn: db.conn.clone(),
+            },
+            manager,
+            PathBuf::from("."),
+            bus,
+            config,
+        ));
+        for ms in [1_u64, 2, 3] {
+            tx.send(ContinuationRequest {
+                kind: ContinuationKind::StreamDisconnect,
+                conversation_id: cid,
+                connection_id: "conn-stream".into(),
+                agent_type: AgentType::Codex,
+                working_dir: "/tmp/stream-cap".into(),
+                folder_id: folder,
+                owner_window_label: "test".into(),
+                selection: ConversationSelection::default(),
+                turn_started_at_ms: ms,
+                emitter: emitter.clone(),
+            })
+            .unwrap();
+        }
+        drop(tx);
+        task.await.unwrap();
+
+        let items = message_queue_service::list(&db.conn, &owner).await.unwrap();
+        assert_eq!(items.len(), 2, "the cap must stop the third continuation");
+        let mut saw_cap = false;
+        while let Ok(env) = events.try_recv() {
+            if env.channel == TURN_LIMIT_CONTINUATION_RECOVERY_EVENT {
+                let payload = &*env.payload;
+                if payload["outcome"] == "max_retries_reached" {
+                    saw_cap = true;
+                }
+            }
+        }
+        assert!(saw_cap, "the cap must be announced");
+    }}

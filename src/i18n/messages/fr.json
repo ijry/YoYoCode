@@ -49,6 +49,7 @@
     "preferences": "Préférences",
     "nav": {
       "general": "Général",
+      "error_handling": "Gestion des erreurs",
       "appearance": "Apparence",
       "agents": "Agents IA",
       "shortcuts": "Raccourcis",
@@ -13677,6 +13678,17 @@
       "rateLimited": "SRN a demandé à Codeg d'attendre avant de réessayer.",
       "server": "SRN a répondu par une erreur."
     }
+  },
+  "StreamDisconnectSettings": {
+    "title": "Flux déconnecté avant la fin",
+    "description": "Lorsque Codex signale que le flux de réponse s est terminé avant la fin du tour, Codeg place une continuation en tête de la file de la conversation d origine. Aucune nouvelle session n est créée.",
+    "enable": "Continuer automatiquement",
+    "enableHint": "Placer une continuation dans la session d origine lorsque cette erreur est détectée.",
+    "maxCount": "Nombre maximal de nouvelles tentatives",
+    "maxCountHint": "Arrêter après {max} échecs consécutifs ; un tour réussi remet le compteur à zéro (1-{max}).",
+    "save": "Enregistrer",
+    "saving": "Enregistrement...",
+    "saveFailed": "Échec de l enregistrement du paramètre : {message}"
   },
   "TurnLimitContinuationSettings": {
     "title": "When the session turn limit is hit",

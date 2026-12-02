@@ -49,6 +49,7 @@
     "preferences": "환경설정",
     "nav": {
       "general": "일반",
+      "error_handling": "오류 처리",
       "appearance": "외관",
       "agents": "에이전트",
       "shortcuts": "단축키",
@@ -13677,6 +13678,17 @@
       "rateLimited": "SRN이 잠시 후 다시 시도하라고 요청했습니다.",
       "server": "SRN이 오류를 반환했습니다."
     }
+  },
+  "StreamDisconnectSettings": {
+    "title": "완료 전 스트림 연결 끊김",
+    "description": "Codex가 턴이 끝나기 전에 응답 스트림이 끊겼다고 보고하면 codeg는 원래 대화 큐 맨 앞에 이어가기를 넣습니다. 새 세션은 만들어지지 않습니다.",
+    "enable": "자동 이어가기",
+    "enableHint": "이 오류가 감지되면 원래 세션에서 이어가기를 시작합니다.",
+    "maxCount": "최대 연속 재시도 횟수",
+    "maxCountHint": "연속 {max}회 실패하면 중지합니다. 성공한 턴이 있으면 횟수가 초기화됩니다 (1-{max}).",
+    "save": "저장",
+    "saving": "저장 중...",
+    "saveFailed": "설정 저장 실패: {message}"
   },
   "TurnLimitContinuationSettings": {
     "title": "When the session turn limit is hit",

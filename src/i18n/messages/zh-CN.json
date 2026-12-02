@@ -49,6 +49,7 @@
     "preferences": "偏好设置",
     "nav": {
       "general": "常规",
+      "error_handling": "错误处理",
       "appearance": "外观",
       "agents": "智能体",
       "shortcuts": "快捷键",
@@ -13716,6 +13717,17 @@
     "protocolDefaultOpenai": "默认（OpenAI 兼容）",
     "fetchModels": "获取模型列表",
     "noModels": "该端点没有返回模型。"
+  },
+  "StreamDisconnectSettings": {
+    "title": "响应流提前断开",
+    "description": "当 Codex 报告响应流在回复完成前断开时，codeg 会把继续项放到原会话队列首位，不会新建会话。",
+    "enable": "自动继续",
+    "enableHint": "检测到该错误时，在原会话中自动发起继续。",
+    "maxCount": "最大连续次数",
+    "maxCountHint": "连续失败达到 {max} 次后停止；某轮成功会清零（1-{max}）。",
+    "save": "保存",
+    "saving": "保存中…",
+    "saveFailed": "保存设置失败：{message}"
   },
   "TurnLimitContinuationSettings": {
     "title": "达到会话轮次上限时",

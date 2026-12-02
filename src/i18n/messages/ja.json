@@ -49,6 +49,7 @@
     "preferences": "環境設定",
     "nav": {
       "general": "一般",
+      "error_handling": "エラー処理",
       "appearance": "外観",
       "agents": "エージェント",
       "shortcuts": "ショートカット",
@@ -13677,6 +13678,17 @@
       "rateLimited": "SRN から、しばらく待ってから再試行するよう求められました。",
       "server": "SRN がエラーを返しました。"
     }
+  },
+  "StreamDisconnectSettings": {
+    "title": "完了前にストリームが切断",
+    "description": "Codex がターン完了前にレスポンスストリームが切断されたと報告した場合、codeg は元の会話のキュー先頭に継続を追加します。新しいセッションは作成されません。",
+    "enable": "自動継続",
+    "enableHint": "このエラーを検出したら元のセッションで継続を開始します。",
+    "maxCount": "最大連続リトライ回数",
+    "maxCountHint": "連続 {max} 回失敗したら停止します。成功したターンでカウントはリセットされます（1-{max}）。",
+    "save": "保存",
+    "saving": "保存中…",
+    "saveFailed": "設定の保存に失敗しました: {message}"
   },
   "TurnLimitContinuationSettings": {
     "title": "When the session turn limit is hit",

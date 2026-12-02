@@ -140,6 +140,13 @@ pub fn build_router_with_srn(
             post(handlers::turn_limit_continuation::set_turn_limit_continuation_settings),
         )
         .route(
+            "/get_stream_disconnect_settings",
+            post(handlers::turn_limit_continuation::get_stream_disconnect_settings),
+        )
+        .route(
+            "/set_stream_disconnect_settings",
+            post(handlers::turn_limit_continuation::set_stream_disconnect_settings),
+        )        .route(
             "/submit_session_feedback",
             post(handlers::feedback::submit_session_feedback),
         )

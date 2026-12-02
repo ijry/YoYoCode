@@ -7,12 +7,14 @@ use sea_orm::DatabaseConnection;
 use serde::{Deserialize, Serialize};
 
 use crate::acp::turn_limit_continuation::{
-    TurnLimitContinuationConfig, TurnLimitContinuationMode, TurnLimitContinuationRuntimeConfig,
+    StreamDisconnectContinuationConfig, TurnLimitContinuationMode,
+    TurnLimitContinuationRuntimeConfig,
 };
 use crate::app_error::AppCommandError;
 use crate::db::service::app_metadata_service;
 use crate::web::event_bridge::{
-    emit_event, EventEmitter, TURN_LIMIT_CONTINUATION_SETTINGS_CHANGED_EVENT,
+    emit_event, EventEmitter, ERROR_HANDLING_SETTINGS_CHANGED_EVENT,
+    TURN_LIMIT_CONTINUATION_SETTINGS_CHANGED_EVENT,
 };
 
 /// The current three-way setting.
@@ -22,6 +24,46 @@ pub const KEY_AUTO_CONTINUE_ON_TURN_LIMIT_MODE: &str =
 pub const KEY_AUTO_CONTINUE_ON_TURN_LIMIT: &str =
     "turn_limit_continuation.auto_continue.enabled";
 
+/// Whether an error whose text starts with Codex's stream-disconnect message
+/// gets an automatic continuation in the ORIGINAL conversation.
+pub const KEY_STREAM_DISCONNECT_AUTO_CONTINUE: &str =
+    "error_handling.stream_disconnect.auto_continue";
+/// Consecutive stream-disconnect failures allowed before recovery stops.
+pub const KEY_STREAM_DISCONNECT_MAX_COUNT: &str =
+    "error_handling.stream_disconnect.max_count";
+
+const STREAM_DISCONNECT_DEFAULT_MAX: u32 = 3;
+const STREAM_DISCONNECT_MIN_MAX: u32 = 1;
+const STREAM_DISCONNECT_MAX_MAX: u32 = 10;
+
+/// The error-handling settings for Codex's stream-disconnect failure.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct StreamDisconnectContinuationSettings {
+    pub enabled: bool,
+    pub max_count: u32,
+}
+
+impl Default for StreamDisconnectContinuationSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_count: STREAM_DISCONNECT_DEFAULT_MAX,
+        }
+    }
+}
+
+impl StreamDisconnectContinuationSettings {
+    fn clamped(mut self) -> Self {
+        self.max_count = self.max_count.clamp(STREAM_DISCONNECT_MIN_MAX, STREAM_DISCONNECT_MAX_MAX);
+        self
+    }
+    fn into_config(self) -> StreamDisconnectContinuationConfig {
+        StreamDisconnectContinuationConfig {
+            enabled: self.enabled,
+            max_count: self.max_count,
+        }
+    }
+}
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct TurnLimitContinuationSettings {
     pub mode: TurnLimitContinuationMode,
@@ -31,14 +73,6 @@ impl Default for TurnLimitContinuationSettings {
     fn default() -> Self {
         Self {
             mode: TurnLimitContinuationMode::Off,
-        }
-    }
-}
-
-impl TurnLimitContinuationSettings {
-    fn into_config(self) -> TurnLimitContinuationConfig {
-        TurnLimitContinuationConfig {
-            mode: self.mode,
         }
     }
 }
@@ -72,6 +106,25 @@ pub async fn load_settings(conn: &DatabaseConnection) -> TurnLimitContinuationSe
     TurnLimitContinuationSettings::default()
 }
 
+/// Load the stream-disconnect settings. Defaults to enabled with a cap of 3;
+/// a corrupt or missing value is "not configured yet", never a failure.
+pub async fn load_stream_disconnect_settings(
+    conn: &DatabaseConnection,
+) -> StreamDisconnectContinuationSettings {
+    let enabled = app_metadata_service::get_value(conn, KEY_STREAM_DISCONNECT_AUTO_CONTINUE)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|raw| raw.parse::<bool>().ok())
+        .unwrap_or(true);
+    let max_count = app_metadata_service::get_value(conn, KEY_STREAM_DISCONNECT_MAX_COUNT)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|raw| raw.trim().parse::<u32>().ok())
+        .unwrap_or(STREAM_DISCONNECT_DEFAULT_MAX);
+    StreamDisconnectContinuationSettings { enabled, max_count }.clamped()
+}
 /// Push the persisted value onto the shared runtime handle. Idempotent — safe
 /// on startup, after a save, or after any external write to `app_metadata`.
 pub async fn apply_persisted_config(
@@ -79,7 +132,11 @@ pub async fn apply_persisted_config(
     config: &TurnLimitContinuationRuntimeConfig,
 ) {
     let settings = load_settings(conn).await;
-    config.set(settings.into_config()).await;
+    let stream_disconnect = load_stream_disconnect_settings(conn).await;
+    let mut next = config.snapshot().await;
+    next.mode = settings.mode;
+    next.stream_disconnect = stream_disconnect.into_config();
+    config.set(next).await;
 }
 
 /// Persist + apply + broadcast, shared by the Tauri command and HTTP handler.
@@ -101,7 +158,9 @@ pub async fn set_settings_core(
     .await
     .map_err(AppCommandError::from)?;
     let _ = app_metadata_service::delete_value(conn, KEY_AUTO_CONTINUE_ON_TURN_LIMIT).await;
-    config.set(desired.clone().into_config()).await;
+    let mut next = config.snapshot().await;
+    next.mode = desired.mode;
+    config.set(next).await;
     emit_event(
         emitter,
         TURN_LIMIT_CONTINUATION_SETTINGS_CHANGED_EVENT,
@@ -110,6 +169,35 @@ pub async fn set_settings_core(
     Ok(desired)
 }
 
+/// Persist + apply + broadcast the stream-disconnect settings. The other half
+/// of the runtime config is preserved so saving one form cannot erase it.
+pub async fn set_stream_disconnect_settings_core(
+    conn: &DatabaseConnection,
+    config: &TurnLimitContinuationRuntimeConfig,
+    emitter: &EventEmitter,
+    desired: StreamDisconnectContinuationSettings,
+) -> Result<StreamDisconnectContinuationSettings, AppCommandError> {
+    let desired = desired.clamped();
+    app_metadata_service::upsert_value(
+        conn,
+        KEY_STREAM_DISCONNECT_AUTO_CONTINUE,
+        &desired.enabled.to_string(),
+    )
+    .await
+    .map_err(AppCommandError::from)?;
+    app_metadata_service::upsert_value(
+        conn,
+        KEY_STREAM_DISCONNECT_MAX_COUNT,
+        &desired.max_count.to_string(),
+    )
+    .await
+    .map_err(AppCommandError::from)?;
+    let mut next = config.snapshot().await;
+    next.stream_disconnect = desired.clone().into_config();
+    config.set(next).await;
+    emit_event(emitter, ERROR_HANDLING_SETTINGS_CHANGED_EVENT, &desired);
+    Ok(desired)
+}
 #[cfg_attr(feature = "tauri-runtime", tauri::command)]
 pub async fn get_turn_limit_continuation_settings(
     #[cfg(feature = "tauri-runtime")] db: tauri::State<'_, crate::db::AppDatabase>,
@@ -146,6 +234,38 @@ pub async fn set_turn_limit_continuation_settings(
     }
 }
 
+#[cfg_attr(feature = "tauri-runtime", tauri::command)]
+pub async fn get_stream_disconnect_settings(
+    #[cfg(feature = "tauri-runtime")] db: tauri::State<'_, crate::db::AppDatabase>,
+) -> Result<StreamDisconnectContinuationSettings, AppCommandError> {
+    #[cfg(feature = "tauri-runtime")]
+    {
+        Ok(load_stream_disconnect_settings(&db.conn).await)
+    }
+    #[cfg(not(feature = "tauri-runtime"))]
+    {
+        Err(AppCommandError::configuration_invalid("tauri-only command"))
+    }
+}
+
+#[cfg_attr(feature = "tauri-runtime", tauri::command)]
+pub async fn set_stream_disconnect_settings(
+    #[cfg(feature = "tauri-runtime")] app: tauri::AppHandle,
+    #[cfg(feature = "tauri-runtime")] db: tauri::State<'_, crate::db::AppDatabase>,
+    #[cfg(feature = "tauri-runtime")] config: tauri::State<'_, TurnLimitContinuationRuntimeConfig>,
+    settings: StreamDisconnectContinuationSettings,
+) -> Result<StreamDisconnectContinuationSettings, AppCommandError> {
+    #[cfg(feature = "tauri-runtime")]
+    {
+        let emitter = EventEmitter::from_app(&app);
+        set_stream_disconnect_settings_core(&db.conn, &config, &emitter, settings).await
+    }
+    #[cfg(not(feature = "tauri-runtime"))]
+    {
+        let _ = settings;
+        Err(AppCommandError::configuration_invalid("tauri-only command"))
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -216,4 +336,57 @@ mod tests {
         .unwrap();
         assert_eq!(load_settings(&db.conn).await.mode, TurnLimitContinuationMode::Compact);
     }
-}
+
+    #[tokio::test]
+    async fn stream_disconnect_settings_default_on_and_survive_a_turn_limit_save() {
+        let db = crate::db::test_helpers::fresh_in_memory_db().await;
+        let config = TurnLimitContinuationRuntimeConfig::new();
+        apply_persisted_config(&db.conn, &config).await;
+        assert_eq!(config.mode().await, TurnLimitContinuationMode::Off);
+        assert!(config.stream_disconnect().await.enabled);
+        assert_eq!(config.stream_disconnect().await.max_count, 3);
+
+        let saved = set_stream_disconnect_settings_core(
+            &db.conn,
+            &config,
+            &EventEmitter::Noop,
+            StreamDisconnectContinuationSettings {
+                enabled: false,
+                max_count: 7,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(saved.max_count, 7);
+        assert_eq!(load_stream_disconnect_settings(&db.conn).await.max_count, 7);
+        assert!(!config.stream_disconnect().await.enabled);
+
+        set_settings_core(
+            &db.conn,
+            &config,
+            &EventEmitter::Noop,
+            TurnLimitContinuationSettings {
+                mode: TurnLimitContinuationMode::Compact,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(config.mode().await, TurnLimitContinuationMode::Compact);
+        assert_eq!(
+            config.stream_disconnect().await.max_count, 7,
+            "saving the turn-limit form must not wipe stream-disconnect settings"
+        );
+    }
+
+    #[tokio::test]
+    async fn stream_disconnect_max_count_is_clamped() {
+        let db = crate::db::test_helpers::fresh_in_memory_db().await;
+        app_metadata_service::upsert_value(&db.conn, KEY_STREAM_DISCONNECT_MAX_COUNT, "99")
+            .await
+            .unwrap();
+        assert_eq!(load_stream_disconnect_settings(&db.conn).await.max_count, 10);
+        app_metadata_service::upsert_value(&db.conn, KEY_STREAM_DISCONNECT_MAX_COUNT, "0")
+            .await
+            .unwrap();
+        assert_eq!(load_stream_disconnect_settings(&db.conn).await.max_count, 1);
+    }}
