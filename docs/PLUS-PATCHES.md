@@ -313,3 +313,10 @@ manifest 里没有任何 identifier / app 身份字段，兼容门禁只有两�
 - 推送合并从 300ms 调为 100ms；stream_id / offset / active 支持精确增量字幕及停止静态保留。迟到分片/通知和未知任务增量遵循 SessionState 生命周期，不制造幽灵活跃轮次。
 - 仅新增 conversation_preview.kind 字段迁移，保留已发布迁移，仍不更新会话排序时间；落库与网络频率分离。同步上游 ACP 事件、数据库迁移或预览投影时保留这些接线及语义边界。
 - 配套 mcode 的流式字幕仍为默认关闭的可选能力；本次仅发布宿主。发布说明和实际测试限制见 docs/releasing/v0.50.1-plus.4.md，版本基线保持 0.50.1，由发布流水线注入 plus.4。
+
+### 轮次上限恢复与断流自动继续（v0.50.2-plus.1）
+
+- 9d5bde9ca：轮次上限恢复的 compact 模式不再回退到新会话（压缩命令缺失或压缩失败时改为在老会话排队并广播降级原因）；发送 /compact 前复核队列闸门，让用户点过的「继续」优先；配置同步 apply 后刷新运行时配置，使跨设备同步的恢复模式无需重启。
+- 1d4c8c10：按 stream disconnected before completion 前缀识别 Codex 断流，自动在原会话队列首位放置继续项；连续失败计数（默认开启/最多 3 次，可配 1–10），成功回合清零，上限时广播 max_retries_reached。新增「错误处理」设置 Tab，迁入原轮次上限配置并新增断流设置，i18n×10。
+- 冲突面：cp/service_error.rs、cp/turn_limit_continuation.rs、commands/turn_limit_continuation.rs、web/{event_bridge,router,handlers/turn_limit_continuation}.rs、commands/config_sync/portable_keys.rs、lib.rs、components/settings/{settings-shell,general-settings,turn-limit-continuation-settings,stream-disconnect-settings}.tsx、pp/settings/error-handling/、lib/{api,types}.ts、i18n/messages/×10。合并上游 ACP 事件/连接错误路径、设置导航或 i18n 时保留这些接线。
+- 发布说明与验证限制见 docs/releasing/v0.50.2-plus.1.md；版本基线保持 0.50.2，由发布流水线注入 plus.1。
