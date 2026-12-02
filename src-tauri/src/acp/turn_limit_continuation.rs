@@ -7,9 +7,13 @@
 //! [`ContinuationRequest`] to this module through
 //! [`ContinuationInjection`]. The worker here does what the UI's continuation
 //! action does, but without a client: compact mode persists a priority queue
-//! item, while the fallback settles the old row, creates a fresh session with
-//! the OLD selector state (so the model is the same), and sends its prompt.
-//! Both frontends only render the events this flow already emits.
+//! item on the OLD session, while `new_session` mode settles the old row,
+//! creates a fresh session with the OLD selector state (so the model is the
+//! same), and sends its prompt. Compact mode NEVER creates a new session — if
+//! compaction is unavailable or fails it still queues the continuation in
+//! place and announces the degraded outcome on
+//! [`TURN_LIMIT_CONTINUATION_RECOVERY_EVENT`]. Both frontends only render the
+//! events this flow already emits.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -31,8 +35,9 @@ use crate::db::AppDatabase;
 use crate::models::agent::AgentType;
 use crate::models::ConversationSelection;
 use crate::web::event_bridge::{
-    emit_event, ConversationChange, EventEmitter, MessageQueueChange, CONVERSATION_CHANGED_EVENT,
-    MESSAGE_QUEUE_CHANGED_EVENT,
+    emit_event, ConversationChange, EventEmitter, MessageQueueChange, TurnLimitRecoveryOutcome,
+    TurnLimitRecoveryReport, CONVERSATION_CHANGED_EVENT, MESSAGE_QUEUE_CHANGED_EVENT,
+    TURN_LIMIT_CONTINUATION_RECOVERY_EVENT,
 };
 
 /// The provider code this module reacts to.
@@ -245,7 +250,7 @@ pub async fn worker(
                 handle_continuation(&request, &db, &manager, &data_dir).await
             }
             TurnLimitContinuationMode::Compact => {
-                handle_compact_continuation(&request, &db, &manager, &data_dir, &bus).await
+                handle_compact_continuation(&request, &db, &manager, &bus).await
             }
             TurnLimitContinuationMode::Off => unreachable!("handled above"),
         };
@@ -408,16 +413,40 @@ async fn wait_for_compaction_turn(
     .unwrap_or(CompactTurnOutcome::Failed)
 }
 
+/// Re-check the durable barrier immediately before sending `/compact`. The
+/// settlement wait above can pass and then the user's error-bar "继续" flips
+/// the queue to `resume_requested`; a compaction turn sent on top of that
+/// races the manual resume and can be misread as a compaction failure.
+/// Fail closed: a state we cannot read is a state we cannot prove safe to
+/// take over.
+async fn manual_recovery_took_over(db: &AppDatabase, conversation_id: i32) -> bool {
+    let owner = conversation_id.to_string();
+    match message_queue_control_service::get_state(&db.conn, &owner).await {
+        Ok(control) => {
+            control.status == "resume_requested"
+                || control.status == "resuming"
+                || control.active_attempt_id.is_some()
+                || control.hold.is_some()
+        }
+        Err(error) => {
+            tracing::warn!(
+                "[turn-limit-continuation] could not recheck queue barrier: {error}"
+            );
+            true
+        }
+    }
+}
+
 /// The `compact` mode: send the agent's compact command on the SAME session,
 /// wait for that turn, then queue the continuation prompt at the front of the
-/// persisted queue. Compaction here does not reset a provider-side turn
-/// counter, so a failed/absent command falls back to the `new_session` path
-/// rather than sending into a full context.
+/// persisted queue. This mode never creates a new session: an absent or failed
+/// compact command still lands the continuation in the old queue, and the
+/// degraded outcome is announced on `TURN_LIMIT_CONTINUATION_RECOVERY_EVENT`
+/// so a client can warn the user the context was not actually compacted.
 async fn handle_compact_continuation(
     request: &ContinuationRequest,
     db: &AppDatabase,
     manager: &ConnectionManager,
-    data_dir: &Path,
     bus: &InternalEventBus,
 ) -> Result<(), AcpError> {
     let state = manager
@@ -438,43 +467,70 @@ async fn handle_compact_continuation(
         let s = state.read().await;
         (s.available_commands.clone(), s.event_seq)
     };
-    let Some(command) =
-        crate::work_task::compact::resolve_compact_command(None, request.agent_type, &advertised)
-    else {
-        tracing::warn!(
-            "[turn-limit-continuation] no compact command for {:?}; falling back to a new session",
-            request.agent_type
-        );
-        return handle_continuation(request, db, manager, data_dir).await;
-    };
-
-    // Subscribe BEFORE the send: the turn can finish the instant it is queued.
-    let mut rx = bus.subscribe();
-    manager
-        .send_turn_limit_recovery_prompt(
-            db,
-            &request.connection_id,
-            vec![PromptInputBlock::Text {
-                text: command.clone(),
-            }],
-            request.folder_id,
-            request.conversation_id,
-        )
-        .await?;
-    tracing::info!(
-        "[turn-limit-continuation] compacting conversation {} with {command}",
-        request.conversation_id
-    );
-
-    if matches!(
-        wait_for_compaction_turn(&mut rx, &state, &request.connection_id, watermark).await,
-        CompactTurnOutcome::Failed
+    let outcome = match crate::work_task::compact::resolve_compact_command(
+        None,
+        request.agent_type,
+        &advertised,
     ) {
-        tracing::warn!(
-            "[turn-limit-continuation] compaction failed; falling back to a new session"
-        );
-        return handle_continuation(request, db, manager, data_dir).await;
-    }
+        None => {
+            tracing::warn!(
+                "[turn-limit-continuation] no compact command for {:?}; queuing in the old session without compaction",
+                request.agent_type
+            );
+            TurnLimitRecoveryOutcome::CompactionUnavailable
+        }
+        Some(command) => {
+            // The user's "继续" may have landed in the window between
+            // settlement and this send. Let that manual resume own the
+            // session rather than racing a compaction turn into it.
+            if manual_recovery_took_over(db, request.conversation_id).await {
+                tracing::info!(
+                    "[turn-limit-continuation] manual recovery took over conversation {}; skipping automatic compaction",
+                    request.conversation_id
+                );
+                return Ok(());
+            }
+            // Subscribe BEFORE the send: the turn can finish the instant it is queued.
+            let mut rx = bus.subscribe();
+            match manager
+                .send_turn_limit_recovery_prompt(
+                    db,
+                    &request.connection_id,
+                    vec![PromptInputBlock::Text {
+                        text: command.clone(),
+                    }],
+                    request.folder_id,
+                    request.conversation_id,
+                )
+                .await
+            {
+                Ok(_) => {
+                    tracing::info!(
+                        "[turn-limit-continuation] compacting conversation {} with {command}",
+                        request.conversation_id
+                    );
+                    if matches!(
+                        wait_for_compaction_turn(&mut rx, &state, &request.connection_id, watermark)
+                            .await,
+                        CompactTurnOutcome::Failed
+                    ) {
+                        tracing::warn!(
+                            "[turn-limit-continuation] compaction failed; queuing in the old session without compaction"
+                        );
+                        TurnLimitRecoveryOutcome::CompactionFailed
+                    } else {
+                        TurnLimitRecoveryOutcome::Compacted
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        "[turn-limit-continuation] compaction send failed: {error}; queuing in the old session"
+                    );
+                    TurnLimitRecoveryOutcome::CompactionFailed
+                }
+            }
+        }
+    };
 
     let title = conversation_service::get_by_id(&db.conn, request.conversation_id)
         .await
@@ -513,6 +569,14 @@ async fn handle_compact_continuation(
             request.conversation_id
         );
     }
+    emit_event(
+        &request.emitter,
+        TURN_LIMIT_CONTINUATION_RECOVERY_EVENT,
+        TurnLimitRecoveryReport {
+            conversation_id: request.conversation_id,
+            outcome,
+        },
+    );
     Ok(())
 }
 
@@ -550,8 +614,8 @@ async fn handle_continuation(
     data_dir: &Path,
 ) -> Result<(), AcpError> {
     let state = manager.get_state(&request.connection_id).await;
-    // This path also runs as fallback after a failed compact, including a dead
-    // process. Settle its durable completion before cancel/snapshot/create.
+    // A source connection may have died before the request reached us. Settle
+    // its durable completion before cancel/snapshot/create.
     wait_for_turn_settlement(
         state.as_ref(),
         db,
@@ -995,7 +1059,7 @@ mod tests {
             emitter: EventEmitter::Noop,
         };
         let bus = InternalEventBus::new(Arc::new(crate::acp::EventBusMetrics::default()));
-        let recover = handle_compact_continuation(&request, &db, &manager, Path::new("."), &bus);
+        let recover = handle_compact_continuation(&request, &db, &manager, &bus);
         let lifecycle = async {
             // Hold the durable barrier long enough for the worker to observe
             // it. There must not be a compact command before this commit.
@@ -1066,6 +1130,121 @@ mod tests {
             commands.try_recv().is_err(),
             "only one compact command is sent"
         );
+    }
+
+    #[tokio::test]
+    async fn compact_without_command_queues_in_old_session_and_reports_degraded_outcome() {
+        use crate::db::service::message_queue_control_service as control;
+        use crate::db::test_helpers;
+        use crate::web::event_bridge::WebEventBroadcaster;
+
+        let db = test_helpers::fresh_in_memory_db().await;
+        let folder = test_helpers::seed_folder(&db, "/tmp/compact-no-command").await;
+        let cid = test_helpers::seed_conversation(&db, folder, AgentType::ZCode).await;
+        let owner = cid.to_string();
+        let manager = ConnectionManager::new();
+        let mut commands = manager
+            .insert_test_connection_live("conn-zcode", AgentType::ZCode, None, EventEmitter::Noop)
+            .await;
+        let state = manager.get_state("conn-zcode").await.unwrap();
+        {
+            let mut s = state.write().await;
+            s.conversation_id = Some(cid);
+            s.folder_id = Some(folder);
+            s.turn_in_flight = false;
+        }
+        let rejected =
+            control::begin_attempt(&db.conn, &owner, "conn-zcode", "user-turn", "{}", None)
+                .await
+                .unwrap();
+        control::complete_attempt(
+            &db.conn,
+            &control::QueueTurnCompletion {
+                attempt_id: rejected.id,
+                owner_id: owner.clone(),
+                success: false,
+                cancelled: false,
+                user_cancelled: false,
+                error: Some(failure_record().details.unwrap()),
+            },
+        )
+        .await
+        .unwrap();
+
+        let broadcaster = Arc::new(WebEventBroadcaster::new());
+        let mut global_rx = broadcaster.subscribe();
+        let emitter = EventEmitter::test_web_only(broadcaster);
+        let request = ContinuationRequest {
+            conversation_id: cid,
+            connection_id: "conn-zcode".into(),
+            agent_type: AgentType::ZCode,
+            working_dir: "/tmp/compact-no-command".into(),
+            folder_id: folder,
+            owner_window_label: "test-window".into(),
+            selection: ConversationSelection::default(),
+            turn_started_at_ms: 200,
+            emitter,
+        };
+        let bus = InternalEventBus::new(Arc::new(crate::acp::EventBusMetrics::default()));
+
+        handle_compact_continuation(&request, &db, &manager, &bus)
+            .await
+            .unwrap();
+
+        // No new conversation row and no compact prompt: the continuation
+        // lands in the queue of the ORIGINAL conversation instead.
+        assert_eq!(
+            conversation_service::list_by_folder(&db.conn, folder, None, None, None, None)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(commands.try_recv().is_err());
+        let items = message_queue_service::list(&db.conn, &owner).await.unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].id, format!("system:turn-limit-continue:{cid}:200"));
+
+        let event = loop {
+            let event = global_rx
+                .try_recv()
+                .expect("degraded outcome must be announced");
+            if event.channel == TURN_LIMIT_CONTINUATION_RECOVERY_EVENT {
+                break event;
+            }
+        };
+        let payload = &*event.payload;
+        assert_eq!(payload["conversationId"], cid);
+        assert_eq!(payload["outcome"], "compaction_unavailable");
+    }
+
+    #[tokio::test]
+    async fn manual_recovery_took_over_detects_user_resume() {
+        use crate::db::service::message_queue_control_service as control;
+        let db = crate::db::test_helpers::fresh_in_memory_db().await;
+        assert!(!manual_recovery_took_over(&db, 42).await);
+        let active = control::begin_attempt(&db.conn, "42", "conn", "user", "{}", None)
+            .await
+            .unwrap();
+        assert!(manual_recovery_took_over(&db, 42).await);
+        control::complete_attempt(
+            &db.conn,
+            &control::QueueTurnCompletion {
+                attempt_id: active.id.clone(),
+                owner_id: "42".into(),
+                success: false,
+                cancelled: false,
+                user_cancelled: false,
+                error: None,
+            },
+        )
+        .await
+        .unwrap();
+        assert!(!manual_recovery_took_over(&db, 42).await);
+        control::request_continue(&db.conn, "42", &active.id)
+            .await
+            .unwrap();
+        assert!(manual_recovery_took_over(&db, 42).await);
     }
 
     #[tokio::test]

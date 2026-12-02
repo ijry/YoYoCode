@@ -258,6 +258,34 @@ pub const FEEDBACK_SETTINGS_CHANGED_EVENT: &str = "feedback-settings://changed";
 pub const TURN_LIMIT_CONTINUATION_SETTINGS_CHANGED_EVENT: &str =
     "turn-limit-continuation-settings://changed";
 
+/// Global side-channel announcing the outcome of a backend-owned turn-limit
+/// recovery. `compact` mode can land the continuation in the OLD session
+/// without actually compacting it (no known command, or the compaction turn
+/// failed); clients surface that as a warning instead of silently pretending
+/// the context was reset. Payload: [`TurnLimitRecoveryReport`].
+pub const TURN_LIMIT_CONTINUATION_RECOVERY_EVENT: &str =
+    "turn-limit-continuation://recovery";
+
+/// How a compact-mode recovery actually landed.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TurnLimitRecoveryOutcome {
+    /// Compacted in place; continuation queued at the front of the old queue.
+    Compacted,
+    /// No compact command for this agent; continuation still queued in place.
+    CompactionUnavailable,
+    /// The compact turn failed; continuation still queued in place.
+    CompactionFailed,
+}
+
+/// Payload for [`TURN_LIMIT_CONTINUATION_RECOVERY_EVENT`].
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnLimitRecoveryReport {
+    pub conversation_id: i32,
+    pub outcome: TurnLimitRecoveryOutcome,
+}
+
 /// Global side-channel announcing an ask-user-question enable/disable. Same
 /// cross-window rationale as [`FEEDBACK_SETTINGS_CHANGED_EVENT`]: the settings UI
 /// runs in a separate window, so a conversation view learns the flag flipped

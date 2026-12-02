@@ -34,6 +34,7 @@ use crate::commands::config_sync::webdav_sync::{
     ConfigSyncSettingsView, ConfigSyncState, DownloadOutcome, UploadOutcome, UploadRequest,
 };
 use crate::commands::config_sync::APP_VERSION;
+use crate::commands::turn_limit_continuation::apply_persisted_config;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -146,9 +147,11 @@ pub async fn config_sync_peek_remote(
 pub async fn config_sync_download_apply(
     Extension(state): Extension<Arc<AppState>>,
 ) -> Result<Json<DownloadOutcome>, AppCommandError> {
-    download_and_apply_core(&state.db.conn, &state.emitter)
-        .await
-        .map(Json)
+    let result = download_and_apply_core(&state.db.conn, &state.emitter).await?;
+    // A snapshot writes app_metadata directly; refresh the live runtime handle
+    // so the recovered mode takes effect without a process restart.
+    apply_persisted_config(&state.db.conn, &state.turn_limit_continuation_config).await;
+    Ok(Json(result))
 }
 
 pub async fn config_sync_export_content(
@@ -169,14 +172,15 @@ pub async fn config_sync_import_content(
     Extension(state): Extension<Arc<AppState>>,
     Json(params): Json<ContentParams>,
 ) -> Result<Json<ConfigImportResult>, AppCommandError> {
-    import_bytes_core(
+    let result = import_bytes_core(
         &state.db.conn,
         &state.emitter,
         params.content.as_bytes(),
         &rollback_dir(),
     )
-    .await
-    .map(Json)
+    .await?;
+    apply_persisted_config(&state.db.conn, &state.turn_limit_continuation_config).await;
+    Ok(Json(result))
 }
 
 pub async fn config_sync_list_rollbacks(
@@ -194,9 +198,10 @@ pub async fn config_sync_apply_rollback(
     Extension(state): Extension<Arc<AppState>>,
     Json(params): Json<RollbackParams>,
 ) -> Result<Json<ConfigImportResult>, AppCommandError> {
-    apply_rollback_core(&state.db.conn, &state.emitter, &rollback_dir(), &params.id)
-        .await
-        .map(Json)
+    let result =
+        apply_rollback_core(&state.db.conn, &state.emitter, &rollback_dir(), &params.id).await?;
+    apply_persisted_config(&state.db.conn, &state.turn_limit_continuation_config).await;
+    Ok(Json(result))
 }
 
 #[cfg(test)]

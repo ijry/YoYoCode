@@ -71,7 +71,9 @@ mod tauri_commands {
 
     use tauri::State;
 
+    use crate::acp::turn_limit_continuation::TurnLimitContinuationRuntimeConfig;
     use crate::app_error::AppCommandError;
+    use crate::commands::turn_limit_continuation::apply_persisted_config;
     use crate::db::AppDatabase;
     use crate::web::event_bridge::EventEmitter;
 
@@ -115,14 +117,19 @@ mod tauri_commands {
         app: tauri::AppHandle,
         src_path: String,
         db: State<'_, AppDatabase>,
+        config: State<'_, TurnLimitContinuationRuntimeConfig>,
     ) -> Result<ConfigImportResult, AppCommandError> {
-        import_from_file_core(
+        let result = import_from_file_core(
             &db.conn,
             &EventEmitter::from_app(&app),
             Path::new(&src_path),
             &rollback_dir(),
         )
-        .await
+        .await?;
+        // config-sync writes app_metadata directly, bypassing the settings
+        // command that would push the new value into the live runtime handle.
+        apply_persisted_config(&db.conn, &config).await;
+        Ok(result)
     }
 
     #[tauri::command]
@@ -206,8 +213,11 @@ mod tauri_commands {
     pub async fn config_sync_download_apply(
         app: tauri::AppHandle,
         db: State<'_, AppDatabase>,
+        config: State<'_, TurnLimitContinuationRuntimeConfig>,
     ) -> Result<DownloadOutcome, AppCommandError> {
-        download_and_apply_core(&db.conn, &EventEmitter::from_app(&app)).await
+        let result = download_and_apply_core(&db.conn, &EventEmitter::from_app(&app)).await?;
+        apply_persisted_config(&db.conn, &config).await;
+        Ok(result)
     }
 
     // ── By-content variants ──
@@ -235,14 +245,17 @@ mod tauri_commands {
         app: tauri::AppHandle,
         content: String,
         db: State<'_, AppDatabase>,
+        config: State<'_, TurnLimitContinuationRuntimeConfig>,
     ) -> Result<ConfigImportResult, AppCommandError> {
-        import_bytes_core(
+        let result = import_bytes_core(
             &db.conn,
             &EventEmitter::from_app(&app),
             content.as_bytes(),
             &rollback_dir(),
         )
-        .await
+        .await?;
+        apply_persisted_config(&db.conn, &config).await;
+        Ok(result)
     }
 
     // ── Rollback snapshots ──
@@ -261,8 +274,13 @@ mod tauri_commands {
         app: tauri::AppHandle,
         id: String,
         db: State<'_, AppDatabase>,
+        config: State<'_, TurnLimitContinuationRuntimeConfig>,
     ) -> Result<ConfigImportResult, AppCommandError> {
-        apply_rollback_core(&db.conn, &EventEmitter::from_app(&app), &rollback_dir(), &id).await
+        let result =
+            apply_rollback_core(&db.conn, &EventEmitter::from_app(&app), &rollback_dir(), &id)
+                .await?;
+        apply_persisted_config(&db.conn, &config).await;
+        Ok(result)
     }
 }
 
