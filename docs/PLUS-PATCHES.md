@@ -323,3 +323,6 @@ manifest 里没有任何 identifier / app 身份字段，兼容门禁只有两�
 ### 发行格式修正（v0.50.2-plus.2）
 
 - a484db25：general-settings.tsx 删除迁移后多余空行、settings-shell.tsx 补回对象分隔换行；仅 Prettier 格式修正，无行为变化。发布说明见 docs/releasing/v0.50.2-plus.2.md。
+### 断流自动继续真正发出（v0.50.2-plus.4）
+
+- 89307e8c2：断流恢复排队后自动 equest_continue 恢复暂停队列并广播 message-queue://state；handle_turn_notification 补上对 update meta 中 AIR sessionFailure 的 	ry_send_for_failures 调用；恢复前等待回合结算。冲突面：cp/{connection,turn_limit_continuation}.rs。发布说明见 docs/releasing/v0.50.2-plus.4.md。
