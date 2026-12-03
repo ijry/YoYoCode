@@ -8395,6 +8395,12 @@ export type ChannelType = "lark" | "telegram" | "weixin"
 export interface WebhookConfig {
   url: string
   enabled: boolean
+  /**
+   * Optional per-sink event allow-list. Omitted means the original feed:
+   * every standard event, but NOT the companion-only status events, which
+   * must be opted into explicitly. An empty array means a silent sink.
+   */
+  events?: string[]
 }
 
 export type ChannelConnectionStatus =

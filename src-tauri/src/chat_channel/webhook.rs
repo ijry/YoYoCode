@@ -16,26 +16,84 @@ use serde::{Deserialize, Serialize};
 
 use super::types::RichMessage;
 
+/// Every event id that can be pushed by the global event feed. Webhook sinks
+/// may restrict themselves to a subset of these via `WebhookConfig.events`;
+/// ids outside this list are rejected on write so a typo can't silently turn
+/// a sink into a no-op. Keep in sync with the frontend `ALL_EVENT_TYPES`.
+pub const WEBHOOK_EVENT_IDS: &[&str] = &[
+    "user_prompt_sent",
+    "turn_complete",
+    "error",
+    "permission_request",
+    "question_request",
+    // Webhook-only status events: opt-in per sink, never pushed to IM channels.
+    "thinking",
+    "tool_call",
+    "permission_resolved",
+    "session_started",
+    "turn_retrying",
+];
+
+/// Status events that exist ONLY on the webhook feed. They bypass the global
+/// `chat_event_filter` switchboard (which governs IM channels) and are enabled
+/// solely by a sink's own `events` list. This is what lets a desktop companion
+/// subscribe to a chatty progress stream without flooding Telegram/Lark/WeiXin.
+pub const WEBHOOK_ONLY_EVENT_IDS: &[&str] = &[
+    "thinking",
+    "tool_call",
+    "permission_resolved",
+    "session_started",
+    "turn_retrying",
+];
+
 /// One configured webhook sink. Persisted (as a JSON array) under the
 /// `chat_event_webhooks` app-metadata key and mirrored on the frontend.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+///
+/// `events` is an optional per-sink allow-list. `None` (the default, and the
+/// shape of every pre-existing stored config) means "same globally-filtered
+/// feed as every other sink" — fully backward-compatible. `Some(list)` means
+/// only those event ids are delivered to THIS url, so e.g. a desktop pet can
+/// subscribe to a noisy status stream without flooding an unrelated chat
+/// webhook. An empty list is a valid "configured but silent" sink.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct WebhookConfig {
     pub url: String,
     pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub events: Option<Vec<String>>,
 }
 
-/// Parse the stored webhook config JSON and return the URLs of ENABLED entries
-/// only — the set the event subscriber actually delivers to. Unparseable input
-/// yields an empty list (treated as "no webhooks").
-pub fn enabled_webhook_urls(json: &str) -> Vec<String> {
+impl WebhookConfig {
+    /// Whether this sink wants `event_type`.
+    ///
+    /// `None` means "the original feed": every pre-existing event, but NOT the
+    /// newer companion-only status events. Those are opt-in per sink — an
+    /// older webhook (e.g. a Telegram relay) must not suddenly receive a
+    /// high-frequency `thinking` / `tool_call` stream after an upgrade.
+    pub fn accepts(&self, event_type: &str) -> bool {
+        match &self.events {
+            None => !WEBHOOK_ONLY_EVENT_IDS.contains(&event_type),
+            Some(list) => list.iter().any(|id| id == event_type),
+        }
+    }
+}
+
+/// Parse the stored webhook config JSON and return the ENABLED sinks — the set
+/// the event subscriber actually delivers to, each carrying its own event
+/// allow-list. Unparseable input yields an empty list ("no webhooks").
+pub fn enabled_webhooks(json: &str) -> Vec<WebhookConfig> {
     serde_json::from_str::<Vec<WebhookConfig>>(json)
-        .map(|list| {
-            list.into_iter()
-                .filter(|w| w.enabled)
-                .map(|w| w.url)
-                .collect()
-        })
+        .map(|list| list.into_iter().filter(|w| w.enabled).collect())
         .unwrap_or_default()
+}
+
+/// URL-only view of [`enabled_webhooks`], kept for callers that don't need the
+/// per-sink filter (and for the existing wire-contract tests).
+pub fn enabled_webhook_urls(json: &str) -> Vec<String> {
+    enabled_webhooks(json)
+        .into_iter()
+        .map(|w| w.url)
+        .collect()
 }
 
 /// The conversation behind the connection an event came from, as far as the
@@ -310,6 +368,44 @@ mod tests {
         );
         assert!(enabled_webhook_urls("not json").is_empty());
         assert!(enabled_webhook_urls("[]").is_empty());
+    }
+
+    #[test]
+    fn old_webhook_config_without_events_keeps_full_feed() {
+        let sinks = enabled_webhooks(
+            r#"[{"url":"https://a.test/h","enabled":true}]"#,
+        );
+        assert_eq!(sinks.len(), 1);
+        assert_eq!(sinks[0].events, None);
+        assert!(sinks[0].accepts("turn_complete"));
+        // user_prompt_sent is gated by the GLOBAL filter, not by this sink.
+        assert!(sinks[0].accepts("user_prompt_sent"));
+        assert!(
+            !sinks[0].accepts("thinking"),
+            "an old sink must not inherit the new chatty status stream"
+        );
+    }
+
+    #[test]
+    fn per_sink_event_allow_list_roundtrips_and_filters() {
+        let config = WebhookConfig {
+            url: "https://a.test/h".into(),
+            enabled: true,
+            events: Some(vec!["permission_request".into(), "error".into()]),
+        };
+        let json = serde_json::to_string(&[config.clone()]).unwrap();
+        assert!(json.contains("\"events\""), "got: {json}");
+        assert_eq!(enabled_webhooks(&json), vec![config.clone()]);
+
+        assert!(config.accepts("permission_request"));
+        assert!(config.accepts("error"));
+        assert!(!config.accepts("turn_complete"));
+
+        let silent = WebhookConfig {
+            events: Some(vec![]),
+            ..config
+        };
+        assert!(!silent.accepts("error"), "an empty list means a silent sink");
     }
 
     #[test]

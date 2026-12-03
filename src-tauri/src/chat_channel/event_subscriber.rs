@@ -12,7 +12,7 @@ use super::manager::ChatChannelManager;
 use super::message_formatter;
 use super::session_bridge::SessionBridge;
 use super::types::RichMessage;
-use super::webhook::{ParentSession, SessionContext};
+use super::webhook::{ParentSession, SessionContext, WebhookConfig};
 use crate::acp::internal_bus::InternalEventBus;
 use crate::acp::manager::ConnectionManager;
 use crate::acp::types::{AcpEvent, ConnectionStatus, EventEnvelope};
@@ -86,10 +86,11 @@ struct EventConfigCache {
     /// current); this flag disambiguates both.
     filter_known: bool,
     enabled_channels: Vec<CachedChannel>,
-    /// Channel-agnostic webhook sinks. Receive the same globally-filtered event
-    /// feed as IM channels, but are not debounced and ignore the per-channel
-    /// filter (an automation consumer wants the complete stream).
-    webhooks: Vec<String>,
+    /// Channel-agnostic webhook sinks. Receive the globally-filtered event
+    /// feed, but are not debounced and ignore the per-IM-channel filter. Each
+    /// sink can further narrow the feed via its own `events` allow-list — that
+    /// is the only per-sink filter, and it does not affect IM channels.
+    webhooks: Vec<WebhookConfig>,
     /// Drop `SUB_SESSION_QUIET_EVENTS` from delegation sub-sessions, for IM
     /// channels and webhooks alike. A failed read keeps the prior value.
     top_level_only: bool,
@@ -201,7 +202,7 @@ impl EventConfigCache {
             .await
             .ok()
             .flatten()
-            .map(|json| super::webhook::enabled_webhook_urls(&json))
+            .map(|json| super::webhook::enabled_webhooks(&json))
             .unwrap_or_default();
 
         // A DB error keeps the prior value and retries on the next refresh.
@@ -472,7 +473,12 @@ async fn process_envelope(
     webhook_client: &reqwest::Client,
     directory: &ConnectionDirectory,
 ) {
-    let Some((event_type, msg)) = parse_acp_event(&envelope.payload, config.lang) else {
+    let Some(ParsedEvent {
+        event_type,
+        msg,
+        webhook_only,
+    }) = parse_acp_event(&envelope.payload, config.lang)
+    else {
         return;
     };
 
@@ -491,15 +497,20 @@ async fn process_envelope(
     // fan-out work. A null filter is the default set: opt-in events that export
     // prompt text (DEFAULT_OFF_EVENTS) stay off until the user enables them
     // (which materializes an explicit filter list containing the id).
-    match &config.global_filter {
-        Some(filter) => {
-            if !filter.contains(&event_type) {
-                return;
+    // Webhook-only status events skip this switchboard entirely: they are
+    // enabled solely by each sink's own `events` list, so a companion can get
+    // a chatty progress stream without flooding IM channels.
+    if !webhook_only {
+        match &config.global_filter {
+            Some(filter) => {
+                if !filter.contains(&event_type) {
+                    return;
+                }
             }
-        }
-        None => {
-            if DEFAULT_OFF_EVENTS.contains(&event_type.as_str()) {
-                return;
+            None => {
+                if DEFAULT_OFF_EVENTS.contains(&event_type.as_str()) {
+                    return;
+                }
             }
         }
     }
@@ -534,21 +545,31 @@ async fn process_envelope(
     }
 
     // Webhook fan-out: channel-agnostic, shares the global gates above but is
-    // independent of the per-channel filter and the debounce below. Built once
-    // and delivered fire-and-forget so an unreachable endpoint can't stall the
+    // independent of the per-IM-channel filter and the debounce below. Each
+    // sink may narrow the feed further via its own `events` allow-list; a sink
+    // that doesn't want this event never even gets a POST. Built once and
+    // delivered fire-and-forget so an unreachable endpoint can't stall the
     // subscriber loop. Runs even with zero enabled IM channels.
-    if !config.webhooks.is_empty() {
+    let wanted: Vec<String> = config
+        .webhooks
+        .iter()
+        .filter(|w| w.accepts(&event_type))
+        .map(|w| w.url.clone())
+        .collect();
+    if !wanted.is_empty() {
         let payload = super::webhook::build_webhook_payload(
             &event_type,
             &envelope.connection_id,
             &msg,
             &session,
         );
-        super::webhook::spawn_webhook_delivery(
-            webhook_client.clone(),
-            config.webhooks.clone(),
-            payload,
-        );
+        super::webhook::spawn_webhook_delivery(webhook_client.clone(), wanted, payload);
+    }
+
+    // Companion status events are webhook-only: they never enter the IM feed,
+    // regardless of the global filter or any channel's own event filter.
+    if webhook_only {
+        return;
     }
 
     // Some events bypass the per-(channel, event) debounce. That debounce
@@ -618,11 +639,38 @@ async fn process_envelope(
     }
 }
 
+/// One ACP event mapped to a push. `webhook_only` marks the chatty companion
+/// status events: they skip the global IM switchboard and are delivered only
+/// to webhook sinks that explicitly opted into them via `events`.
+struct ParsedEvent {
+    event_type: String,
+    msg: RichMessage,
+    webhook_only: bool,
+}
+
+impl ParsedEvent {
+    fn im(event_type: &str, msg: RichMessage) -> Self {
+        Self {
+            event_type: event_type.to_string(),
+            msg,
+            webhook_only: false,
+        }
+    }
+
+    fn companion(event_type: &str, msg: RichMessage) -> Self {
+        Self {
+            event_type: event_type.to_string(),
+            msg,
+            webhook_only: true,
+        }
+    }
+}
+
 /// Map an ACP event into the chat-channel push tuple. Pattern-match on the
 /// typed `AcpEvent` variant — Phase 5 source-of-truth replaces the prior
 /// JSON `type`-string dispatch (which paid `serde_json::from_value` per
 /// event for the global broadcaster path).
-fn parse_acp_event(payload: &AcpEvent, lang: Lang) -> Option<(String, RichMessage)> {
+fn parse_acp_event(payload: &AcpEvent, lang: Lang) -> Option<ParsedEvent> {
     match payload {
         AcpEvent::TurnComplete {
             stop_reason,
@@ -633,8 +681,8 @@ fn parse_acp_event(payload: &AcpEvent, lang: Lang) -> Option<(String, RichMessag
             if stop_reason != "end_turn" {
                 return None;
             }
-            Some((
-                "turn_complete".to_string(),
+            Some(ParsedEvent::im(
+                "turn_complete",
                 message_formatter::format_turn_complete(agent_type, stop_reason, lang),
             ))
         }
@@ -642,22 +690,55 @@ fn parse_acp_event(payload: &AcpEvent, lang: Lang) -> Option<(String, RichMessag
             message,
             agent_type,
             ..
-        } => Some((
-            "error".to_string(),
+        } => Some(ParsedEvent::im(
+            "error",
             message_formatter::format_agent_error(agent_type, message, lang),
         )),
-        AcpEvent::PermissionRequest { tool_call, .. } => Some((
-            "permission_request".to_string(),
+        AcpEvent::PermissionRequest { tool_call, .. } => Some(ParsedEvent::im(
+            "permission_request",
             message_formatter::format_permission_request(tool_call, lang),
         )),
-        AcpEvent::UserPromptSent { text_preview } => Some((
-            "user_prompt_sent".to_string(),
+        AcpEvent::UserPromptSent { text_preview } => Some(ParsedEvent::im(
+            "user_prompt_sent",
             message_formatter::format_user_prompt_sent(text_preview, lang),
         )),
-        AcpEvent::QuestionRequest { questions, .. } => Some((
-            "question_request".to_string(),
+        AcpEvent::QuestionRequest { questions, .. } => Some(ParsedEvent::im(
+            "question_request",
             message_formatter::format_question_request(questions, lang),
         )),
+
+        // ── Webhook-only companion status events ──
+        AcpEvent::Thinking { text, .. } => Some(ParsedEvent::companion(
+            "thinking",
+            message_formatter::format_thinking(text, lang),
+        )),
+        AcpEvent::ToolCall {
+            title,
+            kind,
+            status,
+            ..
+        } => Some(ParsedEvent::companion(
+            "tool_call",
+            message_formatter::format_tool_call(title, kind, status, lang),
+        )),
+        AcpEvent::PermissionResolved { option_id, .. } => Some(ParsedEvent::companion(
+            "permission_resolved",
+            message_formatter::format_permission_resolved(option_id.as_deref(), lang),
+        )),
+        AcpEvent::SessionStarted { session_id } => Some(ParsedEvent::companion(
+            "session_started",
+            message_formatter::format_session_started(session_id, lang),
+        )),
+        AcpEvent::TurnRetrying {
+            message,
+            attempt,
+            max_retries,
+            ..
+        } => Some(ParsedEvent::companion(
+            "turn_retrying",
+            message_formatter::format_turn_retrying(message, *attempt, *max_retries, lang),
+        )),
+
         _ => None,
     }
 }
@@ -1300,7 +1381,11 @@ mod permission_push_tests {
         let addr = listener.local_addr().unwrap();
 
         let mut config = config_all_on(7); // global_filter = None (the default)
-        config.webhooks = vec![format!("http://{addr}/hook")];
+        config.webhooks = vec![WebhookConfig {
+            url: format!("http://{addr}/hook"),
+            enabled: true,
+            events: None,
+        }];
 
         process_envelope(
             &user_prompt_envelope("desktop-conn", "secret prompt text"),
@@ -1338,7 +1423,11 @@ mod permission_push_tests {
         let server = tokio::spawn(async move { accept_request(&listener).await });
 
         let mut config = config_all_on(7);
-        config.webhooks = vec![format!("http://{addr}/hook")];
+        config.webhooks = vec![WebhookConfig {
+            url: format!("http://{addr}/hook"),
+            enabled: true,
+            events: None,
+        }];
 
         process_envelope(
             &turn_complete_envelope("desktop-conn"),
@@ -1367,6 +1456,134 @@ mod permission_push_tests {
         );
     }
 
+    /// A per-sink `events` allow-list narrows ONLY that sink: a webhook
+    /// subscribed to `permission_request` gets no POST for `turn_complete`,
+    /// while a second sink without an allow-list still gets the full feed.
+    #[tokio::test]
+    async fn webhook_events_filter_is_per_sink() {
+        use tokio::net::TcpListener;
+
+        let db = test_helpers::fresh_in_memory_db().await;
+        let (chat, _rec) = manager_with_recorder(7).await;
+        let bridge = Arc::new(Mutex::new(SessionBridge::new()));
+        let mut last_push = HashMap::new();
+
+        let narrow = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let narrow_addr = narrow.local_addr().unwrap();
+        let broad = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let broad_addr = broad.local_addr().unwrap();
+
+        let mut config = config_all_on(7);
+        config.webhooks = vec![
+            WebhookConfig {
+                url: format!("http://{narrow_addr}/narrow"),
+                enabled: true,
+                events: Some(vec!["permission_request".into()]),
+            },
+            WebhookConfig {
+                url: format!("http://{broad_addr}/broad"),
+                enabled: true,
+                events: None,
+            },
+        ];
+
+        process_envelope(
+            &turn_complete_envelope("desktop-conn"),
+            &bridge,
+            &chat,
+            &db.conn,
+            &config,
+            &mut last_push,
+            &test_client(),
+            &ConnectionDirectory::default(),
+        )
+        .await;
+
+        let narrow_hit = tokio::time::timeout(Duration::from_millis(400), narrow.accept()).await;
+        assert!(
+            narrow_hit.is_err(),
+            "a sink restricted to permission_request must not receive turn_complete"
+        );
+
+        let broad_server = tokio::spawn(async move { accept_request(&broad).await });
+        let request = tokio::time::timeout(Duration::from_secs(5), broad_server)
+            .await
+            .expect("unfiltered sink should still receive turn_complete")
+            .unwrap();
+        assert!(request.starts_with("POST /broad"), "got: {request}");
+    }
+
+    /// Companion status events are strictly opt-in per sink and NEVER reach IM
+    /// channels — even with a wide-open global filter and an existing webhook.
+    /// This is the core guarantee behind "turning on pet events must not flood
+    /// the other message channels".
+    #[tokio::test]
+    async fn companion_event_only_reaches_subscribed_sink() {
+        use tokio::net::TcpListener;
+
+        let db = test_helpers::fresh_in_memory_db().await;
+        let (chat, rec) = manager_with_recorder(7).await;
+        let bridge = Arc::new(Mutex::new(SessionBridge::new()));
+        let mut last_push = HashMap::new();
+
+        let subscribed = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let subscribed_addr = subscribed.local_addr().unwrap();
+        let legacy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let legacy_addr = legacy.local_addr().unwrap();
+
+        let mut config = config_all_on(7);
+        config.webhooks = vec![
+            WebhookConfig {
+                url: format!("http://{subscribed_addr}/companion"),
+                enabled: true,
+                events: Some(vec!["thinking".into()]),
+            },
+            WebhookConfig {
+                url: format!("http://{legacy_addr}/legacy"),
+                enabled: true,
+                events: None,
+            },
+        ];
+
+        let envelope = EventEnvelope {
+            seq: 1,
+            connection_id: "desktop-conn".into(),
+            payload: AcpEvent::Thinking {
+                text: "planning the fix".into(),
+                parent_tool_use_id: None,
+            },
+        };
+        process_envelope(
+            &envelope,
+            &bridge,
+            &chat,
+            &db.conn,
+            &config,
+            &mut last_push,
+            &test_client(),
+            &ConnectionDirectory::default(),
+        )
+        .await;
+
+        let server = tokio::spawn(async move { accept_request(&subscribed).await });
+        let request = tokio::time::timeout(Duration::from_secs(5), server)
+            .await
+            .expect("subscribed sink should receive thinking")
+            .unwrap();
+        assert!(request.starts_with("POST /companion"), "got: {request}");
+        assert!(request.contains("\"event\":\"thinking\""), "got: {request}");
+
+        let legacy_hit = tokio::time::timeout(Duration::from_millis(400), legacy.accept()).await;
+        assert!(
+            legacy_hit.is_err(),
+            "a legacy sink without an events list must not inherit the chatty stream"
+        );
+        assert!(
+            sent(&rec).await.is_empty(),
+            "companion events must never enter IM channels"
+        );
+    }
+
     /// The global event filter gates webhooks too: with `turn_complete` toggled
     /// off, the configured webhook receives nothing (no connection attempt).
     #[tokio::test]
@@ -1383,7 +1600,11 @@ mod permission_push_tests {
 
         let mut config = config_all_on(7);
         config.global_filter = Some(vec!["error".to_string()]); // turn_complete off
-        config.webhooks = vec![format!("http://{addr}/hook")];
+        config.webhooks = vec![WebhookConfig {
+            url: format!("http://{addr}/hook"),
+            enabled: true,
+            events: None,
+        }];
 
         process_envelope(
             &turn_complete_envelope("desktop-conn"),
@@ -1424,7 +1645,11 @@ mod permission_push_tests {
         let addr = listener.local_addr().unwrap();
 
         let mut config = config_all_on(7);
-        config.webhooks = vec![format!("http://{addr}/hook")];
+        config.webhooks = vec![WebhookConfig {
+            url: format!("http://{addr}/hook"),
+            enabled: true,
+            events: None,
+        }];
 
         process_envelope(
             &permission_envelope("im-conn"),
@@ -1467,7 +1692,11 @@ mod permission_push_tests {
         });
 
         let mut config = config_all_on(7);
-        config.webhooks = vec![format!("http://{addr}/hook")];
+        config.webhooks = vec![WebhookConfig {
+            url: format!("http://{addr}/hook"),
+            enabled: true,
+            events: None,
+        }];
 
         for _ in 0..2 {
             process_envelope(
@@ -1506,6 +1735,7 @@ mod permission_push_tests {
             vec![WebhookConfig {
                 url: "https://a.test/h".into(),
                 enabled: true,
+                events: None,
             }],
         )
         .await
@@ -1513,7 +1743,14 @@ mod permission_push_tests {
 
         let mut config = EventConfigCache::new();
         config.refresh_if_needed(&db.conn).await;
-        assert_eq!(config.webhooks, vec!["https://a.test/h".to_string()]);
+        assert_eq!(
+            config.webhooks,
+            vec![WebhookConfig {
+                url: "https://a.test/h".into(),
+                enabled: true,
+                events: None,
+            }]
+        );
         // The just-completed refresh resets last_refresh to ~now, so the TTL has
         // NOT elapsed for the second call — only the epoch bump can force it.
 
@@ -1522,6 +1759,7 @@ mod permission_push_tests {
             vec![WebhookConfig {
                 url: "https://a.test/h".into(),
                 enabled: false,
+                events: None,
             }],
         )
         .await
@@ -1717,7 +1955,11 @@ mod permission_push_tests {
 
         let mut config = config_all_on(7);
         config.filter_known = false;
-        config.webhooks = vec![format!("http://{addr}/hook")];
+        config.webhooks = vec![WebhookConfig {
+            url: format!("http://{addr}/hook"),
+            enabled: true,
+            events: None,
+        }];
 
         process_envelope(
             &turn_complete_envelope("desktop-conn"),
@@ -1963,7 +2205,11 @@ mod permission_push_tests {
         let server = tokio::spawn(async move { accept_request(&listener).await });
 
         let mut config = config_all_on(7);
-        config.webhooks = vec![format!("http://{addr}/hook")];
+        config.webhooks = vec![WebhookConfig {
+            url: format!("http://{addr}/hook"),
+            enabled: true,
+            events: None,
+        }];
 
         process_envelope(
             &question_request_envelope("desktop-conn"),
@@ -2196,7 +2442,11 @@ mod permission_push_tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let server = tokio::spawn(async move { accept_request(&listener).await });
-        config.webhooks = vec![format!("http://{addr}/hook")];
+        config.webhooks = vec![WebhookConfig {
+            url: format!("http://{addr}/hook"),
+            enabled: true,
+            events: None,
+        }];
         process_envelope(
             &turn_complete_envelope("chat-root"),
             &bridge,
@@ -2234,7 +2484,11 @@ mod permission_push_tests {
         let addr = listener.local_addr().unwrap();
         let server = tokio::spawn(async move { accept_request(&listener).await });
         let mut config = config_all_on(8);
-        config.webhooks = vec![format!("http://{addr}/hook")];
+        config.webhooks = vec![WebhookConfig {
+            url: format!("http://{addr}/hook"),
+            enabled: true,
+            events: None,
+        }];
 
         process_envelope(
             &turn_complete_envelope("chat-child"),
@@ -2383,7 +2637,11 @@ mod permission_push_tests {
         let addr = listener.local_addr().unwrap();
         let mut config = config_all_on(7);
         config.top_level_only = true;
-        config.webhooks = vec![format!("http://{addr}/hook")];
+        config.webhooks = vec![WebhookConfig {
+            url: format!("http://{addr}/hook"),
+            enabled: true,
+            events: None,
+        }];
         let directory = directory_for(parent_id, child_id).await;
 
         run(
@@ -2417,7 +2675,11 @@ mod permission_push_tests {
         let addr = listener.local_addr().unwrap();
         let server = tokio::spawn(async move { accept_request(&listener).await });
         let mut config = config_all_on(7);
-        config.webhooks = vec![format!("http://{addr}/hook")];
+        config.webhooks = vec![WebhookConfig {
+            url: format!("http://{addr}/hook"),
+            enabled: true,
+            events: None,
+        }];
         let directory = directory_for(parent_id, child_id).await;
 
         run(
@@ -2456,7 +2718,11 @@ mod permission_push_tests {
         let server = tokio::spawn(async move { accept_request(&listener).await });
         let mut config = config_all_on(7);
         config.top_level_only = true;
-        config.webhooks = vec![format!("http://{addr}/hook")];
+        config.webhooks = vec![WebhookConfig {
+            url: format!("http://{addr}/hook"),
+            enabled: true,
+            events: None,
+        }];
         let directory = directory_for(parent_id, child_id).await;
 
         run(
@@ -2548,7 +2814,11 @@ mod permission_push_tests {
         let addr = listener.local_addr().unwrap();
         let server = tokio::spawn(async move { accept_request(&listener).await });
         config.top_level_only = false;
-        config.webhooks = vec![format!("http://{addr}/hook")];
+        config.webhooks = vec![WebhookConfig {
+            url: format!("http://{addr}/hook"),
+            enabled: true,
+            events: None,
+        }];
         process_envelope(
             &error,
             &bridge,
@@ -2594,7 +2864,11 @@ mod permission_push_tests {
         let addr = listener.local_addr().unwrap();
         let mut config = config_all_on(8);
         config.top_level_only = true;
-        config.webhooks = vec![format!("http://{addr}/hook")];
+        config.webhooks = vec![WebhookConfig {
+            url: format!("http://{addr}/hook"),
+            enabled: true,
+            events: None,
+        }];
         let mut directory = ConnectionDirectory::default();
         let error = terminal_error_envelope("chat-child");
         for envelope in [prompting_envelope("chat-child"), error.clone()] {

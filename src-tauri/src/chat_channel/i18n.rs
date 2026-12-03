@@ -1497,6 +1497,55 @@ pub fn message_sent(lang: Lang) -> &'static str {
     }
 }
 
+// ── Webhook-only companion status events ──
+// These never reach IM channels, so a compact title is enough; the machine-
+// readable event id carries the real meaning for the webhook consumer.
+
+pub fn thinking_title(lang: Lang) -> &'static str {
+    match lang {
+        Lang::ZhCn | Lang::ZhTw => "正在思考",
+        Lang::Ja => "思考中",
+        Lang::Ko => "생각 중",
+        Lang::En | Lang::Es | Lang::De | Lang::Fr | Lang::Pt | Lang::Ar => "Thinking",
+    }
+}
+
+pub fn tool_call_title(lang: Lang) -> &'static str {
+    match lang {
+        Lang::ZhCn | Lang::ZhTw => "工具调用",
+        Lang::Ja => "ツール呼び出し",
+        Lang::Ko => "도구 호출",
+        Lang::En | Lang::Es | Lang::De | Lang::Fr | Lang::Pt | Lang::Ar => "Tool Call",
+    }
+}
+
+pub fn permission_resolved_title(lang: Lang) -> &'static str {
+    match lang {
+        Lang::ZhCn | Lang::ZhTw => "权限已处理",
+        Lang::Ja => "権限処理済み",
+        Lang::Ko => "권한 처리됨",
+        Lang::En | Lang::Es | Lang::De | Lang::Fr | Lang::Pt | Lang::Ar => "Permission Resolved",
+    }
+}
+
+pub fn session_started_title(lang: Lang) -> &'static str {
+    match lang {
+        Lang::ZhCn | Lang::ZhTw => "会话已开始",
+        Lang::Ja => "セッション開始",
+        Lang::Ko => "세션 시작됨",
+        Lang::En | Lang::Es | Lang::De | Lang::Fr | Lang::Pt | Lang::Ar => "Session Started",
+    }
+}
+
+pub fn turn_retrying_title(lang: Lang) -> &'static str {
+    match lang {
+        Lang::ZhCn | Lang::ZhTw => "自动重试",
+        Lang::Ja => "再試行中",
+        Lang::Ko => "재시도 중",
+        Lang::En | Lang::Es | Lang::De | Lang::Fr | Lang::Pt | Lang::Ar => "Retrying",
+    }
+}
+
 /// Shown when a prompt is rejected because the agent is still processing the
 /// previous turn. Transient — the session stays alive; the user retries.
 pub fn agent_busy_retry(lang: Lang) -> &'static str {

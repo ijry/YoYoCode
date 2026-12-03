@@ -2,7 +2,7 @@ use crate::app_error::AppCommandError;
 use crate::chat_channel::backends::weixin::{WeixinQrcodeInfo, WeixinQrcodeStatusPublic};
 use crate::chat_channel::manager::ChatChannelManager;
 use crate::chat_channel::types::ChannelType;
-use crate::chat_channel::webhook::WebhookConfig;
+use crate::chat_channel::webhook::{WebhookConfig, WEBHOOK_EVENT_IDS};
 use crate::db::service::{chat_channel_message_log_service, chat_channel_service};
 use crate::db::AppDatabase;
 use crate::models::chat_channel::{ChannelStatusInfo, ChatChannelInfo, ChatChannelMessageLogInfo};
@@ -357,8 +357,10 @@ pub async fn set_chat_event_webhooks_core(
     webhooks: Vec<WebhookConfig>,
 ) -> Result<(), AppCommandError> {
     // Trim, drop empty-URL rows, require http(s), dedup by URL (order-preserving,
-    // first `enabled` wins). Store the trimmed original (not reqwest's normalized
-    // form) so the user's input round-trips unchanged in the UI.
+    // first row wins). `events` is an optional per-sink allow-list: reject
+    // unknown ids up front so a typo can't silently turn a sink into a no-op.
+    // Store the trimmed original (not reqwest's normalized form) so the user's
+    // input round-trips unchanged in the UI.
     let mut cleaned: Vec<WebhookConfig> = Vec::new();
     for w in webhooks {
         let url = w.url.trim();
@@ -372,10 +374,24 @@ pub async fn set_chat_event_webhooks_core(
                 "Webhook URL must use http or https: {url}"
             )));
         }
+        let events = match w.events {
+            Some(list) => {
+                for id in &list {
+                    if !WEBHOOK_EVENT_IDS.contains(&id.as_str()) {
+                        return Err(AppCommandError::invalid_input(format!(
+                            "Unknown webhook event id: {id}"
+                        )));
+                    }
+                }
+                Some(list)
+            }
+            None => None,
+        };
         if !cleaned.iter().any(|c| c.url == url) {
             cleaned.push(WebhookConfig {
                 url: url.to_string(),
                 enabled: w.enabled,
+                events,
             });
         }
     }
@@ -877,6 +893,7 @@ mod tests {
         WebhookConfig {
             url: url.to_string(),
             enabled,
+            events: None,
         }
     }
 
@@ -951,6 +968,37 @@ mod tests {
             set_chat_event_webhooks_core(&db, vec![hook("not a url", true)])
                 .await
                 .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn chat_event_webhooks_events_roundtrip() {
+        let db = fresh_in_memory_db().await;
+        let with_events = WebhookConfig {
+            url: "https://a.test/h".into(),
+            enabled: true,
+            events: Some(vec!["permission_request".into(), "question_request".into()]),
+        };
+        set_chat_event_webhooks_core(&db, vec![with_events.clone()])
+            .await
+            .expect("set");
+        let got = get_chat_event_webhooks_core(&db).await.expect("get");
+        assert_eq!(got, vec![with_events]);
+    }
+
+    #[tokio::test]
+    async fn chat_event_webhooks_rejects_unknown_event_id() {
+        let db = fresh_in_memory_db().await;
+        let bad = WebhookConfig {
+            url: "https://a.test/h".into(),
+            enabled: true,
+            events: Some(vec!["turn_complet".into()]), // typo
+        };
+        assert!(
+            set_chat_event_webhooks_core(&db, vec![bad])
+                .await
+                .is_err(),
+            "a typo in the event list must not silently create a no-op sink"
         );
     }
 }

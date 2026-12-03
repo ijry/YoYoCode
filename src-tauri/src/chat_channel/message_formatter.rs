@@ -110,6 +110,80 @@ pub fn format_question_request(questions: &[QuestionSpec], lang: Lang) -> RichMe
     }
 }
 
+// ── Webhook-only companion status events ──
+//
+// These are deliberately NOT part of the global IM event feed: they are
+// chatty, high-frequency progress signals that a desktop companion (e.g. a
+// desktop pet) may opt into on its own webhook, without flooding Telegram /
+// Lark / WeiXin channels. Field labels stay machine-readable on purpose —
+// only a webhook consumer ever sees them.
+
+pub fn format_thinking(text: &str, lang: Lang) -> RichMessage {
+    RichMessage {
+        title: Some(i18n::thinking_title(lang).to_string()),
+        body: text.chars().take(200).collect(),
+        fields: Vec::new(),
+        level: MessageLevel::Info,
+    }
+}
+
+pub fn format_tool_call(title: &str, kind: &str, status: &str, lang: Lang) -> RichMessage {
+    RichMessage {
+        title: Some(i18n::tool_call_title(lang).to_string()),
+        body: title.to_string(),
+        fields: vec![
+            ("kind".to_string(), kind.to_string()),
+            ("status".to_string(), status.to_string()),
+        ],
+        level: if status == "failed" {
+            MessageLevel::Error
+        } else {
+            MessageLevel::Info
+        },
+    }
+}
+
+pub fn format_permission_resolved(option_id: Option<&str>, lang: Lang) -> RichMessage {
+    let outcome = match option_id {
+        None => "withdrawn",
+        Some(id) if id.contains("reject") || id.contains("deny") => "denied",
+        Some(_) => "approved",
+    };
+    RichMessage {
+        title: Some(i18n::permission_resolved_title(lang).to_string()),
+        body: outcome.to_string(),
+        fields: vec![("outcome".to_string(), outcome.to_string())],
+        level: MessageLevel::Info,
+    }
+}
+
+pub fn format_session_started(session_id: &str, lang: Lang) -> RichMessage {
+    RichMessage {
+        title: Some(i18n::session_started_title(lang).to_string()),
+        body: session_id.to_string(),
+        fields: Vec::new(),
+        level: MessageLevel::Info,
+    }
+}
+
+pub fn format_turn_retrying(
+    message: &str,
+    attempt: Option<u32>,
+    max_retries: Option<u32>,
+    lang: Lang,
+) -> RichMessage {
+    let mut fields = Vec::new();
+    if let (Some(a), Some(m)) = (attempt, max_retries) {
+        fields.push(("attempt".to_string(), format!("{a}/{m}")));
+    }
+    RichMessage {
+        title: Some(i18n::turn_retrying_title(lang).to_string()),
+        body: message.chars().take(200).collect(),
+        fields,
+        level: MessageLevel::Warning,
+    }
+}
+
 pub struct DailyReportData {
     pub date: String,
     pub conversations_by_agent: Vec<(String, u32)>,

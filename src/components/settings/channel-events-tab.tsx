@@ -64,6 +64,44 @@ const ALL_EVENT_TYPES = [
 
 const ALL_IDS = ALL_EVENT_TYPES.map((e) => e.id)
 
+/**
+ * Companion-only status events. They are NOT part of the global event filter
+ * (which governs IM channels too) and can only be enabled on individual
+ * webhook sinks. This keeps a pet's chatty progress stream out of Telegram /
+ * Lark / WeiXin while still letting the pet subscribe to it.
+ */
+const COMPANION_EVENT_TYPES = [
+  { id: "thinking", labelKey: "thinking", descKey: "thinkingDesc" },
+  { id: "tool_call", labelKey: "toolCall", descKey: "toolCallDesc" },
+  {
+    id: "permission_resolved",
+    labelKey: "permissionResolved",
+    descKey: "permissionResolvedDesc",
+  },
+  {
+    id: "session_started",
+    labelKey: "sessionStarted",
+    descKey: "sessionStartedDesc",
+  },
+  { id: "turn_retrying", labelKey: "turnRetrying", descKey: "turnRetryingDesc" },
+] as const
+
+const ALL_WEBHOOK_EVENT_TYPES = [...ALL_EVENT_TYPES, ...COMPANION_EVENT_TYPES]
+const DEFAULT_WEBHOOK_IDS: string[] = ALL_IDS.slice()
+
+/** An omitted events list means "the original feed" (standard events only). */
+function parseWebhookEvents(events?: string[]): Set<string> {
+  if (!events) return new Set(DEFAULT_WEBHOOK_IDS)
+  return new Set(events)
+}
+
+function isDefaultWebhookEvents(selected: Set<string>): boolean {
+  return (
+    selected.size === DEFAULT_WEBHOOK_IDS.length &&
+    DEFAULT_WEBHOOK_IDS.every((id) => selected.has(id))
+  )
+}
+
 // Events that export user-authored content (the prompt text itself) to external
 // sinks — IM channels, webhooks, the outbound message log. They are OFF in the
 // default ("all events") filter: a null/absent filter does NOT include them, so
@@ -205,6 +243,9 @@ export function ChannelEventsTab() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingIndex, setEditingIndex] = useState<number | null>(null)
   const [draftUrl, setDraftUrl] = useState("")
+  const [draftEvents, setDraftEvents] = useState<Set<string>>(
+    new Set(DEFAULT_WEBHOOK_IDS)
+  )
   // Delete-confirmation state. `null` means the confirm dialog is closed.
   const [deleteIndex, setDeleteIndex] = useState<number | null>(null)
   // One write is in flight. Every webhook mutation replaces the whole list, so
@@ -332,6 +373,7 @@ export function ChannelEventsTab() {
   const openAddDialog = useCallback(() => {
     setEditingIndex(null)
     setDraftUrl("")
+    setDraftEvents(new Set(DEFAULT_WEBHOOK_IDS))
     setDialogOpen(true)
   }, [])
 
@@ -339,6 +381,7 @@ export function ChannelEventsTab() {
     (index: number) => {
       setEditingIndex(index)
       setDraftUrl(webhooks[index].url)
+      setDraftEvents(parseWebhookEvents(webhooks[index].events))
       setDialogOpen(true)
     },
     [webhooks]
@@ -363,13 +406,21 @@ export function ChannelEventsTab() {
       toast.error(t("webhookDuplicate"))
       return
     }
+    // Persist the default set as an OMITTED field: older clients and the
+    // "standard feed" semantics stay byte-identical. Any deviation (including
+    // opting into companion-only status events) becomes an explicit list.
+    const events = isDefaultWebhookEvents(draftEvents)
+      ? undefined
+      : [...draftEvents]
     const next =
       editingIndex === null
-        ? [...webhooks, { url, enabled: true }]
-        : webhooks.map((w, i) => (i === editingIndex ? { ...w, url } : w))
+        ? [...webhooks, { url, enabled: true, events }]
+        : webhooks.map((w, i) =>
+            i === editingIndex ? { ...w, url, events } : w
+          )
     const ok = await persistWebhooks(next)
     if (ok) setDialogOpen(false)
-  }, [draftUrl, webhooks, editingIndex, persistWebhooks, t])
+  }, [draftUrl, draftEvents, webhooks, editingIndex, persistWebhooks, t])
 
   if (loading) {
     return (
@@ -466,11 +517,17 @@ export function ChannelEventsTab() {
                   key={index}
                   className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2"
                 >
-                  <span
-                    className="min-w-0 flex-1 truncate text-sm"
-                    title={w.url}
-                  >
-                    {w.url}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm" title={w.url}>
+                      {w.url}
+                    </span>
+                    <span className="block text-[11px] text-muted-foreground">
+                      {w.events === undefined
+                        ? t("allStandardEvents")
+                        : w.events.length === 0
+                          ? t("noEvents")
+                          : `${w.events.length} ${t("eventsCount")}`}
+                    </span>
                   </span>
                   <Switch
                     checked={w.enabled}
@@ -560,6 +617,51 @@ export function ChannelEventsTab() {
               }
             }}
           />
+          <div className="space-y-2">
+            <div className="text-sm font-medium">{t("subscribeEvents")}</div>
+            <p className="text-xs text-muted-foreground">
+              {t("subscribeEventsDesc")}
+            </p>
+            <div className="max-h-64 space-y-1 overflow-y-auto rounded-lg border p-2">
+              {ALL_WEBHOOK_EVENT_TYPES.map((evt) => {
+                const companion = COMPANION_EVENT_TYPES.some(
+                  (c) => c.id === evt.id
+                )
+                return (
+                  <label
+                    key={evt.id}
+                    className="flex cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 hover:bg-muted/50"
+                  >
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 h-4 w-4 shrink-0"
+                      checked={draftEvents.has(evt.id)}
+                      disabled={webhooksSaving}
+                      onChange={() => {
+                        const next = new Set(draftEvents)
+                        if (next.has(evt.id)) next.delete(evt.id)
+                        else next.add(evt.id)
+                        setDraftEvents(next)
+                      }}
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-sm">
+                        {t(evt.labelKey)}
+                        {companion && (
+                          <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                            {t("companionOnlyBadge")}
+                          </span>
+                        )}
+                      </span>
+                      <span className="block text-xs text-muted-foreground">
+                        {t(evt.descKey)}
+                      </span>
+                    </span>
+                  </label>
+                )
+              })}
+            </div>
+          </div>
           <DialogFooter>
             <Button
               type="button"
