@@ -1,15 +1,15 @@
 //! Centralized resolution of codeg-owned filesystem paths.
 //!
-//! Mirrors the conventions already used by `preferences.rs` (`~/.codeg/`)
-//! and `experts.rs` (`~/.codeg/skills/`). New features that need a
+//! Mirrors the conventions already used by `preferences.rs` (`~/.yoyocode/`)
+//! and `experts.rs` (`~/.yoyocode/skills/`). New features that need a
 //! user-scoped persistent directory should call into this module instead of
-//! re-deriving `dirs::home_dir().join(".codeg")` themselves.
+//! re-deriving `dirs::home_dir().join(".yoyocode")` themselves.
 //!
 //! The `codeg_*_root` data directories resolve `$YOYOCODE_HOME`, then
-//! `$CODEG_DATA_DIR`, then `~/.codeg`. Both binaries export `CODEG_DATA_DIR`
+//! `$CODEG_DATA_DIR`, then `~/.yoyocode`. Both binaries export `CODEG_DATA_DIR`
 //! before anything reads it — the desktop app from [`desktop_data_dir`] at the
 //! top of `run()`, `yoyocode-server` in `main` — so the data directory is what
-//! they resolve to, and `~/.codeg` only serves a process started without
+//! they resolve to, and `~/.yoyocode` only serves a process started without
 //! either variable.
 
 use std::path::{Path, PathBuf};
@@ -23,7 +23,8 @@ pub const BUNDLE_IDENTIFIER: &str = "net.lingyun.yoyocode";
 /// CLI can still find data written by an earlier build installed side by side.
 pub const LEGACY_BUNDLE_IDENTIFIER: &str = "app.codeg";
 
-const CODEG_DIR_NAME: &str = ".codeg";
+const YOYOCODE_DIR_NAME: &str = ".yoyocode";
+const LEGACY_CODEG_DIR_NAME: &str = ".codeg";
 const PETS_DIR_NAME: &str = "pets";
 const BROWSER_PROFILES_DIR_NAME: &str = "browser-profiles";
 const UPLOADS_DIR_NAME: &str = "uploads";
@@ -41,17 +42,26 @@ pub fn home_override() -> Option<std::ffi::OsString> {
         .filter(|s| !s.is_empty())
         .or_else(|| std::env::var_os("CODEG_HOME").filter(|s| !s.is_empty()))
 }
-/// `$YOYOCODE_HOME` if set (and non-empty), else `~/.codeg/`.
+/// `$YOYOCODE_HOME` if set, else `~/.yoyocode/` (or legacy `~/.codeg` when it exists).
 ///
-/// Returns the relative `.codeg` path when no home directory is available;
+/// Returns the relative `.yoyocode` path when no home directory is available;
 /// callers must still handle creation failures gracefully.
 pub fn codeg_home_dir() -> PathBuf {
     if let Some(custom) = home_override() {
         return PathBuf::from(custom);
     }
-    dirs::home_dir()
-        .map(|h| h.join(CODEG_DIR_NAME))
-        .unwrap_or_else(|| PathBuf::from(CODEG_DIR_NAME))
+    let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
+    let current = home.join(YOYOCODE_DIR_NAME);
+    if current.exists() {
+        return current;
+    }
+    // Existing installs keep using ~/.yoyocode rather than silently losing
+    // skills/pets/preferences on upgrade. New installs start at ~/.yoyocode.
+    let legacy = home.join(LEGACY_CODEG_DIR_NAME);
+    if legacy.exists() {
+        return legacy;
+    }
+    current
 }
 
 /// Root directory for desktop-pet assets.
@@ -59,7 +69,7 @@ pub fn codeg_home_dir() -> PathBuf {
 /// Resolution order:
 /// 1. `$YOYOCODE_HOME/pets` (explicit override, used in tests and custom installs)
 /// 2. `$CODEG_DATA_DIR/pets` (the data directory, see the module docs)
-/// 3. `~/.codeg/pets` (neither set)
+/// 3. `~/.yoyocode/pets` (neither set)
 pub fn codeg_pets_root() -> PathBuf {
     if let Some(custom) = home_override() {
         return PathBuf::from(custom).join(PETS_DIR_NAME);
@@ -67,9 +77,7 @@ pub fn codeg_pets_root() -> PathBuf {
     if let Some(data) = std::env::var_os("CODEG_DATA_DIR").filter(|s| !s.is_empty()) {
         return PathBuf::from(data).join(PETS_DIR_NAME);
     }
-    dirs::home_dir()
-        .map(|h| h.join(CODEG_DIR_NAME).join(PETS_DIR_NAME))
-        .unwrap_or_else(|| PathBuf::from(CODEG_DIR_NAME).join(PETS_DIR_NAME))
+    codeg_home_dir().join(PETS_DIR_NAME)
 }
 
 /// Root directory for built-in browser profiles (WebView2 user-data folders
@@ -84,9 +92,7 @@ pub fn codeg_browser_profiles_root() -> PathBuf {
     if let Some(data) = std::env::var_os("CODEG_DATA_DIR").filter(|s| !s.is_empty()) {
         return PathBuf::from(data).join(BROWSER_PROFILES_DIR_NAME);
     }
-    dirs::home_dir()
-        .map(|h| h.join(CODEG_DIR_NAME).join(BROWSER_PROFILES_DIR_NAME))
-        .unwrap_or_else(|| PathBuf::from(CODEG_DIR_NAME).join(BROWSER_PROFILES_DIR_NAME))
+    codeg_home_dir().join(BROWSER_PROFILES_DIR_NAME)
 }
 
 /// Root directory for attachments uploaded from the web client.
@@ -94,7 +100,7 @@ pub fn codeg_browser_profiles_root() -> PathBuf {
 /// Resolution order matches `codeg_pets_root()`:
 /// 1. `$YOYOCODE_HOME/uploads`
 /// 2. `$CODEG_DATA_DIR/uploads` (the data directory, see the module docs)
-/// 3. `~/.codeg/uploads` (neither set)
+/// 3. `~/.yoyocode/uploads` (neither set)
 ///
 /// Files in this directory are not garbage-collected by codeg itself —
 /// later conversations may still reference them via `file://` URIs
@@ -120,9 +126,7 @@ pub fn codeg_uploads_root() -> PathBuf {
     if let Some(data) = std::env::var_os("CODEG_DATA_DIR").filter(|s| !s.is_empty()) {
         return PathBuf::from(data).join(UPLOADS_DIR_NAME);
     }
-    dirs::home_dir()
-        .map(|h| h.join(CODEG_DIR_NAME).join(UPLOADS_DIR_NAME))
-        .unwrap_or_else(|| PathBuf::from(CODEG_DIR_NAME).join(UPLOADS_DIR_NAME))
+    codeg_home_dir().join(UPLOADS_DIR_NAME)
 }
 
 /// Disposable forge image files, beside uploads under the active data root.
@@ -136,7 +140,7 @@ pub fn codeg_forge_images_root() -> PathBuf {
 /// Resolution mirrors [`codeg_pets_root`] exactly:
 /// 1. `$YOYOCODE_HOME/backgrounds` (explicit override)
 /// 2. `$CODEG_DATA_DIR/backgrounds` (the data directory, see the module docs)
-/// 3. `~/.codeg/backgrounds` (neither set)
+/// 3. `~/.yoyocode/backgrounds` (neither set)
 pub fn codeg_backgrounds_root() -> PathBuf {
     if let Some(custom) = home_override() {
         return PathBuf::from(custom).join(BACKGROUNDS_DIR_NAME);
@@ -144,9 +148,7 @@ pub fn codeg_backgrounds_root() -> PathBuf {
     if let Some(data) = std::env::var_os("CODEG_DATA_DIR").filter(|s| !s.is_empty()) {
         return PathBuf::from(data).join(BACKGROUNDS_DIR_NAME);
     }
-    dirs::home_dir()
-        .map(|h| h.join(CODEG_DIR_NAME).join(BACKGROUNDS_DIR_NAME))
-        .unwrap_or_else(|| PathBuf::from(CODEG_DIR_NAME).join(BACKGROUNDS_DIR_NAME))
+    codeg_home_dir().join(BACKGROUNDS_DIR_NAME)
 }
 
 /// Root directory for application diagnostic logs (rotating files written by
@@ -156,7 +158,7 @@ pub fn codeg_backgrounds_root() -> PathBuf {
 /// filesystem root as uploads/pets/the database:
 /// 1. `$YOYOCODE_HOME/logs` (explicit override)
 /// 2. `$CODEG_DATA_DIR/logs` (the data directory, see the module docs)
-/// 3. `~/.codeg/logs` (neither set)
+/// 3. `~/.yoyocode/logs` (neither set)
 ///
 /// Pure env + `dirs::home_dir()`, so it is callable at the very start of a
 /// process — before the database (or, in `yoyocode-server`, the tokio runtime)
@@ -170,9 +172,7 @@ pub fn codeg_logs_root() -> PathBuf {
     if let Some(data) = std::env::var_os("CODEG_DATA_DIR").filter(|s| !s.is_empty()) {
         return PathBuf::from(data).join(LOGS_DIR_NAME);
     }
-    dirs::home_dir()
-        .map(|h| h.join(CODEG_DIR_NAME).join(LOGS_DIR_NAME))
-        .unwrap_or_else(|| PathBuf::from(CODEG_DIR_NAME).join(LOGS_DIR_NAME))
+    codeg_home_dir().join(LOGS_DIR_NAME)
 }
 
 /// Root directory for codeg's own per-turn timing observations (see
@@ -184,7 +184,7 @@ pub fn codeg_logs_root() -> PathBuf {
 /// Resolution mirrors [`codeg_uploads_root`]:
 /// 1. `$YOYOCODE_HOME/turn-timings`
 /// 2. `$CODEG_DATA_DIR/turn-timings` (the data directory, see the module docs)
-/// 3. `~/.codeg/turn-timings` (neither set)
+/// 3. `~/.yoyocode/turn-timings` (neither set)
 pub fn codeg_turn_timings_root() -> PathBuf {
     if let Some(custom) = home_override() {
         return PathBuf::from(custom).join(TURN_TIMINGS_DIR_NAME);
@@ -192,9 +192,7 @@ pub fn codeg_turn_timings_root() -> PathBuf {
     if let Some(data) = std::env::var_os("CODEG_DATA_DIR").filter(|s| !s.is_empty()) {
         return PathBuf::from(data).join(TURN_TIMINGS_DIR_NAME);
     }
-    dirs::home_dir()
-        .map(|h| h.join(CODEG_DIR_NAME).join(TURN_TIMINGS_DIR_NAME))
-        .unwrap_or_else(|| PathBuf::from(CODEG_DIR_NAME).join(TURN_TIMINGS_DIR_NAME))
+    codeg_home_dir().join(TURN_TIMINGS_DIR_NAME)
 }
 
 /// Root directory for codeg's own ACP transcripts (see
@@ -206,7 +204,7 @@ pub fn codeg_turn_timings_root() -> PathBuf {
 /// Resolution mirrors [`codeg_turn_timings_root`]:
 /// 1. `$YOYOCODE_HOME/acp-transcripts`
 /// 2. `$CODEG_DATA_DIR/acp-transcripts` (the data directory, see the module docs)
-/// 3. `~/.codeg/acp-transcripts` (neither set)
+/// 3. `~/.yoyocode/acp-transcripts` (neither set)
 pub fn codeg_acp_transcripts_root() -> PathBuf {
     if let Some(custom) = home_override() {
         return PathBuf::from(custom).join(ACP_TRANSCRIPTS_DIR_NAME);
@@ -214,9 +212,7 @@ pub fn codeg_acp_transcripts_root() -> PathBuf {
     if let Some(data) = std::env::var_os("CODEG_DATA_DIR").filter(|s| !s.is_empty()) {
         return PathBuf::from(data).join(ACP_TRANSCRIPTS_DIR_NAME);
     }
-    dirs::home_dir()
-        .map(|h| h.join(CODEG_DIR_NAME).join(ACP_TRANSCRIPTS_DIR_NAME))
-        .unwrap_or_else(|| PathBuf::from(CODEG_DIR_NAME).join(ACP_TRANSCRIPTS_DIR_NAME))
+    codeg_home_dir().join(ACP_TRANSCRIPTS_DIR_NAME)
 }
 
 /// Working directory of the throwaway sessions codeg starts to have an agent
@@ -228,7 +224,7 @@ pub fn codeg_acp_transcripts_root() -> PathBuf {
 /// Resolution mirrors [`codeg_acp_transcripts_root`]:
 /// 1. `$YOYOCODE_HOME/text-generation`
 /// 2. `$CODEG_DATA_DIR/text-generation` (the data directory, see the module docs)
-/// 3. `~/.codeg/text-generation` (neither set)
+/// 3. `~/.yoyocode/text-generation` (neither set)
 pub fn codeg_text_generation_root() -> PathBuf {
     if let Some(custom) = home_override() {
         return PathBuf::from(custom).join(TEXT_GENERATION_DIR_NAME);
@@ -236,9 +232,7 @@ pub fn codeg_text_generation_root() -> PathBuf {
     if let Some(data) = std::env::var_os("CODEG_DATA_DIR").filter(|s| !s.is_empty()) {
         return PathBuf::from(data).join(TEXT_GENERATION_DIR_NAME);
     }
-    dirs::home_dir()
-        .map(|h| h.join(CODEG_DIR_NAME).join(TEXT_GENERATION_DIR_NAME))
-        .unwrap_or_else(|| PathBuf::from(CODEG_DIR_NAME).join(TEXT_GENERATION_DIR_NAME))
+    codeg_home_dir().join(TEXT_GENERATION_DIR_NAME)
 }
 
 /// The data directory the desktop app exports as `CODEG_DATA_DIR` at the top
@@ -252,7 +246,7 @@ pub fn codeg_text_generation_root() -> PathBuf {
 ///
 /// Exporting it only in `setup`, as the desktop app used to, left the log
 /// directory to depend on how the process was started: a launch from the
-/// Start menu or the Dock wrote to `~/.codeg/logs`, while an instance codeg
+/// Start menu or the Dock wrote to `~/.yoyocode/logs`, while an instance codeg
 /// restarted (after an update) inherited the variable and wrote beside the
 /// database — and the Settings page always opened the latter.
 pub fn desktop_data_dir(
@@ -385,6 +379,27 @@ mod tests {
         );
     }
 
+    #[test]
+    fn codeg_home_dir_prefers_new_directory_and_falls_back_to_legacy() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().to_str().unwrap();
+        temp_env::with_vars(
+            [
+                ("YOYOCODE_HOME", None::<&str>),
+                ("CODEG_HOME", None::<&str>),
+                ("HOME", Some(home)),
+                ("USERPROFILE", Some(home)),
+            ],
+            || {
+                let legacy = tmp.path().join(".codeg");
+                let current = tmp.path().join(".yoyocode");
+                std::fs::create_dir_all(&legacy).unwrap();
+                assert_eq!(codeg_home_dir(), legacy);
+                std::fs::create_dir_all(&current).unwrap();
+                assert_eq!(codeg_home_dir(), current);
+            },
+        );
+    }
     /// The desktop app's data directory, decided before anything reads it: a
     /// preset `CODEG_DATA_DIR` wins, else the platform data directory joined
     /// with the bundle identifier — Tauri's `app_data_dir()`. Absolute either

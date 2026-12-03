@@ -69,7 +69,7 @@ fn main() -> ExitCode {
     //    the credential subprocess — converges on the same root the
     //    server itself chose for the database. Without this, a default
     //    deployment (env var unset) puts the DB under
-    //    `dirs::data_dir()/codeg` but uploads under `~/.codeg/uploads`,
+    //    `dirs::data_dir()/codeg` but uploads under `~/.yoyocode/uploads`,
     //    splitting the persistent surface across two filesystem roots
     //    and silently breaking single-volume backups, container mounts,
     //    and any `file://` URI in session history that points at an
@@ -110,7 +110,7 @@ fn main() -> ExitCode {
     let _log_guard = codeg_lib::logging::init::init_server();
 
     // `YOYOCODE_HOME` (or legacy `CODEG_HOME`) overrides `CODEG_DATA_DIR` for uploads/pets inside
-    // `paths::codeg_*_root` (legacy `~/.codeg/` layout). If both are set
+    // `paths::codeg_*_root` (legacy `~/.yoyocode/` layout). If both are set
     // and resolve to different roots, the database and uploads land on
     // different filesystems — a silent split. Warn loudly so the
     // operator notices before relying on a backup or volume mount that
@@ -624,7 +624,7 @@ async fn async_main(
     }
 
     // The skills engine's startup work in the central store
-    // (`~/.codeg/skills/`): finish what a crash left half-moved, move older
+    // (`~/.yoyocode/skills/`): finish what a crash left half-moved, move older
     // backups aside, extract the bundled Experts and Science skills, reconcile
     // the link record — each step under the skills lock, shared with a desktop
     // app of the same user. Runs in the background; failures are logged but

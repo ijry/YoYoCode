@@ -3,7 +3,7 @@
 //!
 //! Two layers, the same way Codex's files are locked
 //! (`acp::codex_catalog_commit::lock`): a mutex inside this process, so one
-//! handle at a time goes for the file lock, and `~/.codeg/locks/mcp.lock`
+//! handle at a time goes for the file lock, and `~/.yoyocode/locks/mcp.lock`
 //! held with `File::try_lock` across processes (with the same `…​.d` fallback
 //! on a file system without it). The lock file sits under the REAL user home,
 //! like the skills store, not under `YOYOCODE_HOME` / `CODEG_DATA_DIR`: the
@@ -139,7 +139,7 @@ impl From<McpLockError> for AppCommandError {
     }
 }
 
-/// `~/.codeg/locks/mcp.lock`. Unit tests get a directory of their own under
+/// `~/.yoyocode/locks/mcp.lock`. Unit tests get a directory of their own under
 /// the system temp dir instead: the writers that take this lock are exercised
 /// there, and a test must leave the real home alone.
 pub(crate) fn default_lock_path() -> PathBuf {

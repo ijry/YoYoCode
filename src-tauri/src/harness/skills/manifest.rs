@@ -1,4 +1,4 @@
-//! `~/.codeg/skills/.manifest.harness.json`: which skills in Codeg's store
+//! `~/.yoyocode/skills/.manifest.harness.json`: which skills in Codeg's store
 //! came from Harness, and exactly what was installed.
 //!
 //! The skills engine reads it to tell those skills apart (`origin:

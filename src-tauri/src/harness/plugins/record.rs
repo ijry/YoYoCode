@@ -1,4 +1,4 @@
-//! The plugins record: `~/.codeg/harness/plugins.json`, what Codeg installed
+//! The plugins record: `~/.yoyocode/harness/plugins.json`, what Codeg installed
 //! from Harness as a plugin, and how each agent has it.
 //!
 //! ```json

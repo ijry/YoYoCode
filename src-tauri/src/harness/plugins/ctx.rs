@@ -2,15 +2,15 @@
 //! name that every path under the store is built from.
 //!
 //! ```text
-//! ~/.codeg/plugins/                    the store (PluginsCtx::root)
+//! ~/.yoyocode/plugins/                    the store (PluginsCtx::root)
 //!   <name>/<revision>/                 one revision of one plugin, as listed
 //!   .staging/<op>/                     an operation's files before they move in
 //!   .ops/<op>.json                     an operation's journal
 //!   .trash/                            revisions on their way out
 //!   .claude-plugin/marketplace.json    (step 4) Claude Code's marketplace
 //!   .agents/plugins/marketplace.json   (step 5) Codex's marketplace
-//! ~/.codeg/harness/plugins.json        the record (PluginsCtx::record)
-//! ~/.codeg/locks/plugins.lock          the lock (PluginsCtx::lock_path)
+//! ~/.yoyocode/harness/plugins.json        the record (PluginsCtx::record)
+//! ~/.yoyocode/locks/plugins.lock          the lock (PluginsCtx::lock_path)
 //! ```
 //!
 //! Everything sits under the **real** user home, like the skill store and
@@ -75,11 +75,11 @@ pub(crate) struct Faults {
 /// ([`PluginsCtx::at`]).
 #[derive(Clone)]
 pub struct PluginsCtx {
-    /// `~/.codeg/plugins`.
+    /// `~/.yoyocode/plugins`.
     pub root: PathBuf,
-    /// `~/.codeg/harness/plugins.json`.
+    /// `~/.yoyocode/harness/plugins.json`.
     pub record: PathBuf,
-    /// `~/.codeg/locks/plugins.lock`.
+    /// `~/.yoyocode/locks/plugins.lock`.
     pub lock_path: PathBuf,
     pub lock_wait: Duration,
     #[cfg_attr(not(test), allow(dead_code))]
@@ -97,7 +97,7 @@ impl std::fmt::Debug for PluginsCtx {
 }
 
 impl PluginsCtx {
-    /// The real store under `~/.codeg`. In a unit test, a directory of the
+    /// The real store under `~/.yoyocode`. In a unit test, a directory of the
     /// test run's own under the system temp dir: no test touches the home.
     pub fn user() -> Self {
         #[cfg(test)]
@@ -107,7 +107,7 @@ impl PluginsCtx {
         Self::at(&codeg)
     }
 
-    /// Everything laid out under `codeg` as it is under `~/.codeg`.
+    /// Everything laid out under `codeg` as it is under `~/.yoyocode`.
     pub fn at(codeg: &Path) -> Self {
         Self {
             root: codeg.join("plugins"),
@@ -119,7 +119,7 @@ impl PluginsCtx {
     }
 
     /// The store at `root` with its record at `record` (where a backup
-    /// restore finds them); the lock beside the store, as under `~/.codeg`
+    /// restore finds them); the lock beside the store, as under `~/.yoyocode`
     /// (`<root>/../locks/plugins.lock`).
     pub fn over(root: &Path, record: &Path) -> Self {
         let codeg = root.parent().unwrap_or(root);

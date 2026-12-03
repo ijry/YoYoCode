@@ -5,7 +5,7 @@
 //! **Where they are.** Each plugin has a store of its own inside Codeg's:
 //!
 //! ```text
-//! ~/.codeg/skills/                       Codeg's store (the packs, Custom, Harness skills)
+//! ~/.yoyocode/skills/                       Codeg's store (the packs, Custom, Harness skills)
 //!   brainstorming/                       the Experts pack's skill
 //!   .plugins/<install name>/             the plugin's own store
 //!     brainstorming/                     its member skill of the same name

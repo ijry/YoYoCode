@@ -9,7 +9,7 @@
 //!     Packs — the same matrix the Experts tab uses.
 //!
 //! The skill reaches an agent the way the bundled skill packs do: a central
-//! copy in the shared store (`~/.codeg/skills/ui-render`), linked into the
+//! copy in the shared store (`~/.yoyocode/skills/ui-render`), linked into the
 //! agent's skill directory by the skills engine (`crate::skills`: the agent's
 //! own directory when it has one; a shared one only once the user confirmed
 //! who else sees it). A cell of the matrix links or unlinks at once, and what

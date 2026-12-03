@@ -1,6 +1,6 @@
 //! Custom (user-authored) skills management.
 //!
-//! The fourth "skill pack" in codeg's central store `~/.codeg/skills/<id>/`.
+//! The fourth "skill pack" in codeg's central store `~/.yoyocode/skills/<id>/`.
 //! Unlike experts/science/office — which bundle *read-only* content into the
 //! binary — custom skills are created, edited, imported and deleted by the
 //! user. They live in the SAME central store and are enabled for an ACP agent
@@ -13,7 +13,7 @@
 //! manifests, the UI pack's marker, the Harness manifest — see
 //! `skills::provenance`). Dot-prefixed folders (`.user-backups`,
 //! `.codeg-staging`) and an older release's `<id>.user-backup-<time>` backups
-//! are never skills. A user can still drop a folder into `~/.codeg/skills` and
+//! are never skills. A user can still drop a folder into `~/.yoyocode/skills` and
 //! have it appear on refresh.
 //!
 //! Every write — create, save, duplicate, import, delete, links — happens under

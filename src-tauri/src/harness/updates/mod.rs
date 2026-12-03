@@ -4,8 +4,8 @@
 //! no longer approved (plan §7.7; docs/harness-plugins.md §7 「更新」).
 //!
 //! It reads the three records of what was installed (H4's
-//! `~/.codeg/harness/mcp.json`, H3's `~/.codeg/skills/.manifest.harness.json`,
-//! the plugins record `~/.codeg/harness/plugins.json`), asks `POST /resolve`
+//! `~/.yoyocode/harness/mcp.json`, H3's `~/.yoyocode/skills/.manifest.harness.json`,
+//! the plugins record `~/.yoyocode/harness/plugins.json`), asks `POST /resolve`
 //! about each installed `(item, revision)` — in batches of at most
 //! [`MAX_RESOLVE_ITEMS`](super::MAX_RESOLVE_ITEMS), through the one client
 //! and its rules — and keeps the answers in

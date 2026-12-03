@@ -1411,7 +1411,7 @@ fn plant_recorded_broken_link(home: &Home, dir: &str, id: &str) -> PathBuf {
     let dir = home.path(dir);
     fs::create_dir_all(&dir).unwrap();
     let link = dir.join(id);
-    platform_link(&home.path("old-home/.codeg/skills").join(id), &link).unwrap();
+    platform_link(&home.path("old-home/.yoyocode/skills").join(id), &link).unwrap();
     let mut record = home.record();
     record.insert(RecordEntry {
         skill: id.to_string(),

@@ -700,7 +700,7 @@ fn cache_file_name(fingerprint: &str, client_version: &str, format: CatalogForma
     format!("{}.{}.json", &id[..32], format.as_str())
 }
 
-/// The cache, rooted at `~/.codeg/cache/codex/endpoint-catalogs` (or a test's
+/// The cache, rooted at `~/.yoyocode/cache/codex/endpoint-catalogs` (or a test's
 /// own directory).
 #[derive(Debug, Clone)]
 pub struct EndpointCache {

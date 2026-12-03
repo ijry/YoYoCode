@@ -2,7 +2,7 @@
 //! one for the raw-file host on loopback (started inside each test,
 //! answering what the test sets), and Codeg's skill store, the skills lock
 //! and every agent's skill directory under one temp directory. Nothing here
-//! reaches spacering.net, GitHub, the real home or `~/.codeg/skills`.
+//! reaches spacering.net, GitHub, the real home or `~/.yoyocode/skills`.
 
 use std::collections::BTreeMap;
 use std::fs;

@@ -239,12 +239,20 @@ fn home_dir() -> PathBuf {
     dirs::home_dir().unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// `~/.codeg` under the real user home — not `YOYOCODE_HOME` or the data
+/// `~/.yoyocode` under the real user home — not `YOYOCODE_HOME` or the data
 /// directory. The MCP write lock and the pre-write copies are per user, shared
 /// by every codeg that user runs (see [`super::lock`]).
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn real_codeg_dir() -> PathBuf {
-    home_dir().join(".codeg")
+    let current = home_dir().join(".yoyocode");
+    if current.exists() {
+        return current;
+    }
+    let legacy = home_dir().join(".codeg");
+    if legacy.exists() {
+        return legacy;
+    }
+    current
 }
 
 /// Claude Code's global config (`getGlobalClaudeFile` in its bundle, checked
@@ -419,7 +427,7 @@ pub(crate) struct EngineCtx {
     pub lock_wait: std::time::Duration,
 }
 
-/// `~/.codeg/mcp/backups` under the real user home. Out of codeg's own backup
+/// `~/.yoyocode/mcp/backups` under the real user home. Out of codeg's own backup
 /// on purpose (`commands::backup::sections`): the copies hold tokens.
 pub(crate) fn default_backup_root() -> PathBuf {
     #[cfg(test)]

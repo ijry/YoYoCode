@@ -445,7 +445,7 @@ mod tauri_app {
 
     /// Opt-out users can disable webview hardware acceleration to work around
     /// GPU driver bugs that produce a black-screen or glitching webview. The
-    /// flag is stored in a tiny sidecar file at `~/.codeg/preferences.json` so
+    /// flag is stored in a tiny sidecar file at `~/.yoyocode/preferences.json` so
     /// it can be read **before** anything else in `run()` — `set_var` is only
     /// sound while the process is single-threaded, and the logging init alone
     /// spawns a `tracing_appender` worker.
@@ -593,7 +593,7 @@ mod tauri_app {
         // The data directory next, for the same reason, and before the logging
         // init resolves the log directory from it — the order `yoyocode-server`
         // keeps. When `setup` exported it, the logs of a launch from the Start
-        // menu or the Dock went to `~/.codeg/logs`, while an instance codeg
+        // menu or the Dock went to `~/.yoyocode/logs`, while an instance codeg
         // restarted inherited the variable and wrote beside the database (see
         // `paths::desktop_data_dir`). Written back absolutized even when
         // preset, so subprocesses inherit an absolute path (a relative one
@@ -910,7 +910,7 @@ mod tauri_app {
 
                 // `YOYOCODE_HOME` (or legacy `CODEG_HOME`) overrides `CODEG_DATA_DIR` inside
                 // `paths::codeg_uploads_root` / `codeg_pets_root` for
-                // backwards-compatibility with the legacy `~/.codeg/`
+                // backwards-compatibility with the legacy `~/.yoyocode/`
                 // layout. If both are set and point at different roots,
                 // uploads/pets land on the home override while the database
                 // lands on `CODEG_DATA_DIR` — a silent split. The
@@ -1049,7 +1049,7 @@ mod tauri_app {
                 tauri::async_runtime::spawn(crate::scratch_sweep_task());
 
                 // The skills engine's startup work in the central store
-                // (`~/.codeg/skills/`): finish what a crash left half-moved,
+                // (`~/.yoyocode/skills/`): finish what a crash left half-moved,
                 // move older backups aside, extract the bundled Experts and
                 // Science skills, reconcile the link record — each step under
                 // the skills lock. Runs in the background and does not block

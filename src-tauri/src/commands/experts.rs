@@ -2,7 +2,7 @@
 //!
 //! Experts are curated skills (from obra/superpowers) that codeg bundles
 //! into its binary via `include_dir!`. On startup they are extracted to a
-//! central directory `~/.codeg/skills/<id>/`. Users can then enable an
+//! central directory `~/.yoyocode/skills/<id>/`. Users can then enable an
 //! expert for any ACP agent by creating a symbolic link (or Windows
 //! junction) from the agent's skill directory into the central copy.
 //!
@@ -198,7 +198,7 @@ fn home_dir_or_default() -> PathBuf {
     dirs::home_dir().unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// Codeg's skill store, `~/.codeg/skills` under the real home (it does not
+/// Codeg's skill store, `~/.yoyocode/skills` under the real home (it does not
 /// follow `YOYOCODE_HOME` / `CODEG_DATA_DIR`).
 pub(crate) fn central_experts_dir() -> PathBuf {
     home_dir_or_default()

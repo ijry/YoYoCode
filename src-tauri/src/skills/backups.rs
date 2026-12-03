@@ -1,4 +1,4 @@
-//! Backups of skills the user had changed: `~/.codeg/skills/.user-backups/<id>/<time>/`
+//! Backups of skills the user had changed: `~/.yoyocode/skills/.user-backups/<id>/<time>/`
 //! for a pack's (or Harness's) skill set aside before an update, and
 //! `<time>-<agent>/` for an agent's changed copy replaced on request.
 //!

@@ -3,7 +3,7 @@
 //!
 //! It is the MCP write lock's machinery under another file
 //! (`commands::mcp_engine::lock`, which builds on `codex_catalog_commit`'s):
-//! a mutex in this process, then `~/.codeg/locks/skills.lock` held with
+//! a mutex in this process, then `~/.yoyocode/locks/skills.lock` held with
 //! `File::try_lock` across processes, with the `skills.lock.d` fallback where
 //! the file system has no locking. The file sits under the REAL user home,
 //! like the store itself — not under `YOYOCODE_HOME` / `CODEG_DATA_DIR` — so the
@@ -118,7 +118,7 @@ impl From<SkillsLockError> for AppCommandError {
     }
 }
 
-/// `~/.codeg/locks/skills.lock`. Unit tests get a directory of their own
+/// `~/.yoyocode/locks/skills.lock`. Unit tests get a directory of their own
 /// under the system temp dir: the writers that take this lock run there, and
 /// a test leaves the real home alone.
 pub(crate) fn default_lock_path() -> PathBuf {

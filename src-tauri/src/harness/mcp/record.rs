@@ -1,4 +1,4 @@
-//! The provenance record: `~/.codeg/harness/mcp.json`, what Codeg installed
+//! The provenance record: `~/.yoyocode/harness/mcp.json`, what Codeg installed
 //! from Harness into which agent's MCP configuration.
 //!
 //! It lives under the **real** user home, beside the MCP write lock and the
@@ -51,7 +51,7 @@ use crate::harness::types::Localized;
 /// The format this Codeg reads and writes.
 pub(crate) const FORMAT: u32 = 1;
 
-/// `~/.codeg/harness/mcp.json`. Unit tests get a file of their own under the
+/// `~/.yoyocode/harness/mcp.json`. Unit tests get a file of their own under the
 /// system temp dir: nothing in a test may touch the real home.
 pub(crate) fn default_record_path() -> PathBuf {
     #[cfg(test)]

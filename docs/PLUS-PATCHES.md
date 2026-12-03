@@ -68,7 +68,7 @@ PLUS 指本仓库相对上游 [spacering-net/codeg](https://github.com/spacering
 - 本仓库内全部 `https://docs.codeg.app` 链接（14 文件 / 415 处匹配，含 10 个 README 徽章）统一替换为 `https://ijry.github.io/yoyocode-docs`，路径与锚点原样保留。冲突面：README×11、`src-tauri/src/acp/registry.rs`、`src-tauri/src/web/handlers/files.rs`、`about-settings.tsx`、`acp-agent-settings.test.tsx`；上游动这些文件时需手动合并。
 - 「关于」页把「文档」按钮从上游分组移回本仓库分组（`UPSTREAM_DOCUMENTATION` → `DOCUMENTATION`），上游分组只留 `spacering-net/codeg` 仓库链接与致谢；10 语言 `openDocumentation` 恢复中性文案。
 - 页面部署在 Pages 子路径，VitePress 需要 `base: '/yoyocode-docs/'`：`sitemap.hostname` 必须含 base（VitePress 不会二次补），raw HTML 里的根路径 **链接** 要手工加前缀、**public 图片** 必须保留 `/images/` 交给 Vite 补前缀（手写前缀会被当模块导入而构建失败）。
-- 品牌替换会让英文自动标题 slug 从 `codeg` 变 `yoyocode`，中文文档用 `{#slug}` 固定旧名 → 必须同步 8 个 slug 及全部站内锚点，否则 `check-anchors.py` / `check-parity.py` 会失败。`codeg-server`、`CODEG_*`、`.codeg`、`codeg://`、`codeg-computer-helper` 等技术标识保留。（`codeg://` 的保留状态已于 2026-11-22 修订，见下文「URL scheme 迁移到 yoyocode://」。）
+- 品牌替换会让英文自动标题 slug 从 `codeg` 变 `yoyocode`，中文文档用 `{#slug}` 固定旧名 → 必须同步 8 个 slug 及全部站内锚点，否则 `check-anchors.py` / `check-parity.py` 会失败。`codeg-server`、`CODEG_*`、`.yoyocode`（旧 `~/.codeg` 回退）、`codeg://`、`codeg-computer-helper` 等技术标识保留。（`codeg://` 的保留状态已于 2026-11-22 修订，见下文「URL scheme 迁移到 yoyocode://」。）
 
 ### Web 公网访问与 MCode 配置（v0.42.0-plus.4）
 
@@ -243,7 +243,7 @@ manifest 里没有任何 identifier / app 身份字段，兼容门禁只有两�
 
 - 承接「连二进制一起改名」：`codeg-server` 全量统一为 `yoyocode-server`。Cargo `[[bin]]` 名与 `src/bin/codeg_server.rs` → `yoyocode_server.rs`、压缩包内可执行文件名、Release 资产名、安装目录名、Docker / PATH 命令名、更新器查找名、i18n 文案、文档与测试夹具全部同步；下划线形式 `codeg_server` 的注释引用一并更新。
 - `.github/workflows/release.yml` 删除 matrix `legacy_artifact` 与双份复制 / 签名 / 上传循环，每个平台只产一套 `yoyocode-server-*` 资产；`install.sh` / `install.ps1` 删除「新名 404 回退旧名」逻辑；`scripts/server-release.test.mjs`、`scripts/server-install-download.test.mjs` 断言同步改为单资产 / 不重试。
-- **保留**：`CODEG_*` 环境变量、`CODEG_STATIC_DIR`、`.codeg` 数据目录、`codeg://` URL scheme、桌面端安装包文件名前缀等协议与兼容标识（`codeg://` 的保留状态已于 2026-11-22 修订，见下文「URL scheme 迁移到 yoyocode://」）；`.workbuddy/memory/`、`.zcode/plans/`、`docs/releasing/v*.md`、`docs/model-switch-history.md` 等历史归档保留原文，避免篡改历史记录。
+- **保留**：`CODEG_*` 环境变量、`CODEG_STATIC_DIR`、`.yoyocode` 数据目录（旧 `~/.codeg` 回退）、`codeg://` URL scheme、桌面端安装包文件名前缀等协议与兼容标识（`codeg://` 的保留状态已于 2026-11-22 修订，见下文「URL scheme 迁移到 yoyocode://」）；`.workbuddy/memory/`、`.zcode/plans/`、`docs/releasing/v*.md`、`docs/model-switch-history.md` 等历史归档保留原文，避免篡改历史记录。
 - **升级风险**：plus.1 / plus.2 已发布的内置更新器会在新包内查找旧名 `codeg-server`，从这些版本直接走「软件更新」到下一版会失败，需手动重装或由发版时额外提供兼容副本。旧 Release 中已存在的 `codeg-server-*` 资产是否删除、是否发 plus.3 另行决定。
 - 上游同步冲突面进一步扩大：Cargo.toml、release.yml、两份 install 脚本、Dockerfile*、AGENTS.md / CLAUDE.md、README×11、docs/cli.md 等均属 fork 自有改动，上游动这些文件时需手动合并。
 
@@ -287,7 +287,7 @@ manifest 里没有任何 identifier / app 身份字段，兼容门禁只有两�
   `reference-uri.ts` 五个解析正则与 `EMBEDDED_URI_PREFIX`、`suggestion/adapters.ts` 四个模板串、
   `rehype-allow-codeg.ts` sanitize 白名单（`codeg` 与 `yoyocode` 都放行）、markdown 链接/adapter/粘贴白名单等散落前缀判断、
   `attachment-files.ts` 引用去重改 scheme 无关比较。
-- 依旧**保留**：`CODEG_*` 环境变量、`.codeg` 数据目录、`codeg-computer-helper`、产品名命名
+- 依旧**保留**：`CODEG_*` 环境变量、`.yoyocode` 数据目录（旧 `~/.codeg` 回退）、`codeg-computer-helper`、产品名命名
   （`parseCodegReferenceUri`、`rehype-allow-codeg.ts` 文件名、CSS 类、`codeg:*` 存储 key）等兼容标识；
   历史归档原文不动。
 
@@ -353,7 +353,15 @@ manifest 里没有任何 identifier / app 身份字段，兼容门禁只有两�
 ### 环境变量 YOYOCODE_HOME（2026-12-03）
 
 - `CODEG_HOME` → `YOYOCODE_HOME`：`paths::home_override()` 单点读取，优先新名，非空 `CODEG_HOME` 作 legacy 回退，老部署的显式 home 覆盖不失效。
-- 生产读取点（paths.rs 各 `*_root()`、`acp/binary_cache`、lib.rs / yoyocode_server.rs 的分裂警告）统一走 helper；默认值仍是 `~/.codeg`（目录名不动）。
+- 生产读取点（paths.rs 各 `*_root()`、`acp/binary_cache`、lib.rs / yoyocode_server.rs 的分裂警告）统一走 helper；默认值改为 `~/.yoyocode`，`~/.codeg` 存在时继续沿用（见下节）。
 - 测试夹具改用新变量，`CODEG_HOME` 只剩 helper 回退分支与显式清除两处；新增新名优先 / 旧名回退的单测。
 - 其他 `CODEG_*`（`CODEG_DATA_DIR` / `CODEG_PORT` / `CODEG_CLI` 等）不变；`forge/deliver.rs` 的同名常量是上游 URL，不是环境变量。
 - 冲突面：`paths.rs`、`acp/{binary_cache,connection,minimax_code}.rs`、`commands/{acp,logging,mcp}.rs`、`computer/local.rs`、`browser/shim/linux_child_tests.rs`、`lib.rs`、`bin/yoyocode_server.rs`、`tests/log_file_budget.rs`。
+
+### 默认主目录改为 ~/.yoyocode（2026-12-03）
+
+- `paths::CODEG_DIR_NAME`（`.codeg`）→ `YOYOCODE_DIR_NAME`（`.yoyocode`），`LEGACY_CODEG_DIR_NAME` 保留。`codeg_home_dir()` 单点回退：新目录存在用新名，否则老 `~/.codeg` 存在就用老名，都没有才创建 `~/.yoyocode`。
+- 9 个 `codeg_*_root()` 的 fallback 统一走 `codeg_home_dir()`，不再各自拼 home；`preferences.rs` 也改走同一入口。
+- 刻意不跟随 `YOYOCODE_HOME` / 数据目录的跨实例共享路径（`mcp_engine/agents.rs::real_codeg_dir()`、`process.rs::user_npm_prefix()`）同样做新名优先 + 老目录回退。
+- 备份系统里的 `.codeg-*` 前缀（临时目录/快照/manifest）是跨版本契约，保持不动；历史发布文档原文不动。
+- 冲突面：`paths.rs`、`preferences.rs`、`process.rs`、`commands/mcp_engine/agents.rs` 及约 50 处注释/测试夹具；上游同步时保留品牌差异。

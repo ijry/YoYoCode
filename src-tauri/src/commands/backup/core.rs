@@ -347,7 +347,7 @@ mod tests {
     }
 
     /// Every managed section rooted under `live_base/<id>` so the test drives
-    /// the real `MANAGED_SECTIONS` table without touching the user's `~/.codeg`.
+    /// the real `MANAGED_SECTIONS` table without touching the user's `~/.yoyocode`.
     fn inputs<'a>(
         conn: &'a DatabaseConnection,
         data_dir: &'a Path,
@@ -520,7 +520,7 @@ mod tests {
         assert!(restore_dir.path().join(PENDING_MARKER).is_file());
 
         // Apply on "startup" → live DB carries the two seeded folders. Inject
-        // temp section roots so the test never touches ~/.codeg.
+        // temp section roots so the test never touches ~/.yoyocode.
         let restore_live = LiveRoots::rooted_at(&restore_dir.path().join("live"));
         let applied =
             apply_pending_restore_with_paths(restore_dir.path(), &restore_live).unwrap();
@@ -737,7 +737,7 @@ mod tests {
     }
 
     /// D1 itself: the conversation text of a custom ACP agent lives ONLY in
-    /// `~/.codeg/acp-transcripts`, so this is the round-trip that used to lose
+    /// `~/.yoyocode/acp-transcripts`, so this is the round-trip that used to lose
     /// every message while keeping the conversation row.
     #[tokio::test]
     async fn custom_agent_transcript_survives_roundtrip() {

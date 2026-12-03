@@ -190,8 +190,8 @@ impl Sandbox {
         let data_dir = dir.path().join("data");
         let paths = Paths {
             cache: store::path_in(&data_dir),
-            mcp_record: dir.path().join("home/.codeg/harness/mcp.json"),
-            skills_store: dir.path().join("home/.codeg/skills"),
+            mcp_record: dir.path().join("home/.yoyocode/harness/mcp.json"),
+            skills_store: dir.path().join("home/.yoyocode/skills"),
             plugins: crate::harness::plugins::PluginsCtx::at(&dir.path().join("home/.codeg")),
         };
         Self {
