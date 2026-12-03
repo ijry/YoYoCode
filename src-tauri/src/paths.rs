@@ -64,6 +64,34 @@ pub fn codeg_home_dir() -> PathBuf {
     current
 }
 
+/// One-shot migration of the legacy `~/.codeg` home directory to
+/// `~/.yoyocode`. Both binaries call this at the very start, before anything
+/// reads preferences, npm-global, logs or skills from the old path.
+///
+/// No-op when an explicit home override is set (the operator chose the root),
+/// when the new directory already exists, or when there is no legacy dir. A
+/// failed rename — e.g. Windows file locks held by an upstream Codeg still
+/// running — is non-fatal: the legacy directory stays and the read-through
+/// fallback in `codeg_home_dir()` keeps finding it.
+pub fn migrate_legacy_home_dir() {
+    if home_override().is_some() {
+        return;
+    }
+    let Some(home) = dirs::home_dir() else {
+        return;
+    };
+    let current = home.join(YOYOCODE_DIR_NAME);
+    let legacy = home.join(LEGACY_CODEG_DIR_NAME);
+    if current.exists() || !legacy.is_dir() {
+        return;
+    }
+    match std::fs::rename(&legacy, &current) {
+        Ok(()) => eprintln!("[paths] migrated {legacy:?} -> {current:?}"),
+        Err(e) => eprintln!(
+            "[paths] WARN: could not migrate {legacy:?} -> {current:?}: {e}; keeping legacy dir"
+        ),
+    }
+}
 /// Root directory for desktop-pet assets.
 ///
 /// Resolution order:
@@ -397,6 +425,32 @@ mod tests {
                 assert_eq!(codeg_home_dir(), legacy);
                 std::fs::create_dir_all(&current).unwrap();
                 assert_eq!(codeg_home_dir(), current);
+            },
+        );
+    }
+    #[test]
+    fn migrate_legacy_home_dir_renames_and_is_idempotent() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().to_str().unwrap();
+        temp_env::with_vars(
+            [
+                ("YOYOCODE_HOME", None::<&str>),
+                ("CODEG_HOME", None::<&str>),
+                ("HOME", Some(home)),
+                ("USERPROFILE", Some(home)),
+            ],
+            || {
+                let legacy = tmp.path().join(".codeg");
+                let current = tmp.path().join(".yoyocode");
+                std::fs::create_dir_all(&legacy).unwrap();
+                std::fs::write(legacy.join("preferences.json"), b"{}").unwrap();
+
+                migrate_legacy_home_dir();
+                assert!(!legacy.exists());
+                assert_eq!(std::fs::read(current.join("preferences.json")).unwrap(), b"{}");
+
+                migrate_legacy_home_dir();
+                assert!(current.exists());
             },
         );
     }

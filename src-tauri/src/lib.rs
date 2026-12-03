@@ -575,6 +575,10 @@ mod tauri_app {
     }
 
     pub fn run() {
+        // Move ~/.codeg -> ~/.yoyocode before the rendering override reads
+        // preferences.json out of the old path (and before any thread exists).
+        paths::migrate_legacy_home_dir();
+
         // Ahead of the logging init, which is otherwise the first statement
         // here: `init_desktop` builds a `tracing_appender::non_blocking` file
         // writer, and that spawns a worker thread. `set_var` is UB once any

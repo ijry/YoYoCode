@@ -46,6 +46,11 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
+    // Move ~/.codeg -> ~/.yoyocode before ensure_user_npm_prefix_in_path()
+    // reads the old path, and while the process is still single-threaded.
+    // The credential-helper subprocess returns above and never migrates.
+    codeg_lib::paths::migrate_legacy_home_dir();
+
     // PATH initialisation MUST happen before the tokio runtime is created.
     // std::env::set_var is not thread-safe (unsafe in Rust edition 2024);
     // #[tokio::main] would spawn worker threads before we reach this point.
