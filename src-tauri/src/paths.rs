@@ -5,7 +5,7 @@
 //! user-scoped persistent directory should call into this module instead of
 //! re-deriving `dirs::home_dir().join(".codeg")` themselves.
 //!
-//! The `codeg_*_root` data directories resolve `$CODEG_HOME`, then
+//! The `codeg_*_root` data directories resolve `$YOYOCODE_HOME`, then
 //! `$CODEG_DATA_DIR`, then `~/.codeg`. Both binaries export `CODEG_DATA_DIR`
 //! before anything reads it — the desktop app from [`desktop_data_dir`] at the
 //! top of `run()`, `yoyocode-server` in `main` — so the data directory is what
@@ -33,12 +33,20 @@ const ACP_TRANSCRIPTS_DIR_NAME: &str = "acp-transcripts";
 const BACKGROUNDS_DIR_NAME: &str = "backgrounds";
 const TEXT_GENERATION_DIR_NAME: &str = "text-generation";
 
-/// `$CODEG_HOME` if set (and non-empty), else `~/.codeg/`.
+/// Per-install path override: `$YOYOCODE_HOME`, then legacy `$CODEG_HOME`.
+/// Both must be non-empty. One read point so the many `codeg_*_root()`
+/// resolvers below cannot drift apart on which name wins.
+pub fn home_override() -> Option<std::ffi::OsString> {
+    std::env::var_os("YOYOCODE_HOME")
+        .filter(|s| !s.is_empty())
+        .or_else(|| std::env::var_os("CODEG_HOME").filter(|s| !s.is_empty()))
+}
+/// `$YOYOCODE_HOME` if set (and non-empty), else `~/.codeg/`.
 ///
 /// Returns the relative `.codeg` path when no home directory is available;
 /// callers must still handle creation failures gracefully.
 pub fn codeg_home_dir() -> PathBuf {
-    if let Some(custom) = std::env::var_os("CODEG_HOME").filter(|s| !s.is_empty()) {
+    if let Some(custom) = home_override() {
         return PathBuf::from(custom);
     }
     dirs::home_dir()
@@ -49,11 +57,11 @@ pub fn codeg_home_dir() -> PathBuf {
 /// Root directory for desktop-pet assets.
 ///
 /// Resolution order:
-/// 1. `$CODEG_HOME/pets` (explicit override, used in tests and custom installs)
+/// 1. `$YOYOCODE_HOME/pets` (explicit override, used in tests and custom installs)
 /// 2. `$CODEG_DATA_DIR/pets` (the data directory, see the module docs)
 /// 3. `~/.codeg/pets` (neither set)
 pub fn codeg_pets_root() -> PathBuf {
-    if let Some(custom) = std::env::var_os("CODEG_HOME").filter(|s| !s.is_empty()) {
+    if let Some(custom) = home_override() {
         return PathBuf::from(custom).join(PETS_DIR_NAME);
     }
     if let Some(data) = std::env::var_os("CODEG_DATA_DIR").filter(|s| !s.is_empty()) {
@@ -70,7 +78,7 @@ pub fn codeg_pets_root() -> PathBuf {
 ///
 /// Resolution order matches `codeg_pets_root()`.
 pub fn codeg_browser_profiles_root() -> PathBuf {
-    if let Some(custom) = std::env::var_os("CODEG_HOME").filter(|s| !s.is_empty()) {
+    if let Some(custom) = home_override() {
         return PathBuf::from(custom).join(BROWSER_PROFILES_DIR_NAME);
     }
     if let Some(data) = std::env::var_os("CODEG_DATA_DIR").filter(|s| !s.is_empty()) {
@@ -84,7 +92,7 @@ pub fn codeg_browser_profiles_root() -> PathBuf {
 /// Root directory for attachments uploaded from the web client.
 ///
 /// Resolution order matches `codeg_pets_root()`:
-/// 1. `$CODEG_HOME/uploads`
+/// 1. `$YOYOCODE_HOME/uploads`
 /// 2. `$CODEG_DATA_DIR/uploads` (the data directory, see the module docs)
 /// 3. `~/.codeg/uploads` (neither set)
 ///
@@ -106,7 +114,7 @@ pub fn codeg_browser_profiles_root() -> PathBuf {
 /// scaling would require external coordination (file lock, Redis,
 /// reverse-proxy quota) that this codebase does not provide.
 pub fn codeg_uploads_root() -> PathBuf {
-    if let Some(custom) = std::env::var_os("CODEG_HOME").filter(|s| !s.is_empty()) {
+    if let Some(custom) = home_override() {
         return PathBuf::from(custom).join(UPLOADS_DIR_NAME);
     }
     if let Some(data) = std::env::var_os("CODEG_DATA_DIR").filter(|s| !s.is_empty()) {
@@ -126,11 +134,11 @@ pub fn codeg_forge_images_root() -> PathBuf {
 /// Root directory for the user-selected workspace background image.
 ///
 /// Resolution mirrors [`codeg_pets_root`] exactly:
-/// 1. `$CODEG_HOME/backgrounds` (explicit override)
+/// 1. `$YOYOCODE_HOME/backgrounds` (explicit override)
 /// 2. `$CODEG_DATA_DIR/backgrounds` (the data directory, see the module docs)
 /// 3. `~/.codeg/backgrounds` (neither set)
 pub fn codeg_backgrounds_root() -> PathBuf {
-    if let Some(custom) = std::env::var_os("CODEG_HOME").filter(|s| !s.is_empty()) {
+    if let Some(custom) = home_override() {
         return PathBuf::from(custom).join(BACKGROUNDS_DIR_NAME);
     }
     if let Some(data) = std::env::var_os("CODEG_DATA_DIR").filter(|s| !s.is_empty()) {
@@ -146,7 +154,7 @@ pub fn codeg_backgrounds_root() -> PathBuf {
 ///
 /// Resolution mirrors [`codeg_uploads_root`] exactly so logs land on the same
 /// filesystem root as uploads/pets/the database:
-/// 1. `$CODEG_HOME/logs` (explicit override)
+/// 1. `$YOYOCODE_HOME/logs` (explicit override)
 /// 2. `$CODEG_DATA_DIR/logs` (the data directory, see the module docs)
 /// 3. `~/.codeg/logs` (neither set)
 ///
@@ -156,7 +164,7 @@ pub fn codeg_backgrounds_root() -> PathBuf {
 /// binaries export the data directory before that point, so the logs sit
 /// beside the database however the process was started.
 pub fn codeg_logs_root() -> PathBuf {
-    if let Some(custom) = std::env::var_os("CODEG_HOME").filter(|s| !s.is_empty()) {
+    if let Some(custom) = home_override() {
         return PathBuf::from(custom).join(LOGS_DIR_NAME);
     }
     if let Some(data) = std::env::var_os("CODEG_DATA_DIR").filter(|s| !s.is_empty()) {
@@ -174,11 +182,11 @@ pub fn codeg_logs_root() -> PathBuf {
 /// history parser.
 ///
 /// Resolution mirrors [`codeg_uploads_root`]:
-/// 1. `$CODEG_HOME/turn-timings`
+/// 1. `$YOYOCODE_HOME/turn-timings`
 /// 2. `$CODEG_DATA_DIR/turn-timings` (the data directory, see the module docs)
 /// 3. `~/.codeg/turn-timings` (neither set)
 pub fn codeg_turn_timings_root() -> PathBuf {
-    if let Some(custom) = std::env::var_os("CODEG_HOME").filter(|s| !s.is_empty()) {
+    if let Some(custom) = home_override() {
         return PathBuf::from(custom).join(TURN_TIMINGS_DIR_NAME);
     }
     if let Some(data) = std::env::var_os("CODEG_DATA_DIR").filter(|s| !s.is_empty()) {
@@ -196,11 +204,11 @@ pub fn codeg_turn_timings_root() -> PathBuf {
 /// by `crate::parsers::acp_native`.
 ///
 /// Resolution mirrors [`codeg_turn_timings_root`]:
-/// 1. `$CODEG_HOME/acp-transcripts`
+/// 1. `$YOYOCODE_HOME/acp-transcripts`
 /// 2. `$CODEG_DATA_DIR/acp-transcripts` (the data directory, see the module docs)
 /// 3. `~/.codeg/acp-transcripts` (neither set)
 pub fn codeg_acp_transcripts_root() -> PathBuf {
-    if let Some(custom) = std::env::var_os("CODEG_HOME").filter(|s| !s.is_empty()) {
+    if let Some(custom) = home_override() {
         return PathBuf::from(custom).join(ACP_TRANSCRIPTS_DIR_NAME);
     }
     if let Some(data) = std::env::var_os("CODEG_DATA_DIR").filter(|s| !s.is_empty()) {
@@ -218,11 +226,11 @@ pub fn codeg_acp_transcripts_root() -> PathBuf {
 /// resume lists, its project instructions and its project MCP servers.
 ///
 /// Resolution mirrors [`codeg_acp_transcripts_root`]:
-/// 1. `$CODEG_HOME/text-generation`
+/// 1. `$YOYOCODE_HOME/text-generation`
 /// 2. `$CODEG_DATA_DIR/text-generation` (the data directory, see the module docs)
 /// 3. `~/.codeg/text-generation` (neither set)
 pub fn codeg_text_generation_root() -> PathBuf {
-    if let Some(custom) = std::env::var_os("CODEG_HOME").filter(|s| !s.is_empty()) {
+    if let Some(custom) = home_override() {
         return PathBuf::from(custom).join(TEXT_GENERATION_DIR_NAME);
     }
     if let Some(data) = std::env::var_os("CODEG_DATA_DIR").filter(|s| !s.is_empty()) {
@@ -343,6 +351,39 @@ fn strip_prefix_ignore_ascii_case<'a>(text: &'a str, prefix: &str) -> Option<&'a
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn home_override_prefers_new_name_and_falls_back_to_legacy() {
+        use std::ffi::OsStr;
+
+        temp_env::with_vars(
+            [
+                ("YOYOCODE_HOME", None::<&str>),
+                ("CODEG_HOME", Some("/legacy-home")),
+            ],
+            || {
+                assert_eq!(home_override().as_deref(), Some(OsStr::new("/legacy-home")));
+            },
+        );
+        temp_env::with_vars(
+            [
+                ("YOYOCODE_HOME", Some("/new-home")),
+                ("CODEG_HOME", Some("/legacy-home")),
+            ],
+            || {
+                assert_eq!(home_override().as_deref(), Some(OsStr::new("/new-home")));
+            },
+        );
+        temp_env::with_vars(
+            [
+                ("YOYOCODE_HOME", None::<&str>),
+                ("CODEG_HOME", None::<&str>),
+            ],
+            || {
+                assert_eq!(home_override(), None);
+            },
+        );
+    }
 
     /// The desktop app's data directory, decided before anything reads it: a
     /// preset `CODEG_DATA_DIR` wins, else the platform data directory joined

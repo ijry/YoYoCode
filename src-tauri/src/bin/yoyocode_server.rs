@@ -104,18 +104,18 @@ fn main() -> ExitCode {
 
     // Install the logging subscriber now that CODEG_DATA_DIR is pinned (the logs
     // dir resolves from it). Doing it here — before the first server diagnostic
-    // below — captures even the CODEG_HOME warning and the FATAL upload-quota
+    // below — captures even the home-override warning and the FATAL upload-quota
     // abort. Hold the guard for the whole process so buffered file lines flush
     // on a graceful exit.
     let _log_guard = codeg_lib::logging::init::init_server();
 
-    // `CODEG_HOME` overrides `CODEG_DATA_DIR` for uploads/pets inside
+    // `YOYOCODE_HOME` (or legacy `CODEG_HOME`) overrides `CODEG_DATA_DIR` for uploads/pets inside
     // `paths::codeg_*_root` (legacy `~/.codeg/` layout). If both are set
     // and resolve to different roots, the database and uploads land on
     // different filesystems — a silent split. Warn loudly so the
     // operator notices before relying on a backup or volume mount that
     // only covers one of them.
-    if let Some(home) = std::env::var_os("CODEG_HOME").filter(|s| !s.is_empty()) {
+    if let Some(home) = codeg_lib::paths::home_override() {
         let home_path = codeg_lib::git_credential::absolutize(std::path::Path::new(&home));
         if home_path != resolved_data_dir {
             tracing::warn!(

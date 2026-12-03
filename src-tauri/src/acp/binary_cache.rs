@@ -17,7 +17,7 @@ static TRASH_COUNTER: AtomicU64 = AtomicU64::new(0);
 /// Root for codeg-managed agent binaries.
 ///
 /// Resolution order mirrors `paths.rs`:
-/// 1. `$CODEG_HOME/acp-binaries`
+/// 1. `$YOYOCODE_HOME/acp-binaries`
 /// 2. `$CODEG_DATA_DIR/acp-binaries` (server mode)
 /// 3. `<data-local>/net.lingyun.yoyocode/acp-binaries`
 ///
@@ -32,7 +32,7 @@ static TRASH_COUNTER: AtomicU64 = AtomicU64::new(0);
 /// agent runtime that cannot be regenerated without a network round trip —
 /// losing it presents to the user as "the agent I installed is gone".
 pub(crate) fn cache_dir() -> Result<PathBuf, AcpError> {
-    if let Some(custom) = std::env::var_os("CODEG_HOME").filter(|s| !s.is_empty()) {
+    if let Some(custom) = crate::paths::home_override() {
         return Ok(PathBuf::from(custom).join("acp-binaries"));
     }
     if let Some(data) = std::env::var_os("CODEG_DATA_DIR").filter(|s| !s.is_empty()) {
@@ -446,7 +446,7 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
             // `SeCreateSymbolicLinkPrivilege`, so this can legitimately fail —
             // and an error is the right answer: the caller keeps the source
             // whenever a copy does not land. (Barely reachable: on Windows the
-            // two roots are the same path unless `CODEG_HOME`/`CODEG_DATA_DIR`
+            // two roots are the same path unless `YOYOCODE_HOME`/`CODEG_DATA_DIR`
             // moves one of them, so there is normally nothing to migrate.)
             return Err(std::io::Error::new(
                 std::io::ErrorKind::Unsupported,

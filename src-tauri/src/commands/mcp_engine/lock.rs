@@ -6,7 +6,7 @@
 //! handle at a time goes for the file lock, and `~/.codeg/locks/mcp.lock`
 //! held with `File::try_lock` across processes (with the same `…​.d` fallback
 //! on a file system without it). The lock file sits under the REAL user home,
-//! like the skills store, not under `CODEG_HOME` / `CODEG_DATA_DIR`: the
+//! like the skills store, not under `YOYOCODE_HOME` / `CODEG_DATA_DIR`: the
 //! desktop app and a codeg-server of one user each have a data directory of
 //! their own and write the same `~/.claude.json`.
 //!

@@ -9509,7 +9509,7 @@ mod tests {
         fs::write(&path, r#"{"other":{"keep":true},"mcpServers":{"existing":{"command":"existing","env":{"KEEP":"yes"}}}}"#).unwrap();
         temp_env::with_vars(
             [
-                ("CODEG_HOME", Some(dir.path())),
+                ("YOYOCODE_HOME", Some(dir.path())),
                 ("MINIMAX_DATA_DIR", Some(dir.path())),
             ],
             || {

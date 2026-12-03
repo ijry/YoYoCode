@@ -6,7 +6,7 @@
 //! a mutex in this process, then `~/.codeg/locks/skills.lock` held with
 //! `File::try_lock` across processes, with the `skills.lock.d` fallback where
 //! the file system has no locking. The file sits under the REAL user home,
-//! like the store itself — not under `CODEG_HOME` / `CODEG_DATA_DIR` — so the
+//! like the store itself — not under `YOYOCODE_HOME` / `CODEG_DATA_DIR` — so the
 //! desktop app and a codeg-server of one user share it.
 //!
 //! Who takes it: the packs' extraction at startup, every link operation, the

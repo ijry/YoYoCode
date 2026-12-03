@@ -19467,7 +19467,7 @@ mod tests {
     /// home (the acknowledgement store lives there, via `CODEG_HOME`).
     fn launch_block_for(agent_dir: &Path, codeg_home: &Path, cwd: &Path) -> Option<String> {
         temp_env::with_var(
-            "CODEG_HOME",
+            "YOYOCODE_HOME",
             Some(codeg_home.to_string_lossy().to_string()),
             || pi_project_trust_launch_block(cwd, &pi_env_for(agent_dir)),
         )
@@ -20083,7 +20083,7 @@ mod tests {
 
         let env = BTreeMap::from([("PI_CODING_AGENT_DIR".to_string(), ".pi-agent".to_string())]);
         let blocked = temp_env::with_var(
-            "CODEG_HOME",
+            "YOYOCODE_HOME",
             Some(tmp.path().join("codeg-home").to_string_lossy().to_string()),
             || pi_project_trust_launch_block(&ws, &env),
         );

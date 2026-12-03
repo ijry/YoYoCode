@@ -349,3 +349,11 @@ manifest 里没有任何 identifier / app 身份字段，兼容门禁只有两�
   `srn/web/tests.rs`、`paths.rs`、`git_credential.rs`、`acp/{binary_cache,connection}.rs`、
   `cli/connect.rs`、`computer/{agent,local,targets}.rs`、`computer/helper/driver_proc.rs`、
   `cli_run/shim.rs`、`lib.rs`、`docs/{cli,srn-web-sign-in,PLUS-PATCHES}.md`。
+
+### 环境变量 YOYOCODE_HOME（2026-12-03）
+
+- `CODEG_HOME` → `YOYOCODE_HOME`：`paths::home_override()` 单点读取，优先新名，非空 `CODEG_HOME` 作 legacy 回退，老部署的显式 home 覆盖不失效。
+- 生产读取点（paths.rs 各 `*_root()`、`acp/binary_cache`、lib.rs / yoyocode_server.rs 的分裂警告）统一走 helper；默认值仍是 `~/.codeg`（目录名不动）。
+- 测试夹具改用新变量，`CODEG_HOME` 只剩 helper 回退分支与显式清除两处；新增新名优先 / 旧名回退的单测。
+- 其他 `CODEG_*`（`CODEG_DATA_DIR` / `CODEG_PORT` / `CODEG_CLI` 等）不变；`forge/deliver.rs` 的同名常量是上游 URL，不是环境变量。
+- 冲突面：`paths.rs`、`acp/{binary_cache,connection,minimax_code}.rs`、`commands/{acp,logging,mcp}.rs`、`computer/local.rs`、`browser/shim/linux_child_tests.rs`、`lib.rs`、`bin/yoyocode_server.rs`、`tests/log_file_budget.rs`。

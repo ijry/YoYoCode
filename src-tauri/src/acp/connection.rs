@@ -54431,7 +54431,7 @@ mod tests {
         use crate::parsers::AgentParser as _;
         let home = tempfile::tempdir().unwrap();
         let home_str = home.path().to_string_lossy().into_owned();
-        temp_env::async_with_vars([("CODEG_HOME", Some(home_str.as_str()))], async {
+        temp_env::async_with_vars([("YOYOCODE_HOME", Some(home_str.as_str()))], async {
             let agent_type = AgentType::custom("usage-fixture").unwrap();
             let usage = serde_json::from_value(serde_json::json!({
                 "inputTokens":11,"outputTokens":7,"cachedReadTokens":101,
@@ -54474,7 +54474,7 @@ mod tests {
         use crate::parsers::AgentParser as _;
         let home = tempfile::tempdir().unwrap();
         let home_str = home.path().to_string_lossy().into_owned();
-        temp_env::async_with_vars([("CODEG_HOME", Some(home_str.as_str()))], async {
+        temp_env::async_with_vars([("YOYOCODE_HOME", Some(home_str.as_str()))], async {
             let agent_type = AgentType::custom("model-fixture").unwrap();
             let response = |models: &[&str]| {
                 let mut response =
@@ -54549,7 +54549,7 @@ mod tests {
     async fn unsupported_prompt_response_usage_is_not_recorded_as_per_turn_spend() {
         let home = tempfile::tempdir().unwrap();
         let home_str = home.path().to_string_lossy().into_owned();
-        temp_env::async_with_vars([("CODEG_HOME", Some(home_str.as_str()))], async {
+        temp_env::async_with_vars([("YOYOCODE_HOME", Some(home_str.as_str()))], async {
             for agent_type in [AgentType::CommandCode, AgentType::Trae, AgentType::Custom("unknown-usage")]
             {
                 let usage = |tokens| serde_json::from_value(serde_json::json!({
@@ -54575,7 +54575,7 @@ mod tests {
         use crate::parsers::AgentParser as _;
         let home = tempfile::tempdir().unwrap();
         let home_str = home.path().to_string_lossy().into_owned();
-        temp_env::async_with_vars([("CODEG_HOME", Some(home_str.as_str()))], async {
+        temp_env::async_with_vars([("YOYOCODE_HOME", Some(home_str.as_str()))], async {
             let start = || ("_zcode/turnState", serde_json::json!({"sessionId":"s1","running":true}));
             let end = |input: u64, ms: u64| serde_json::json!({
                 "sessionId":"s1","running":false,"turnMs":ms,
@@ -54634,7 +54634,7 @@ mod tests {
     async fn a_stop_with_a_permission_pending_closes_a_qoder_call_before_the_turn_ends() {
         let home = tempfile::tempdir().unwrap();
         let home_str = home.path().to_string_lossy().into_owned();
-        temp_env::async_with_vars([("CODEG_HOME", Some(home_str.as_str()))], async {
+        temp_env::async_with_vars([("YOYOCODE_HOME", Some(home_str.as_str()))], async {
             let custom = AgentType::custom(IDLE_PROBE_AGENT).expect("a valid custom id");
             for (agent_type, closed_by_codeg) in [(AgentType::Qoder, true), (custom, false)] {
                 let mut lp = CustomLoop::start_for(
@@ -54726,7 +54726,7 @@ mod tests {
         use crate::parsers::AgentParser as _;
         let home = tempfile::tempdir().unwrap();
         let home_str = home.path().to_string_lossy().into_owned();
-        temp_env::async_with_vars([("CODEG_HOME", Some(home_str.as_str()))], async {
+        temp_env::async_with_vars([("YOYOCODE_HOME", Some(home_str.as_str()))], async {
             let turn_state = |body: serde_json::Value| ("_zcode/turnState", body);
             let start = || turn_state(serde_json::json!({"sessionId": "s1", "running": true}));
             let end = |input: u64| {
@@ -55079,7 +55079,7 @@ mod tests {
     async fn codebuddy_holds_the_prompt_after_a_stop_until_its_cancel_barrier_passes() {
         let home = tempfile::tempdir().unwrap();
         let home_str = home.path().to_string_lossy().into_owned();
-        temp_env::async_with_vars([("CODEG_HOME", Some(home_str.as_str()))], async {
+        temp_env::async_with_vars([("YOYOCODE_HOME", Some(home_str.as_str()))], async {
             let mut lp = CustomLoop::start_for(
                 AgentType::CodeBuddy,
                 vec![vec![custom_text("working, ")], vec![custom_text("second")]],
@@ -55138,7 +55138,7 @@ mod tests {
     async fn codebuddy_stop_during_the_hold_stops_the_held_prompt() {
         let home = tempfile::tempdir().unwrap();
         let home_str = home.path().to_string_lossy().into_owned();
-        temp_env::async_with_vars([("CODEG_HOME", Some(home_str.as_str()))], async {
+        temp_env::async_with_vars([("YOYOCODE_HOME", Some(home_str.as_str()))], async {
             let mut lp = CustomLoop::start_for(
                 AgentType::CodeBuddy,
                 vec![vec![custom_text("working, ")], vec![custom_text("second")]],
@@ -55180,7 +55180,7 @@ mod tests {
         use agent_client_protocol::schema::v1::PromptResponse;
         let home = tempfile::tempdir().unwrap();
         let home_str = home.path().to_string_lossy().into_owned();
-        temp_env::async_with_vars([("CODEG_HOME", Some(home_str.as_str()))], async {
+        temp_env::async_with_vars([("YOYOCODE_HOME", Some(home_str.as_str()))], async {
             let answered = |finish: Option<&str>| {
                 let mut response = PromptResponse::new(StopReason::Cancelled);
                 let mut meta = serde_json::Map::new();
@@ -55222,7 +55222,7 @@ mod tests {
         use crate::parsers::AgentParser as _;
         let home = tempfile::tempdir().unwrap();
         let home_str = home.path().to_string_lossy().into_owned();
-        temp_env::async_with_vars([("CODEG_HOME", Some(home_str.as_str()))], async {
+        temp_env::async_with_vars([("YOYOCODE_HOME", Some(home_str.as_str()))], async {
             let turn_state = |body: serde_json::Value| ("_zcode/turnState", body);
             let start = || turn_state(serde_json::json!({"sessionId": "s1", "running": true}));
             let end = |input: u64, ms: u64| {
@@ -55517,7 +55517,7 @@ mod tests {
         let home_str = home.path().to_string_lossy().into_owned();
         // The recorder resolves its root from the process-global `CODEG_HOME`;
         // temp_env serializes this against every other test that pins it.
-        let turns = temp_env::async_with_vars([("CODEG_HOME", Some(home_str.as_str()))], async {
+        let turns = temp_env::async_with_vars([("YOYOCODE_HOME", Some(home_str.as_str()))], async {
             let mut lp = CustomLoop::start(vec![
                 vec![
                     custom_update(serde_json::json!({
@@ -55616,7 +55616,7 @@ mod tests {
     async fn a_steer_aimed_at_an_ended_turn_is_refused_where_the_loop_takes_it() {
         let home = tempfile::tempdir().expect("tempdir");
         let home_str = home.path().to_string_lossy().into_owned();
-        temp_env::async_with_vars([("CODEG_HOME", Some(home_str.as_str()))], async {
+        temp_env::async_with_vars([("YOYOCODE_HOME", Some(home_str.as_str()))], async {
             let mut lp = CustomLoop::start(vec![vec![custom_text("Working.")]]).await;
             lp.steer_outcomes
                 .lock()
@@ -55656,7 +55656,7 @@ mod tests {
         let home = tempfile::tempdir().expect("tempdir");
         let home_str = home.path().to_string_lossy().into_owned();
         let (turns, transcript) =
-            temp_env::async_with_vars([("CODEG_HOME", Some(home_str.as_str()))], async {
+            temp_env::async_with_vars([("YOYOCODE_HOME", Some(home_str.as_str()))], async {
                 let mut lp = CustomLoop::start(vec![vec![
                     custom_update(serde_json::json!({
                         "sessionUpdate": "tool_call",
@@ -57101,7 +57101,7 @@ mod wire_mcp_gate_tests {
         assert!(agent_delivers_wire_mcp(AgentType::MiniMaxCode));
         assert!(!agent_reads_own_mcp_config(AgentType::MiniMaxCode));
         let dir = tempfile::tempdir().unwrap();
-        temp_env::with_var("CODEG_HOME", Some(dir.path()), || {
+        temp_env::with_var("YOYOCODE_HOME", Some(dir.path()), || {
             let path = crate::acp::minimax_code::mcp_json_path();
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(

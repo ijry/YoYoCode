@@ -372,7 +372,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         temp_env::with_vars(
             [
-                ("CODEG_HOME", None::<&str>),
+                ("YOYOCODE_HOME", None::<&str>), ("CODEG_HOME", None::<&str>),
                 ("CODEG_DATA_DIR", Some(tmp.path().to_str().unwrap())),
             ],
             || {
@@ -397,7 +397,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         temp_env::with_vars(
             [
-                ("CODEG_HOME", None::<&str>),
+                ("YOYOCODE_HOME", None::<&str>), ("CODEG_HOME", None::<&str>),
                 ("CODEG_DATA_DIR", Some(tmp.path().to_str().unwrap())),
             ],
             || {
@@ -421,14 +421,14 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         temp_env::with_vars(
             [
-                ("CODEG_HOME", None::<&str>),
+                ("YOYOCODE_HOME", None::<&str>), ("CODEG_HOME", None::<&str>),
                 ("CODEG_DATA_DIR", Some(data.path().to_str().unwrap())),
             ],
             || assert_eq!(logs_dir(), data.path().join("logs")),
         );
         temp_env::with_vars(
             [
-                ("CODEG_HOME", Some(home.path().to_str().unwrap())),
+                ("YOYOCODE_HOME", Some(home.path().to_str().unwrap())),
                 ("CODEG_DATA_DIR", Some(data.path().to_str().unwrap())),
             ],
             || assert_eq!(logs_dir(), home.path().join("logs")),
@@ -444,7 +444,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         temp_env::with_vars(
             [
-                ("CODEG_HOME", None::<&str>),
+                ("YOYOCODE_HOME", None::<&str>), ("CODEG_HOME", None::<&str>),
                 ("CODEG_DATA_DIR", Some(tmp.path().to_str().unwrap())),
             ],
             || {

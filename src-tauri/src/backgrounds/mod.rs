@@ -153,7 +153,7 @@ pub(crate) fn write_background_atomic(bytes: &[u8]) -> Result<(), AppCommandErro
 /// either way, and neither writer can truncate the other's bytes.
 ///
 /// Takes `root` explicitly so tests can exercise it against a temp dir instead
-/// of the process-global `CODEG_HOME`.
+/// of the process-global `YOYOCODE_HOME`.
 fn write_background_atomic_in(root: &Path, bytes: &[u8]) -> Result<(), AppCommandError> {
     sweep_stale_staging_files(root);
     let final_path = root.join(BACKGROUND_FILENAME);
@@ -274,7 +274,7 @@ mod tests {
     use super::*;
 
     // The env-resolved paths (`background_path`, `ensure_backgrounds_root`)
-    // depend on the global `CODEG_HOME`/`CODEG_DATA_DIR` (shared, races under
+    // depend on the global `YOYOCODE_HOME`/`CODEG_DATA_DIR` (shared, races under
     // parallel tests), so — like `pets::tests` — those are covered by manual
     // smoke tests. `write_background_atomic_in` takes its root explicitly, so
     // the staging/rename behaviour is testable against a temp dir.

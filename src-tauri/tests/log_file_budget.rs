@@ -41,7 +41,7 @@ fn file_log_stops_growing_at_the_daily_ceiling() {
     // `codeg_logs_root()`, CODEG_LOG_MAX_BYTES sets the ceiling. Set them before
     // the install rather than via `temp_env`, because the guard returned by the
     // install must outlive the closure.
-    std::env::set_var("CODEG_HOME", home.path());
+    std::env::set_var("YOYOCODE_HOME", home.path());
     std::env::set_var("CODEG_LOG_MAX_BYTES", CEILING.to_string());
     // A stray RUST_LOG/CODEG_LOG in the developer's shell would otherwise pick
     // the level (and could filter our test events out entirely).

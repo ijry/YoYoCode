@@ -29,7 +29,7 @@ fn linux_browser_regressions() {
     .unwrap();
     temp_env::with_vars(
         [
-            ("CODEG_HOME", None),
+            ("YOYOCODE_HOME", None), ("CODEG_HOME", None),
             ("CODEG_DATA_DIR", Some(root.to_str().unwrap())),
             ("XDG_CONFIG_HOME", Some(config.to_str().unwrap())),
             ("GTK_IM_MODULE", Some("simple")),

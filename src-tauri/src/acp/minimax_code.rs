@@ -23,7 +23,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         temp_env::with_vars(
             [
-                ("CODEG_HOME", Some(home.path().as_os_str())),
+                ("YOYOCODE_HOME", Some(home.path().as_os_str())),
                 ("CODEG_DATA_DIR", None),
             ],
             || {

@@ -908,16 +908,16 @@ mod tauri_app {
                     );
                 }
 
-                // `CODEG_HOME` overrides `CODEG_DATA_DIR` inside
+                // `YOYOCODE_HOME` (or legacy `CODEG_HOME`) overrides `CODEG_DATA_DIR` inside
                 // `paths::codeg_uploads_root` / `codeg_pets_root` for
                 // backwards-compatibility with the legacy `~/.codeg/`
                 // layout. If both are set and point at different roots,
-                // uploads/pets land on `CODEG_HOME` while the database
+                // uploads/pets land on the home override while the database
                 // lands on `CODEG_DATA_DIR` — a silent split. The
                 // backup story here is "loud warning, no automatic
                 // override": the operator likely meant one of them, but
                 // we don't know which.
-                if let Some(home) = std::env::var_os("CODEG_HOME").filter(|s| !s.is_empty()) {
+                if let Some(home) = paths::home_override() {
                     let home_path = git_credential::absolutize(std::path::Path::new(&home));
                     if home_path != effective_data_dir {
                         tracing::warn!(

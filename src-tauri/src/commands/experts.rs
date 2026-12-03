@@ -199,7 +199,7 @@ fn home_dir_or_default() -> PathBuf {
 }
 
 /// Codeg's skill store, `~/.codeg/skills` under the real home (it does not
-/// follow `CODEG_HOME` / `CODEG_DATA_DIR`).
+/// follow `YOYOCODE_HOME` / `CODEG_DATA_DIR`).
 pub(crate) fn central_experts_dir() -> PathBuf {
     home_dir_or_default()
         .join(CENTRAL_DIR_NAME)

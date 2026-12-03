@@ -1529,7 +1529,7 @@ mod tests {
         temp_env::async_with_vars(
             [
                 (
-                    "CODEG_HOME",
+                    "YOYOCODE_HOME",
                     Some(home.path().to_string_lossy().to_string()),
                 ),
                 ("CODEG_COMPUTER_HELPER_BIN", Some(helper.clone())),

@@ -239,7 +239,7 @@ fn home_dir() -> PathBuf {
     dirs::home_dir().unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// `~/.codeg` under the real user home — not `CODEG_HOME` or the data
+/// `~/.codeg` under the real user home — not `YOYOCODE_HOME` or the data
 /// directory. The MCP write lock and the pre-write copies are per user, shared
 /// by every codeg that user runs (see [`super::lock`]).
 #[cfg_attr(test, allow(dead_code))]
