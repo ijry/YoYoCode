@@ -15463,6 +15463,8 @@ async fn handle_turn_notification(
     raw_output_cache: &mut ToolCallOutputCache,
     cb_state: &mut CodeBuddyLiveState,
     probe: &mut TurnOutputProbe,
+    continuation_injection: Option<&crate::acp::turn_limit_continuation::ContinuationInjection>,
+    turn_started_at_ms: u64,
 ) {
     let should_poll_now =
         track_terminal_tool_calls(agent_type, &notif.update, tracked_terminal_tool_calls);
@@ -15479,6 +15481,13 @@ async fn handle_turn_notification(
         cb_state,
     )
     .await;
+    // AIR failures can ride in an update's meta instead of the prompt
+    // response; that path has its own SessionFailure emit above, so give
+    // the recovery worker the same chance to see it.
+    if let Some(injection) = continuation_injection {
+        let s = state.read().await;
+        injection.try_send_for_failures(&s, turn_started_at_ms, emitter);
+    }
     if should_poll_now {
         poll_tracked_terminal_tool_calls(
             terminal_runtime,
@@ -16668,6 +16677,8 @@ async fn run_conversation_loop(
                                             &mut raw_output_cache,
                                             &mut cb_state,
                                             &mut probe,
+                                            continuation_injection,
+                                            turn_started_at_ms,
                                         )
                                         .await;
                                         Ok(())

@@ -37,7 +37,7 @@ use crate::models::agent::AgentType;
 use crate::models::ConversationSelection;
 use crate::web::event_bridge::{
     emit_event, ConversationChange, EventEmitter, MessageQueueChange, TurnLimitRecoveryOutcome,
-    TurnLimitRecoveryReport, CONVERSATION_CHANGED_EVENT, MESSAGE_QUEUE_CHANGED_EVENT,
+    TurnLimitRecoveryReport, CONVERSATION_CHANGED_EVENT, MESSAGE_QUEUE_CHANGED_EVENT, MESSAGE_QUEUE_STATE_EVENT,
     TURN_LIMIT_CONTINUATION_RECOVERY_EVENT,
 };
 
@@ -334,6 +334,22 @@ pub async fn worker(
                     );
                     Ok(())
                 } else {
+                    // The failure record lands before the turn's gate settles.
+                    // Wait so the queue is provably idle before enqueue + resume.
+                    let state = manager.get_state(&request.connection_id).await;
+                    if let Err(error) = wait_for_turn_settlement(
+                        state.as_ref(),
+                        &db,
+                        request.conversation_id,
+                        Duration::from_secs(10),
+                    )
+                    .await
+                    {
+                        tracing::warn!(
+                            "[turn-limit-continuation] stream-disconnect settlement failed: {error}"
+                        );
+                        continue;
+                    }
                     let count = stream_failures.entry(request.conversation_id).or_insert(0);
                     if *count >= settings.max_count {
                         tracing::warn!(
@@ -361,6 +377,41 @@ pub async fn worker(
                                         outcome: TurnLimitRecoveryOutcome::Queued,
                                     },
                                 );
+                                // A failed turn leaves the queue paused. Enqueueing
+                                // alone strands the continuation behind the pause
+                                // banner, so resume it the way the banner button does.
+                                let owner = request.conversation_id.to_string();
+                                match message_queue_control_service::get_state(&db.conn, &owner).await {
+                                    Ok(control) if control.status == "paused" => {
+                                        if let Some(failed) = control.failed_attempt_id.clone() {
+                                            match message_queue_control_service::request_continue(
+                                                &db.conn,
+                                                &owner,
+                                                &failed,
+                                            )
+                                            .await
+                                            {
+                                                Ok(next) => {
+                                                    emit_event(
+                                                        &request.emitter,
+                                                        MESSAGE_QUEUE_STATE_EVENT,
+                                                        next,
+                                                    );
+                                                    manager.notify_message_queue(request.conversation_id);
+                                                }
+                                                Err(error) => tracing::warn!(
+                                                    "[turn-limit-continuation] could not resume queue for {}: {error}",
+                                                    request.conversation_id
+                                                ),
+                                            }
+                                        }
+                                    }
+                                    Ok(_) => {}
+                                    Err(error) => tracing::warn!(
+                                        "[turn-limit-continuation] could not read queue state for {}: {error}",
+                                        request.conversation_id
+                                    ),
+                                }
                                 Ok(())
                             }
                             Err(error) => Err(error),
@@ -1768,6 +1819,8 @@ mod tests {
 
         let items = message_queue_service::list(&db.conn, &owner).await.unwrap();
         assert_eq!(items.len(), 2, "the cap must stop the third continuation");
+        let control = control::get_state(&db.conn, &owner).await.unwrap();
+        assert_eq!(control.status, "resume_requested", "auto-continue must resume the paused queue");
         let mut saw_cap = false;
         while let Ok(env) = events.try_recv() {
             if env.channel == TURN_LIMIT_CONTINUATION_RECOVERY_EVENT {
