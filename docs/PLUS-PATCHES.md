@@ -155,9 +155,10 @@ patch 它，每次同步必冲突且 rerere 帮不上（值每次都不同）。
 Tauri 的 `app_data_dir()` 直接从 `identifier` 推导，换掉它就等于换掉整个数据目录：
 `…/net.lingyun.yoyocode/` vs `…/app.codeg/`。
 
-因此 `db/mod.rs` 的 `database_file_name()` 不需要改 —— 两边各自的 `codeg.db` 天然
-隔离。这也顺带避开了 `commands/backup/` 里归档路径硬编码 `db/codeg.db` 而落地名走
-`database_file_name()` 的不对称。
+Rust 里凡是硬编码数据目录名的地方统一走 `paths::BUNDLE_IDENTIFIER`
+（`net.lingyun.yoyocode`）；`paths::LEGACY_BUNDLE_IDENTIFIER`（`app.codeg`）只作只读
+回退，让 CLI / helper 仍能找到上游版或旧构建写的数据。`tauri.conf.json` 的基线
+identifier、helper 的签名 id 与测试专用 identifier 保持 `app.codeg` 不动。
 
 ### 为什么必须换掉 updater 的源与公钥
 
@@ -201,12 +202,17 @@ semver 版（从那一版起后续迭代恢复自动检测）。与 plus.1 / plu
 
 ### 禁止修改（跨版本互操作契约）
 
-以下三处一旦在 PLUS 侧改动，官方版与 PLUS 之间的备份导入导出就会失效：
+以下两处一旦在 PLUS 侧改动，官方版与 PLUS 之间的备份导入导出就会失效：
 
 - `commands/backup/manifest.rs` 的 `BACKUP_KIND`、`BACKUP_FORMAT_VERSION`
-- 归档内的 `db/codeg.db` 路径（`backup/core.rs` / `restore.rs` 必须一致）
 - `core.rs` 的 `is_excluded_upload()` 里 `.codeg` 前缀判定 —— 改前缀会让 restore
   的安全快照被打进备份，套娃
+
+归档内的 DB 路径已于 2026-12-03 从 `db/codeg.db` 改为 `db/yoyocode.db`
+（`backup/{core,archive,restore}.rs` 三处一致），因此**与官方 Codeg 的备份互导不再
+可用** —— 这是有意接受的代价。`restore.rs` 的 `LEGACY_DB_STAGING_NAME` 与
+`archive::validate_manifest` 仍认老路径，老 PLUS 备份照常导入，staging 阶段归一到
+新名。
 
 ### 数据迁移：官方版 → PLUS
 
@@ -326,3 +332,20 @@ manifest 里没有任何 identifier / app 身份字段，兼容门禁只有两�
 ### 断流自动继续真正发出（v0.50.2-plus.4）
 
 - 89307e8c2：断流恢复排队后自动 equest_continue 恢复暂停队列并广播 message-queue://state；handle_turn_notification 补上对 update meta 中 AIR sessionFailure 的 	ry_send_for_failures 调用；恢复前等待回合结算。冲突面：cp/{connection,turn_limit_continuation}.rs。发布说明见 docs/releasing/v0.50.2-plus.4.md。
+
+### 遗留命名清理与升级迁移（2026-12-03）
+
+- 运行时 DB 文件名 `codeg.db` / `codeg-dev.db` → `yoyocode.db` / `yoyocode-dev.db`
+  （`db/mod.rs::database_file_name()`），所有 `*.lock` 派生名自动跟随。
+- 一次性启动迁移 `db/mod.rs::migrate_legacy_database()`：在 restore 与连接之前，
+  新名不存在且老名存在时原子重命名 DB + `-wal` + `-shm`；新名已存在则跳过，幂等。
+  老的 `*.lock` 文件不删（空锁文件，留着无害）。
+- 备份归档内 DB 路径改为 `db/yoyocode.db`，老 `db/codeg.db` 仍可导入
+  （`restore.rs::normalize_staged_db_name()` + `archive::validate_manifest` 双认）。
+- 硬编码数据目录名统一走 `paths::{BUNDLE_IDENTIFIER, LEGACY_BUNDLE_IDENTIFIER}`；
+  `app.codeg` 保留为只读回退。helper 签名 id / plist、基线 identifier 与测试专用
+  identifier 不动。
+- 冲突面：`db/mod.rs`、`commands/backup/{core,source,archive,restore}.rs`、
+  `srn/web/tests.rs`、`paths.rs`、`git_credential.rs`、`acp/{binary_cache,connection}.rs`、
+  `cli/connect.rs`、`computer/{agent,local,targets}.rs`、`computer/helper/driver_proc.rs`、
+  `cli_run/shim.rs`、`lib.rs`、`docs/{cli,srn-web-sign-in,PLUS-PATCHES}.md`。

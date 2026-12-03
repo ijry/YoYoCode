@@ -23,10 +23,10 @@ pub use crate::browser::agent::GrantLevel;
 use super::keys::Platform;
 use super::protocol::RawApp;
 
-/// codeg's own bundle identifier (`tauri.conf.json`), matched on any process
+/// YoYoCode's own bundle identifier (`tauri.conf.json`), matched on any process
 /// so a second codeg — a development build next to the installed one — is as
 /// out of reach as this one.
-pub const CODEG_BUNDLE_ID: &str = "app.codeg";
+pub const CODEG_BUNDLE_ID: &str = crate::paths::BUNDLE_IDENTIFIER;
 
 /// The file names codeg's executable goes by, matched on any process's path
 /// for the same reason, where an application has no bundle identifier to
@@ -805,7 +805,7 @@ mod tests {
         let list = Blocklist::new(&[]);
         for codeg in [
             app(100, None, None),
-            app(200, Some("app.codeg"), None),
+            app(200, Some(crate::paths::BUNDLE_IDENTIFIER), None),
             app(200, Some("APP.CODEG"), None),
             app(300, None, Some("/Applications/codeg.app")),
             app(

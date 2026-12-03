@@ -153,8 +153,12 @@ pub fn level(global: &GlobalArgs, env: &Env) -> Result<Level, Failure> {
         });
     }
     let dirs = match &env.platform_data_dir {
-        // The desktop's (`app.codeg`, its bundle identifier) and the server's.
-        Some(base) => vec![base.join("app.codeg"), base.join("codeg")],
+        // The desktop's and the server's default data dirs.
+        Some(base) => vec![
+            base.join(crate::paths::BUNDLE_IDENTIFIER),
+            base.join(crate::paths::LEGACY_BUNDLE_IDENTIFIER),
+            base.join("codeg"),
+        ],
         None => Vec::new(),
     };
     Ok(Level::DataDirs {
@@ -778,7 +782,11 @@ mod tests {
         assert_eq!(
             level(&global(), &env).unwrap(),
             Level::DataDirs {
-                dirs: vec!["/platform/app.codeg".into(), "/platform/codeg".into()],
+                dirs: vec![
+                    "/platform/net.lingyun.yoyocode".into(),
+                    "/platform/app.codeg".into(),
+                    "/platform/codeg".into(),
+                ],
                 label: "the default data directories"
             }
         );

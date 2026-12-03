@@ -83,7 +83,7 @@ and a prompt reaches the agent exactly as you wrote it.
 **AppImage.** The release has one for x64; `tauri build` makes one for other
 machines. Its files are only there while it runs, so at every start the app
 copies its `yoyo-cli` to `<data dir>/cli/bin/yoyo-cli` —
-`~/.local/share/app.codeg` by default — over the copy it wrote before, never
+`~/.local/share/net.lingyun.yoyocode` by default — over the copy it wrote before, never
 over a file you changed; Install command-line tool links that copy into
 `~/.local/bin`. Until the newer app first starts, the older copy keeps working
 with it. Or take it out of the image yourself:
@@ -133,7 +133,7 @@ for `yoyo-cli`, and says where in a private file,
    whatever your shell profile exports.
 4. `CODEG_URL` with `CODEG_TOKEN`.
 5. `CODEG_DATA_DIR`.
-6. The default data directories of the desktop app (`app.codeg`) and of
+6. The default data directories of the desktop app (`net.lingyun.yoyocode`) and of
    `yoyocode-server` (`codeg`), in the platform's data directory:
    `~/Library/Application Support` on macOS, `~/.local/share` on Linux,
    `%APPDATA%` on Windows.

@@ -1,11 +1,11 @@
-//! Sealing what Codeg Web's sign-in keeps in `codeg.db`: the SRN token, the
+//! Sealing what YoYoCode Web's sign-in keeps in `yoyocode.db`: the SRN token, the
 //! PKCE verifier and the request ID. AES-256-GCM, a random 96-bit nonce per
 //! value, and associated data naming what the value is and which row it
 //! belongs to, so a sealed value moved to another row or column does not
 //! open.
 //!
 //! The key is made on first use and kept outside the database — and outside
-//! Codeg's backup, which carries `codeg.db` and `tokens.json`:
+//! YoYoCode's backup, which carries `yoyocode.db` and `tokens.json`:
 //!
 //! - **codeg-server**: [`KEY_FILE_NAME`] in the data directory, mode 0600,
 //!   written to a temporary file first and then moved into place (never over

@@ -297,7 +297,7 @@ mod tests {
         std::fs::write(&db, b"DB").unwrap();
         let mut b = archive::ArchiveBuilder::create(&zip).unwrap();
         b.add_file(
-            "db/codeg.db",
+            "db/yoyocode.db",
             &db,
             &CancellationToken::new(),
             &mut archive::null_progress(),

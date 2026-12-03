@@ -18,7 +18,7 @@
 //!   running.
 //! - Windows: the installer's `bin\`, which holds nothing but
 //!   `yoyo-cli.exe`. A debug build copies its own into
-//!   `%LOCALAPPDATA%\app.codeg\cli\bin\` — never into the roaming data
+//!   `%LOCALAPPDATA%\cli\bin\` — never into the roaming data
 //!   directory, which is no place for a program.
 //!
 //! A debug build names its command `yoyo-cli-dev`, so it never takes the

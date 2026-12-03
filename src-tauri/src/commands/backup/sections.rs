@@ -152,7 +152,7 @@ pub const MANAGED_SECTIONS: &[ManagedSection] = &[
     },
 ];
 
-/// `db/codeg.db` is deliberately NOT a managed section: its live filename
+/// `db/yoyocode.db` is deliberately NOT a managed section: its live filename
 /// varies (`codeg-dev.db` on debug desktop builds) and it is captured with
 /// `VACUUM INTO` rather than a file copy, so both sides handle it explicitly.
 pub const DB_SECTION_PREFIX: &str = "db";

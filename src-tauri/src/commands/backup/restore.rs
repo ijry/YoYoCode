@@ -1,6 +1,6 @@
 //! Restore: stage-then-swap-on-startup.
 //!
-//! The DB connection pool holds `codeg.db` open (WAL sidecars), so swapping it
+//! The DB connection pool holds `yoyocode.db` open (WAL sidecars), so swapping it
 //! under a live connection risks corruption (and fails outright on Windows).
 //! Restore therefore runs in two phases:
 //!
@@ -45,9 +45,13 @@ pub const UPLOAD_TMP_DIR: &str = ".codeg-restore-upload";
 /// Staging/archive subdirectory holding the database snapshot.
 pub const DB_STAGING_DIR: &str = "db";
 /// Fixed in-archive name of the database snapshot. The LIVE name varies
-/// (`codeg-dev.db` on debug desktop builds), so the two are mapped explicitly
-/// at swap time rather than assumed equal.
-pub const DB_STAGING_NAME: &str = "codeg.db";
+/// (`yoyocode-dev.db` on debug desktop builds), so the two are mapped explicitly
+/// at swap time rather than assumed equal. Older archives carry the DB at
+/// `db/codeg.db`; `stage_restore_core` normalizes those to this name before the
+/// pending marker is written.
+pub const DB_STAGING_NAME: &str = "yoyocode.db";
+/// In-archive DB name used before the rename, still accepted on restore.
+pub const LEGACY_DB_STAGING_NAME: &str = "codeg.db";
 /// Per-unit swap progress, written inside the staging dir so a crashed swap
 /// can be resumed exactly once per unit.
 const SWAP_STATE_DIR: &str = ".codeg-swap-state";
@@ -182,6 +186,27 @@ fn legacy_section_ids() -> Vec<String> {
         .collect()
 }
 
+/// Rename a legacy `db/codeg.db` (and its sidecars) inside a freshly staged
+/// archive to the current `DB_STAGING_NAME`. No-op for new archives, and when
+/// both names are present the current one wins.
+async fn normalize_staged_db_name(staging: &Path) -> Result<(), AppCommandError> {
+    let db_dir = staging.join(DB_STAGING_DIR);
+    let legacy = db_dir.join(LEGACY_DB_STAGING_NAME);
+    if db_dir.join(DB_STAGING_NAME).exists() || !legacy.exists() {
+        return Ok(());
+    }
+    for suffix in ["", "-wal", "-shm"] {
+        let from = db_dir.join(format!("{}{suffix}", LEGACY_DB_STAGING_NAME));
+        let to = db_dir.join(format!("{}{suffix}", DB_STAGING_NAME));
+        if from.exists() && !to.exists() {
+            tokio::fs::rename(&from, &to)
+                .await
+                .map_err(AppCommandError::io)?;
+        }
+    }
+    Ok(())
+}
+
 /// Decrypt + extract + verify a backup into a staging dir and write the pending
 /// marker. Does NOT touch live data — the swap happens at next startup.
 ///
@@ -254,6 +279,7 @@ pub(crate) async fn stage_restore_core(
     .await
     .map_err(spawn_err)??;
     emit(emitter, op_id, BackupPhase::Verifying);
+    normalize_staged_db_name(&staging_root).await?;
 
     // Force-create the staged directory of every `AlwaysReplace` section this
     // archive DECLARES, so "the backup had nothing here" is representable and
@@ -1243,6 +1269,29 @@ mod tests {
     use super::*;
     use sea_orm_migration::MigratorTrait;
 
+    #[tokio::test]
+    async fn normalize_staged_db_name_accepts_legacy_archives() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_dir = dir.path().join(DB_STAGING_DIR);
+        std::fs::create_dir_all(&db_dir).unwrap();
+        std::fs::write(db_dir.join(LEGACY_DB_STAGING_NAME), b"OLD").unwrap();
+        std::fs::write(
+            db_dir.join(format!("{}-wal", LEGACY_DB_STAGING_NAME)),
+            b"WAL",
+        )
+        .unwrap();
+
+        normalize_staged_db_name(dir.path()).await.unwrap();
+
+        assert!(!db_dir.join(LEGACY_DB_STAGING_NAME).exists());
+        assert!(!db_dir.join(format!("{}-wal", LEGACY_DB_STAGING_NAME)).exists());
+        assert_eq!(std::fs::read(db_dir.join(DB_STAGING_NAME)).unwrap(), b"OLD");
+        assert_eq!(
+            std::fs::read(db_dir.join(format!("{}-wal", DB_STAGING_NAME))).unwrap(),
+            b"WAL"
+        );
+    }
+
     fn known_migration() -> String {
         crate::db::migration::Migrator::migrations()
             .last()
@@ -1295,7 +1344,7 @@ mod tests {
         write_archive(
             &src,
             None,
-            &[("db/codeg.db", b"NEW-DB"), ("uploads/a.txt", b"A")],
+            &[("db/yoyocode.db", b"NEW-DB"), ("uploads/a.txt", b"A")],
         );
 
         let live_base = dir.path().join("live");
@@ -2032,7 +2081,7 @@ mod tests {
             dir.path(),
             Some(sections::all_section_ids()),
             &[
-                ("db/codeg.db", b"NEW-DB"),
+                ("db/yoyocode.db", b"NEW-DB"),
                 ("harness-plugins.json", &record),
                 ("plugins/superpowers/1/index.js", b"export default {}\n"),
             ],
@@ -2072,7 +2121,7 @@ mod tests {
         restore(
             dir.path(),
             None,
-            &[("db/codeg.db", b"NEW-DB"), ("uploads/a.txt", b"A")],
+            &[("db/yoyocode.db", b"NEW-DB"), ("uploads/a.txt", b"A")],
             &live,
         );
         assert_eq!(hosts_of(&record_path)["claude_code"]["state"], "active");
@@ -2081,7 +2130,7 @@ mod tests {
         restore(
             again.path(),
             Some(vec!["skills".to_string()]),
-            &[("db/codeg.db", b"NEW-DB"), ("skills/mine/SKILL.md", b"x")],
+            &[("db/yoyocode.db", b"NEW-DB"), ("skills/mine/SKILL.md", b"x")],
             &live,
         );
         assert_eq!(
@@ -2103,7 +2152,7 @@ mod tests {
             dir.path(),
             Some(sections::all_section_ids()),
             &[
-                ("db/codeg.db", b"NEW-DB"),
+                ("db/yoyocode.db", b"NEW-DB"),
                 ("harness-plugins.json", b"{ not json"),
             ],
             &live,
@@ -2171,7 +2220,7 @@ mod tests {
             dir.path(),
             Some(sections::all_section_ids()),
             &[
-                ("db/codeg.db", b"NEW-DB"),
+                ("db/yoyocode.db", b"NEW-DB"),
                 ("harness-plugins.json", &restored),
                 ("plugins/.ops/op-9.json", &journal),
             ],
@@ -2211,7 +2260,7 @@ mod tests {
             dir.path(),
             Some(sections::all_section_ids()),
             &[
-                ("db/codeg.db", b"NEW-DB"),
+                ("db/yoyocode.db", b"NEW-DB"),
                 ("harness-plugins.json", &restored),
                 ("plugins/.ops/op-7.json", b"{ not json"),
             ],

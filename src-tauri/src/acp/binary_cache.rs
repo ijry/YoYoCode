@@ -19,10 +19,12 @@ static TRASH_COUNTER: AtomicU64 = AtomicU64::new(0);
 /// Resolution order mirrors `paths.rs`:
 /// 1. `$CODEG_HOME/acp-binaries`
 /// 2. `$CODEG_DATA_DIR/acp-binaries` (server mode)
-/// 3. `<data-local>/app.codeg/acp-binaries`
+/// 3. `<data-local>/net.lingyun.yoyocode/acp-binaries`
 ///
-/// **Not** `dirs::cache_dir()`, which is where this used to live. On Windows
-/// the two are the same directory (`%LOCALAPPDATA%`), so nothing moves there.
+/// **Not** `dirs::cache_dir()`, where upstream's older layout lived. On Windows
+/// both roots share the same base directory, but the name changed from
+/// `app.codeg` to `net.lingyun.yoyocode`, so existing installs are moved over
+/// by [`migrate_legacy_root`] at startup.
 /// On macOS `cache_dir()` is `~/Library/Caches`, which the platform documents
 /// as reclaimable and which storage optimization, APFS purging and third-party
 /// cleaners all treat as fair game; on Linux `~/.cache` is XDG-defined as safe
@@ -38,19 +40,29 @@ pub(crate) fn cache_dir() -> Result<PathBuf, AcpError> {
     }
     let base = dirs::data_local_dir()
         .ok_or_else(|| AcpError::DownloadFailed("cannot determine data directory".into()))?;
-    Ok(base.join("app.codeg").join("acp-binaries"))
+    Ok(base.join(crate::paths::BUNDLE_IDENTIFIER).join("acp-binaries"))
 }
 
-/// The pre-relocation root, when it is a DIFFERENT directory that still exists.
-///
-/// `None` once migration has finished — and permanently `None` on Windows and
-/// under either env override, where old and new resolve to the same path. Every
-/// read-through below is therefore a transient state that ends when
-/// [`migrate_legacy_root`] succeeds, never a steady-state dual root.
+/// The pre-rename root, when it is a DIFFERENT directory that still exists.
+/// Both the old cache location and the old data-local name are accepted: early
+/// PLUS builds hardcoded `app.codeg` under the data-local dir, while upstream's
+/// older layout used the cache dir. `None` once migration has finished; under
+/// either env override the candidates collapse into `current`. Every
+/// read-through below is a transient state ending when [`migrate_legacy_root`]
+/// succeeds, never a steady-state dual root.
 pub(crate) fn legacy_cache_dir() -> Option<PathBuf> {
-    let legacy = dirs::cache_dir()?.join("app.codeg").join("acp-binaries");
     let current = cache_dir().ok()?;
-    (legacy != current && legacy.is_dir()).then_some(legacy)
+    let name = crate::paths::LEGACY_BUNDLE_IDENTIFIER;
+    let mut candidates = Vec::new();
+    if let Some(cache) = dirs::cache_dir() {
+        candidates.push(cache.join(name).join("acp-binaries"));
+    }
+    if let Some(local) = dirs::data_local_dir() {
+        candidates.push(local.join(name).join("acp-binaries"));
+    }
+    candidates
+        .into_iter()
+        .find(|p| *p != current && p.is_dir())
 }
 
 /// Directory where codeg caches a managed `uv` toolchain (`uv` + `uvx`),

@@ -34,7 +34,7 @@
 //!   Tauri side: the singleton, the event, the system browser, the window).
 //!   The commands are in `commands::srn`.
 //! - [`web`] — Codeg Web's own sign-in, both runtimes: the server completes
-//!   the flow for the browser and keeps the session in `codeg.db`.
+//!   the flow for the browser and keeps the session in `yoyocode.db`.
 //!
 //! The account belongs to this desktop app. No command hands the token out,
 //! the account event reaches the desktop's own windows only (never the

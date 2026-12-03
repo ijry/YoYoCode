@@ -1540,7 +1540,7 @@ async fn the_key_file_and_plain_tokens_stay_out_of_codeg_s_backup() {
     .await
     .unwrap();
     let paths: Vec<&str> = manifest.entries.iter().map(|e| e.path.as_str()).collect();
-    assert!(paths.contains(&"db/codeg.db"), "{paths:?}");
+    assert!(paths.contains(&"db/yoyocode.db"), "{paths:?}");
     assert!(
         paths.iter().any(|p| p.ends_with("tokens.json")),
         "{paths:?}"
@@ -1557,7 +1557,7 @@ async fn the_key_file_and_plain_tokens_stay_out_of_codeg_s_backup() {
         &mut crate::commands::backup::archive::null_progress(),
     )
     .unwrap();
-    let snapshot = std::fs::read(out.join("db/codeg.db")).unwrap();
+    let snapshot = std::fs::read(out.join("db/yoyocode.db")).unwrap();
     let token = rig.srn.tokens()[0].clone();
     assert!(!snapshot.windows(token.len()).any(|w| w == token.as_bytes()));
     let cookie = browser.session().unwrap().clone();

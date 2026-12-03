@@ -5,7 +5,7 @@
 //! backend-for-frontend): it creates the login request with the instance's
 //! confidential client (`client_secret_basic`), takes the browser's return
 //! at `/auth/srn/callback`, exchanges the code, and keeps the SRN token in
-//! `codeg.db`, sealed. The browser holds only two `HttpOnly` cookies. Plan:
+//! `yoyocode.db`, sealed. The browser holds only two `HttpOnly` cookies. Plan:
 //! `docs/codeg-srn-login-plan.md` §4.4 on the website's side; the routes and
 //! their answers: `routes.rs` and `/tmp/codeg-briefs/w2-api.md`.
 //!

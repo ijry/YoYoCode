@@ -8911,7 +8911,7 @@ mod tests {
                 { "targetId": "w2", "app": { "key": "com.apple.mail", "name": "Mail", "pid": 6 },
                   "bounds": { "x": 0, "y": 0, "width": 800, "height": 600 }, "onScreen": true,
                   "level": "none" },
-                { "targetId": "w3", "app": { "key": "app.codeg", "name": "codeg", "pid": 7 },
+                { "targetId": "w3", "app": { "key": "net.lingyun.yoyocode", "name": "codeg", "pid": 7 },
                   "bounds": { "x": 0, "y": 0, "width": 800, "height": 600 }, "onScreen": true,
                   "level": "none", "note": "codeg's own window" }
             ]

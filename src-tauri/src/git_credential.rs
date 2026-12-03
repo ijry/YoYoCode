@@ -277,21 +277,18 @@ fn parse_data_dir_arg<I: IntoIterator<Item = String>>(args: I) -> Option<std::pa
 
 /// Resolve the app data directory (same path Tauri uses).
 fn resolve_app_data_dir() -> Option<std::path::PathBuf> {
-    // On macOS: ~/Library/Application Support/app.codeg
-    // On Linux: ~/.local/share/app.codeg
-    // On Windows: %APPDATA%/app.codeg
-    #[cfg(target_os = "macos")]
-    {
-        dirs::data_dir().map(|d| d.join("app.codeg"))
-    }
-    #[cfg(target_os = "linux")]
-    {
-        dirs::data_dir().map(|d| d.join("app.codeg"))
-    }
-    #[cfg(target_os = "windows")]
-    {
-        dirs::data_dir().map(|d| d.join("app.codeg"))
-    }
+    // Platform data dir (Application Support / .local/share / APPDATA) joined
+    // with the bundle identifier, exactly like Tauri's `app_data_dir()`.
+    let dir = dirs::data_dir()?;
+    let current = dir.join(crate::paths::BUNDLE_IDENTIFIER);
+    let legacy = dir.join(crate::paths::LEGACY_BUNDLE_IDENTIFIER);
+    // A stale helper script may still point at the pre-branding data dir.
+    // Prefer it only when the current one has never been created.
+    Some(if legacy.is_dir() && !current.is_dir() {
+        legacy
+    } else {
+        current
+    })
 }
 
 /// Ensure the GIT_ASKPASS helper script exists in the app data directory.
@@ -800,7 +797,7 @@ mod tests {
         let content = std::fs::read_to_string(&script_path).expect("read script");
 
         // Must invoke the embedded binary with both flags so server-mode
-        // deployments don't fall back to the hardcoded `app.codeg` path.
+        // deployments don't fall back to the hardcoded data-directory path.
         // Paths are sh-single-quoted so spaces / `$` / backticks survive.
         assert!(content.contains("/usr/local/bin/yoyocode-server"));
         assert!(content.contains("--credential-helper"));

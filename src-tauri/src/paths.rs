@@ -14,6 +14,15 @@
 
 use std::path::{Path, PathBuf};
 
+/// Bundle identifier injected at build time by `apply-plus-identity.mjs`.
+/// Tauri derives `app_data_dir()` from it, so every hardcoded lookup of the
+/// desktop data directory must use this name.
+pub const BUNDLE_IDENTIFIER: &str = "net.lingyun.yoyocode";
+
+/// Upstream Codeg's data-directory name, kept as a read-only fallback so the
+/// CLI can still find data written by an earlier build installed side by side.
+pub const LEGACY_BUNDLE_IDENTIFIER: &str = "app.codeg";
+
 const CODEG_DIR_NAME: &str = ".codeg";
 const PETS_DIR_NAME: &str = "pets";
 const BROWSER_PROFILES_DIR_NAME: &str = "browser-profiles";
@@ -344,24 +353,24 @@ mod tests {
         let platform = std::env::temp_dir().join("platform-data");
         let preset = std::env::temp_dir().join("preset-data");
         assert_eq!(
-            desktop_data_dir(None, Some(&platform), "app.codeg"),
-            Some(platform.join("app.codeg"))
+            desktop_data_dir(None, Some(&platform), BUNDLE_IDENTIFIER),
+            Some(platform.join(BUNDLE_IDENTIFIER))
         );
         assert_eq!(
-            desktop_data_dir(Some(std::ffi::OsStr::new("")), Some(&platform), "app.codeg"),
-            Some(platform.join("app.codeg")),
+            desktop_data_dir(Some(std::ffi::OsStr::new("")), Some(&platform), BUNDLE_IDENTIFIER),
+            Some(platform.join(BUNDLE_IDENTIFIER)),
             "an empty preset is no preset"
         );
         assert_eq!(
-            desktop_data_dir(Some(preset.as_os_str()), Some(&platform), "app.codeg"),
+            desktop_data_dir(Some(preset.as_os_str()), Some(&platform), BUNDLE_IDENTIFIER),
             Some(preset.clone())
         );
         assert_eq!(
-            desktop_data_dir(Some(preset.as_os_str()), None, "app.codeg"),
+            desktop_data_dir(Some(preset.as_os_str()), None, BUNDLE_IDENTIFIER),
             Some(preset)
         );
-        assert_eq!(desktop_data_dir(None, None, "app.codeg"), None);
-        let relative = desktop_data_dir(Some(std::ffi::OsStr::new("data")), None, "app.codeg")
+        assert_eq!(desktop_data_dir(None, None, BUNDLE_IDENTIFIER), None);
+        let relative = desktop_data_dir(Some(std::ffi::OsStr::new("data")), None, BUNDLE_IDENTIFIER)
             .expect("a relative preset");
         assert!(relative.is_absolute(), "{}", relative.display());
         assert!(relative.ends_with("data"));

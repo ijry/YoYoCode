@@ -88,7 +88,7 @@ sign-in that a signed-in page of the same browser started.
 
 | Where | What |
 | --- | --- |
-| `codeg.db`, tables `srn_web_logins` and `srn_web_sessions` | Sign-ins under way (ten minutes) and signed-in browsers. Cookies and states only as SHA-256; tokens and PKCE verifiers encrypted (AES-256-GCM); the SRN number, display name and avatar path in clear. Included in Codeg's backup. |
+| `yoyocode.db`, tables `srn_web_logins` and `srn_web_sessions` | Sign-ins under way (ten minutes) and signed-in browsers. Cookies and states only as SHA-256; tokens and PKCE verifiers encrypted (AES-256-GCM); the SRN number, display name and avatar path in clear. Included in YoYoCode's backup. |
 | `<data dir>/srn-web.key` (`codeg-server`) | The encryption key, mode 0600, created on first use. **Not** in Codeg's backup. |
 | Keychain entry `srn-web-key` (desktop app) | The same key for the built-in web service. Not in the backup. |
 

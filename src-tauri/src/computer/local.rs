@@ -1702,7 +1702,7 @@ mod tests {
     /// identifier — rather than the executable inside it.
     #[test]
     fn the_helper_app_is_what_is_revealed() {
-        let copy = Path::new("/Users/u/Library/Application Support/app.codeg/computer-helper")
+        let copy = Path::new("/Users/u/Library/Application Support/net.lingyun.yoyocode/computer-helper")
             .join(HELPER_APP);
         assert_eq!(
             app_of(copy.join("Contents/MacOS").join(helper_file_name())),
@@ -1726,7 +1726,7 @@ mod tests {
         for alone in [
             Path::new("/src/codeg/src-tauri/target/debug").join(name),
             Path::new("/Applications/codeg.app/Contents/MacOS").join(name),
-            Path::new("/Users/u/Library/Application Support/app.codeg/computer-helper")
+            Path::new("/Users/u/Library/Application Support/net.lingyun.yoyocode/computer-helper")
                 .join(HELPER_APP)
                 .join("Contents/MacOS")
                 .join(name),
@@ -1743,7 +1743,7 @@ mod tests {
     #[test]
     fn the_copy_runs_only_in_an_app_of_its_own() {
         let exe = |app: &Path| app.join("Contents/MacOS").join(helper_file_name());
-        let home = Path::new("/Users/u/Library/Application Support/app.codeg/computer-helper");
+        let home = Path::new("/Users/u/Library/Application Support/net.lingyun.yoyocode/computer-helper");
         assert!(alone_in_its_app(&exe(&home.join(HELPER_APP))));
         for wrong in [
             exe(&Path::new("/Applications/codeg.app/Contents/Helpers").join(HELPER_APP)),
