@@ -110,6 +110,9 @@ pub struct SessionContext {
     pub agent_name: Option<String>,
     /// The assistant a delegated sub-session runs as, if it was started as one.
     pub assistant_name: Option<String>,
+    /// Model currently selected in the ACP session, resolved from its config
+    /// options. Best effort: `None` when unknown or the session is gone.
+    pub model_id: Option<String>,
     /// Set for a delegation sub-session: the conversation that delegated it.
     /// `None` for a top-level session.
     pub parent: Option<ParentSession>,
@@ -161,6 +164,7 @@ pub fn build_webhook_payload(
         "agent_type": session.agent_type,
         "agent_name": session.agent_name,
         "assistant_name": session.assistant_name,
+        "model_id": session.model_id,
         "session_kind": session_kind,
         "parent_conversation_id": session.parent.as_ref().map(|p| p.conversation_id),
         "parent_conversation_title": session.parent.as_ref().and_then(|p| p.title.clone()),
@@ -289,6 +293,7 @@ mod tests {
             "agent_type",
             "agent_name",
             "assistant_name",
+            "model_id",
             "parent_conversation_id",
             "parent_conversation_title",
         ] {
@@ -304,9 +309,11 @@ mod tests {
             agent_type: Some("claude_code".into()),
             agent_name: Some("Claude Code".into()),
             assistant_name: None,
+            model_id: Some("claude-sonnet-4-5".into()),
             parent: None,
         };
         let payload = build_webhook_payload("turn_complete", "conn-abc", &sample_msg(), &session);
+        assert_eq!(payload["model_id"], "claude-sonnet-4-5");
         assert_eq!(payload["conversation_id"], 7);
         assert_eq!(payload["conversation_title"], "Fix the login flow");
         assert_eq!(payload["agent_type"], "claude_code");
@@ -325,6 +332,7 @@ mod tests {
             agent_type: Some("codex".into()),
             agent_name: Some("Codex CLI".into()),
             assistant_name: Some("Reviewer".into()),
+            model_id: None,
             parent: Some(ParentSession {
                 conversation_id: 7,
                 title: Some("Fix the login flow".into()),

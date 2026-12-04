@@ -1956,8 +1956,9 @@ fn current_model_id_from_opts(opts: &[SessionConfigOptionInfo]) -> Option<String
 }
 
 /// [`current_model_id_from_opts`] against the authoritative `SessionState`
-/// snapshot.
-async fn current_session_model_id(state: &Arc<RwLock<SessionState>>) -> Option<String> {
+/// snapshot. `pub(crate)` so the chat-channel webhook feed can report the
+/// current model alongside each event.
+pub(crate) async fn current_session_model_id(state: &Arc<RwLock<SessionState>>) -> Option<String> {
     let opts = state.read().await.config_options.clone()?;
     current_model_id_from_opts(&opts)
 }

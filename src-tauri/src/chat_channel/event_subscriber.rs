@@ -311,6 +311,13 @@ impl ConnectionDirectory {
         let agent_type = state.read().await.agent_type;
         Some(agent_type)
     }
+
+    /// The model currently selected in this ACP session (from its config
+    /// options). Best effort: a connection with no model selector yields `None`.
+    async fn model_id(&self, connection_id: &str) -> Option<String> {
+        let state = self.conn_mgr.as_ref()?.get_state(connection_id).await?;
+        crate::acp::connection::current_session_model_id(&state).await
+    }
 }
 
 /// Resolve what the webhook body (and the top-level-only gate) needs to know
@@ -347,6 +354,7 @@ async fn resolve_session_context(
             conversation_id,
             agent_type: agent.as_ref().and_then(agent_type_id),
             agent_name: agent.as_ref().map(AgentType::to_string),
+            model_id: directory.model_id(connection_id).await,
             ..SessionContext::default()
         };
     };
@@ -381,6 +389,7 @@ async fn resolve_session_context(
             .assistant_snapshot
             .as_deref()
             .and_then(crate::models::AssistantRunSnapshot::name_from_json),
+        model_id: directory.model_id(connection_id).await,
         parent,
     }
 }
