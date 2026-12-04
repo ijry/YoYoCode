@@ -401,7 +401,7 @@ mod tests {
             enabled: true,
             events: Some(vec!["permission_request".into(), "error".into()]),
         };
-        let json = serde_json::to_string(&[config.clone()]).unwrap();
+        let json = serde_json::to_string(std::slice::from_ref(&config)).unwrap();
         assert!(json.contains("\"events\""), "got: {json}");
         assert_eq!(enabled_webhooks(&json), vec![config.clone()]);
 
