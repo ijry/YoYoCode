@@ -83,7 +83,11 @@ const COMPANION_EVENT_TYPES = [
     labelKey: "sessionStarted",
     descKey: "sessionStartedDesc",
   },
-  { id: "turn_retrying", labelKey: "turnRetrying", descKey: "turnRetryingDesc" },
+  {
+    id: "turn_retrying",
+    labelKey: "turnRetrying",
+    descKey: "turnRetryingDesc",
+  },
 ] as const
 
 const ALL_WEBHOOK_EVENT_TYPES = [...ALL_EVENT_TYPES, ...COMPANION_EVENT_TYPES]
