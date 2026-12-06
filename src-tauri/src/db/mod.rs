@@ -21,8 +21,13 @@ pub struct AppDatabase {
     pub conn: DatabaseConnection,
 }
 
+/// A debug desktop build: it shares the installed app's data directory, so
+/// what it keeps there under fixed names gets names of its own — its
+/// database, and its assistants' directories.
+pub(crate) const DEV_DATA: bool = cfg!(all(debug_assertions, feature = "tauri-runtime"));
+
 pub(crate) fn database_file_name() -> &'static str {
-    if cfg!(all(debug_assertions, feature = "tauri-runtime")) {
+    if DEV_DATA {
         "yoyocode-dev.db"
     } else {
         "yoyocode.db"
@@ -32,7 +37,7 @@ pub(crate) fn database_file_name() -> &'static str {
 /// The DB file name used before the rename to `yoyocode.db`. Only read to
 /// migrate existing installs forward — never written by current code.
 fn legacy_database_file_name() -> &'static str {
-    if cfg!(all(debug_assertions, feature = "tauri-runtime")) {
+    if DEV_DATA {
         "codeg-dev.db"
     } else {
         "codeg.db"

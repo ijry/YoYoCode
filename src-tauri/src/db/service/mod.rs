@@ -22,6 +22,7 @@ pub mod message_queue_control_service;
 pub mod personal_agent_activity_service;
 pub mod personal_agent_brief_service;
 pub mod personal_agent_check_service;
+pub mod personal_agent_handoff_service;
 pub mod personal_agent_history_service;
 pub mod personal_agent_matter_service;
 pub mod personal_agent_message_service;

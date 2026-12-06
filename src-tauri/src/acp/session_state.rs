@@ -902,8 +902,9 @@ pub struct SessionState {
     pub(crate) suppress_turn_limit_continuation: bool,
 
     /// Whether the open turn is one the AGENT started on its own (Grok's
-    /// follow-up to a background workflow), which the idle loop renders as a
-    /// turn so its content isn't dropped between turns. Such a turn never took
+    /// follow-up to a background workflow, Codex's `/goal` continuation),
+    /// which the idle loop renders as a turn so its content isn't dropped
+    /// between turns. Such a turn never took
     /// the `turn_in_flight` gate, so its `TurnComplete` must leave the gate
     /// alone: a prompt the manager admitted while it ran owns it. Set only by
     /// [`Self::begin_agent_initiated_turn`]; cleared by `TurnComplete`. Not
@@ -926,6 +927,14 @@ pub struct SessionState {
     /// `ConnectionManager::submit_feedback_native`, which re-checks it across
     /// attachment hydration so a steered note cannot ride into the next turn.
     pub turns_completed: u64,
+
+    /// The turn (its `turns_completed`) the last
+    /// [`crate::acp::connection::ConnectionCommand::CancelTurn`] actually
+    /// stopped, written by the loop as it takes the command — before that
+    /// turn's end is applied. A cancel dropped because its turn was already
+    /// over never writes it, so a `cancelled` end matching it was that
+    /// cancel's doing. Not serialized: backend-internal.
+    pub cancel_applied_for_turn: Option<u64>,
 
     /// Auto-preview work scheduled by `apply_event` for the files the running
     /// turn's tool calls name (see `crate::agent_turn_files`). `apply_event`
@@ -1243,6 +1252,7 @@ impl SessionState {
             suppress_turn_limit_continuation: false,
             agent_initiated_turn: false,
             turns_completed: 0,
+            cancel_applied_for_turn: None,
             turn_file_jobs: Vec::new(),
             last_turn_ended_abnormally: false,
             config_stale: false,
@@ -3689,6 +3699,7 @@ mod tests {
         // terminal records active deliberately).
         s.apply_event(&failure("s:notice", 1, "error", "auth expired"));
         s.apply_event(&AcpEvent::TurnComplete {
+            origin: Default::default(),
             session_id: "sid".into(),
             stop_reason: "end_turn".into(),
             agent_type: "codex".into(),
@@ -3953,6 +3964,7 @@ mod tests {
         // The manager admits a prompt mid-way.
         s.turn_in_flight = true;
         s.apply_event(&AcpEvent::TurnComplete {
+            origin: Default::default(),
             session_id: "ext".into(),
             stop_reason: "cancelled".into(),
             agent_type: "grok".into(),
@@ -3966,6 +3978,7 @@ mod tests {
             status: ConnectionStatus::Prompting,
         });
         s.apply_event(&AcpEvent::TurnComplete {
+            origin: Default::default(),
             session_id: "ext".into(),
             stop_reason: "end_turn".into(),
             agent_type: "grok".into(),
@@ -4012,6 +4025,7 @@ mod tests {
             [LiveContentBlock::Text { text, .. }] if text == "You're welcome."
         ));
         s.apply_event(&AcpEvent::TurnComplete {
+            origin: Default::default(),
             session_id: "ext".into(),
             stop_reason: "end_turn".into(),
             agent_type: "claude_code".into(),
@@ -4177,6 +4191,7 @@ mod tests {
         }
         fn turn_complete(stop_reason: &str) -> AcpEvent {
             AcpEvent::TurnComplete {
+                origin: Default::default(),
                 session_id: "sid".into(),
                 stop_reason: stop_reason.into(),
                 agent_type: "claude_code".into(),
@@ -4287,6 +4302,7 @@ mod tests {
         // The notice still waits for the clean turn boundary; the terminal
         // error survives it, exactly as before.
         s.apply_event(&AcpEvent::TurnComplete {
+            origin: Default::default(),
             session_id: "sid".into(),
             stop_reason: "end_turn".into(),
             agent_type: "codex".into(),
@@ -4305,6 +4321,7 @@ mod tests {
         });
         assert!(s.pending_plan_approval.is_some());
         s.apply_event(&AcpEvent::TurnComplete {
+            origin: Default::default(),
             session_id: "sid".into(),
             stop_reason: "end_turn".into(),
             agent_type: "grok".into(),
@@ -4562,6 +4579,7 @@ mod tests {
         s.apply_event(&text_user_message("user-1", "hi"));
         assert!(s.pending_user_message.is_some());
         s.apply_event(&AcpEvent::TurnComplete {
+            origin: Default::default(),
             session_id: "sess".into(),
             stop_reason: "end_turn".into(),
             agent_type: "claude_code".into(),
@@ -4948,6 +4966,7 @@ mod tests {
         s.apply_event(&settle("tc-1", "completed"));
         let live = s.delegation_progress().expect("live progress");
         s.apply_event(&AcpEvent::TurnComplete {
+            origin: Default::default(),
             session_id: "ext".into(),
             stop_reason: "end_turn".into(),
             agent_type: "codex".into(),
@@ -4957,6 +4976,7 @@ mod tests {
         assert_eq!(s.delegation_progress(), Some(live));
         // A repeated TurnComplete (the cancel path's late response) keeps it.
         s.apply_event(&AcpEvent::TurnComplete {
+            origin: Default::default(),
             session_id: "ext".into(),
             stop_reason: "end_turn".into(),
             agent_type: "codex".into(),
@@ -5408,6 +5428,7 @@ mod tests {
             parent_tool_use_id: Some("toolu_p".into()),
         });
         s.apply_event(&AcpEvent::TurnComplete {
+            origin: Default::default(),
             session_id: "sess-1".into(),
             stop_reason: "end_turn".into(),
             agent_type: "claude_code".into(),
@@ -5846,6 +5867,7 @@ mod tests {
         assert!(s.pending_permission.is_some());
         assert_eq!(s.active_tool_calls.len(), 1);
         s.apply_event(&AcpEvent::TurnComplete {
+            origin: Default::default(),
             session_id: "ext".into(),
             stop_reason: "end_turn".into(),
             agent_type: "claude_code".into(),
@@ -5928,6 +5950,7 @@ mod tests {
         s.apply_event(&running("child-b", true));
         s.apply_event(&running("child-a", true));
         s.apply_event(&AcpEvent::TurnComplete {
+            origin: Default::default(),
             session_id: "ext".into(),
             stop_reason: "end_turn".into(),
             agent_type: "claude_code".into(),
@@ -5980,6 +6003,7 @@ mod tests {
         assert!(s.active_delegations.contains_key("pt-1"));
 
         s.apply_event(&AcpEvent::TurnComplete {
+            origin: Default::default(),
             session_id: "ext".into(),
             stop_reason: "end_turn".into(),
             agent_type: "claude_code".into(),
@@ -6099,6 +6123,7 @@ mod tests {
             turn_error: None,
         });
         s.apply_event(&AcpEvent::TurnComplete {
+            origin: Default::default(),
             session_id: "ext".into(),
             stop_reason: "end_turn".into(),
             agent_type: "codex".into(),
@@ -6127,6 +6152,7 @@ mod tests {
             turn_error: None,
         });
         s.apply_event(&AcpEvent::TurnComplete {
+            origin: Default::default(),
             session_id: "ext".into(),
             stop_reason: "end_turn".into(),
             agent_type: "codex".into(),
@@ -6155,6 +6181,7 @@ mod tests {
             turn_error: None,
         });
         s.apply_event(&AcpEvent::TurnComplete {
+            origin: Default::default(),
             session_id: "ext".into(),
             stop_reason: "end_turn".into(),
             agent_type: "codex".into(),
@@ -6191,6 +6218,7 @@ mod tests {
             turn_error: None,
         });
         s.apply_event(&AcpEvent::TurnComplete {
+            origin: Default::default(),
             session_id: "ext".into(),
             stop_reason: "end_turn".into(),
             agent_type: "codex".into(),
@@ -6220,6 +6248,7 @@ mod tests {
             turn_error: None,
         });
         s.apply_event(&AcpEvent::TurnComplete {
+            origin: Default::default(),
             session_id: "ext".into(),
             stop_reason: "end_turn".into(),
             agent_type: "codex".into(),
@@ -6244,6 +6273,7 @@ mod tests {
             turn_error: None,
         });
         let complete = AcpEvent::TurnComplete {
+            origin: Default::default(),
             session_id: "ext".into(),
             stop_reason: "end_turn".into(),
             agent_type: "claude_code".into(),
@@ -6273,6 +6303,7 @@ mod tests {
         });
         assert!(s.live_message.is_none(), "empty chunk opens no live message");
         s.apply_event(&AcpEvent::TurnComplete {
+            origin: Default::default(),
             session_id: "ext".into(),
             stop_reason: "end_turn".into(),
             agent_type: "codex".into(),
@@ -6299,6 +6330,7 @@ mod tests {
             turn_error: None,
         });
         let complete = AcpEvent::TurnComplete {
+            origin: Default::default(),
             session_id: "ext".into(),
             stop_reason: "cancelled".into(),
             agent_type: "codex".into(),
@@ -6420,6 +6452,7 @@ mod tests {
         });
         // Not turn-scoped: a finished turn keeps its approvals.
         s.apply_event(&AcpEvent::TurnComplete {
+            origin: Default::default(),
             session_id: "ext".into(),
             stop_reason: "end_turn".into(),
             agent_type: "claude_code".into(),
@@ -7207,6 +7240,7 @@ mod tests {
         assert_eq!(s.active_tool_calls.len(), 1);
 
         s.apply_event(&AcpEvent::TurnComplete {
+            origin: Default::default(),
             session_id: "ext".into(),
             stop_reason: "end_turn".into(),
             agent_type: "claude_code".into(),
