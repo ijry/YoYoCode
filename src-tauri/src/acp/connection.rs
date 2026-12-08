@@ -15779,6 +15779,18 @@ async fn handle_turn_notification(
     probe.note_update(agent_type, &notif.update);
     // Custom agents have no store of their own to parse later.
     record_transcript_update(agent_type, &session_id.0, &notif.update);
+    // Codex reports a retryable provider error before the turn finally ends.
+    // If it is the session turn limit, hand it to recovery on this FIRST
+    // announcement; the worker dedups by (connection, turn), so the eventual
+    // terminal failure cannot queue a second recovery.
+    if let Some(injection) = continuation_injection {
+        if let Some(code) = retry_banner_error_code(agent_type, &notif.update) {
+            if code == crate::acp::turn_limit_continuation::TURN_LIMIT_EXCEEDED_CODE {
+                let s = state.read().await;
+                injection.try_send_for_error(Some(&code), &s, turn_started_at_ms, emitter);
+            }
+        }
+    }
     emit_conversation_update(
         state,
         emitter,
@@ -22481,6 +22493,36 @@ fn codex_retry_indicator(
         .and_then(|inner| inner.get("httpStatusCode"))
         .and_then(|v| v.as_i64());
     Some((message.to_string(), http_status))
+}
+
+/// The provider error code carried by a Codex retry announcement, if any.
+///
+/// Codex keeps a retryable provider error alive on the update channel until
+/// its own retry budget runs out. When that error is the session turn limit,
+/// recovery must be handed off on the FIRST announcement so the agent does not
+/// spend the whole budget first. Covers both the legacy `_meta.codex.error`
+/// carrier and the severity-"warning" AIR upsert that replaced it on 1.2+.
+fn retry_banner_error_code(agent_type: AgentType, update: &SessionUpdate) -> Option<String> {
+    if agent_type != AgentType::Codex {
+        return None;
+    }
+    let SessionUpdate::SessionInfoUpdate(info) = update else {
+        return None;
+    };
+    let meta = info.meta.as_ref();
+    if let Some(raw) = air_session_failure(meta) {
+        if let Some(record) = parse_session_failure_record(raw) {
+            if record.severity == "warning" {
+                return record
+                    .details
+                    .as_deref()
+                    .and_then(crate::acp::service_error::agent_error_code)
+                    .or_else(|| crate::acp::service_error::agent_error_code(&record.title));
+            }
+        }
+    }
+    let (message, _) = codex_retry_indicator(meta)?;
+    crate::acp::service_error::agent_error_code(&message)
 }
 
 /// True when an available command is really a config-option state toggle rather

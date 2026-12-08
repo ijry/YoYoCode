@@ -651,6 +651,33 @@ async fn queue_continuation_in_old_session(
     Ok(())
 }
 
+/// Providers can keep retrying a rejected request on the same turn (Codex
+/// announces every attempt before the turn finally fails). Recovery is
+/// handed off on the FIRST such announcement, so stop the turn here instead
+/// of waiting out the agent's whole retry budget.
+async fn stop_retrying_turn(manager: &ConnectionManager, request: &ContinuationRequest) {
+    let in_flight = match manager.get_state(&request.connection_id).await {
+        Some(state) => {
+            let s = state.read().await;
+            s.turn_in_flight && s.conversation_id == Some(request.conversation_id)
+        }
+        None => false,
+    };
+    if in_flight {
+        if let Err(e) = manager.interrupt_turn(&request.connection_id).await {
+            tracing::warn!(
+                "[turn-limit-continuation] could not interrupt retrying turn {}: {e}",
+                request.connection_id
+            );
+        } else {
+            tracing::info!(
+                "[turn-limit-continuation] interrupted retrying turn on {}",
+                request.connection_id
+            );
+        }
+    }
+}
+
 /// The compact mode: send the agent's compact command on the SAME session,
 /// wait for that turn, then queue the continuation prompt at the front of the
 /// persisted queue. This mode never creates a new session: an absent or failed
@@ -667,6 +694,7 @@ async fn handle_compact_continuation(
         .get_state(&request.connection_id)
         .await
         .ok_or(AcpError::ProcessExited)?;
+    stop_retrying_turn(manager, request).await;
     // Settle BOTH barriers before subscribing/sending: the rejected turn's
     // ending is not the compaction's, nor is its durable attempt reusable.
     wait_for_turn_settlement(
@@ -723,6 +751,10 @@ async fn handle_compact_continuation(
                         "[turn-limit-continuation] compacting conversation {} with {command}",
                         request.conversation_id
                     );
+                    // Enqueue now that the compact attempt owns the queue
+                    // slot: the item is visible at the front for the whole
+                    // compaction turn and cannot be drained before it.
+                    queue_continuation_in_old_session(request, db, manager).await?;
                     if matches!(
                         wait_for_compaction_turn(&mut rx, &state, &request.connection_id, watermark)
                             .await,
@@ -747,6 +779,10 @@ async fn handle_compact_continuation(
     };
 
     queue_continuation_in_old_session(request, db, manager).await?;
+    // The compact-start enqueue could not drain while its attempt owned the
+    // slot. That attempt has settled now; wake the drainer for the row at
+    // the front of the queue.
+    manager.notify_message_queue(request.conversation_id);
     emit_event(
         &request.emitter,
         TURN_LIMIT_CONTINUATION_RECOVERY_EVENT,
@@ -791,6 +827,7 @@ async fn handle_continuation(
     manager: &ConnectionManager,
     data_dir: &Path,
 ) -> Result<(), AcpError> {
+    stop_retrying_turn(manager, request).await;
     let state = manager.get_state(&request.connection_id).await;
     // A source connection may have died before the request reached us. Settle
     // its durable completion before cancel/snapshot/create.
