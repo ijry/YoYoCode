@@ -17,6 +17,7 @@ fn state() -> SessionState {
 
 fn complete() -> AcpEvent {
     AcpEvent::TurnComplete {
+        origin: Default::default(),
         session_id: "s".into(),
         stop_reason: "end_turn".into(),
         agent_type: "codex".into(),

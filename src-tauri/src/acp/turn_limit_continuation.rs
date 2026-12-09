@@ -1330,6 +1330,7 @@ mod tests {
                 seq,
                 connection_id: "conn-limit".into(),
                 payload: AcpEvent::TurnComplete {
+                    origin: Default::default(),
                     session_id: "session".into(),
                     stop_reason: "end_turn".into(),
                     agent_type: "codex".into(),
@@ -1688,6 +1689,7 @@ mod tests {
                 record: failure_record(),
             },
             AcpEvent::TurnComplete {
+                origin: Default::default(),
                 session_id: "session".into(),
                 stop_reason: "end_turn".into(),
                 agent_type: "codex".into(),

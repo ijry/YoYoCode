@@ -1772,6 +1772,63 @@ impl ConnectionManager {
         internal_suffix: Vec<PromptInputBlock>,
         receipt: crate::acp::prompt_receipt::PromptReceipt,
     ) -> Result<Option<i32>, AcpError> {
+        self.send_prompt_with_receipt_inner(
+            db,
+            conn_id,
+            blocks,
+            folder_id,
+            conversation_id,
+            client_message_id,
+            internal_suffix,
+            receipt,
+            false,
+        )
+        .await
+    }
+
+    /// Send a receipt-bearing prompt with an explicit recovery authorization.
+    /// Used for owner-accepted uncertain follow-up cards and retry operations
+    /// permitted by the configured interruption policy. It may lift an error
+    /// pause, but never bypasses an unsettled active turn.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn send_authorized_prompt_with_receipt(
+        &self,
+        db: &AppDatabase,
+        conn_id: &str,
+        blocks: Vec<PromptInputBlock>,
+        folder_id: Option<i32>,
+        conversation_id: Option<i32>,
+        client_message_id: Option<String>,
+        internal_suffix: Vec<PromptInputBlock>,
+        receipt: crate::acp::prompt_receipt::PromptReceipt,
+    ) -> Result<Option<i32>, AcpError> {
+        self.send_prompt_with_receipt_inner(
+            db,
+            conn_id,
+            blocks,
+            folder_id,
+            conversation_id,
+            client_message_id,
+            internal_suffix,
+            receipt,
+            true,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn send_prompt_with_receipt_inner(
+        &self,
+        db: &AppDatabase,
+        conn_id: &str,
+        blocks: Vec<PromptInputBlock>,
+        folder_id: Option<i32>,
+        conversation_id: Option<i32>,
+        client_message_id: Option<String>,
+        internal_suffix: Vec<PromptInputBlock>,
+        receipt: crate::acp::prompt_receipt::PromptReceipt,
+        manual_override: bool,
+    ) -> Result<Option<i32>, AcpError> {
         self.send_prompt_linked_full(
             db,
             conn_id,
@@ -1786,7 +1843,7 @@ impl ConnectionManager {
             None,
             None,
             None,
-            false,
+            manual_override,
             false,
         )
         .await

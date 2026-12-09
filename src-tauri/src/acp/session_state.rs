@@ -4117,6 +4117,7 @@ mod tests {
         use crate::db::service::message_queue_control_service::QueueTurnAttempt;
         for event in [
             AcpEvent::TurnComplete {
+                origin: Default::default(),
                 session_id: "s1".into(),
                 stop_reason: "end_turn".into(),
                 agent_type: "codex".into(),

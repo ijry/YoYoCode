@@ -4230,21 +4230,36 @@ impl PersonalAgentEngine {
             op_id: op_id.to_string(),
             sink: self.clone(),
         };
-        let sent = self
-            .manager
-            .send_prompt_with_receipt(
-                &self.db,
-                &conn_id,
-                std::iter::once(PromptInputBlock::Text { text: message })
-                    .chain(blocks)
-                    .collect(),
-                Some(summary.folder_id),
-                Some(conversation_id),
-                Some(op_id.to_string()),
-                vec![PromptInputBlock::Text { text: frame }],
-                receipt,
-            )
-            .await;
+        let prompt_blocks = std::iter::once(PromptInputBlock::Text { text: message })
+            .chain(blocks)
+            .collect();
+        let sent = if ledger::is_card_op(op_id) || ledger::is_retry_op(op_id) {
+            self.manager
+                .send_authorized_prompt_with_receipt(
+                    &self.db,
+                    &conn_id,
+                    prompt_blocks,
+                    Some(summary.folder_id),
+                    Some(conversation_id),
+                    Some(op_id.to_string()),
+                    vec![PromptInputBlock::Text { text: frame }],
+                    receipt,
+                )
+                .await
+        } else {
+            self.manager
+                .send_prompt_with_receipt(
+                    &self.db,
+                    &conn_id,
+                    prompt_blocks,
+                    Some(summary.folder_id),
+                    Some(conversation_id),
+                    Some(op_id.to_string()),
+                    vec![PromptInputBlock::Text { text: frame }],
+                    receipt,
+                )
+                .await
+        };
         if let Err(e) = sent {
             self.state.lock().await.dispatch_conns.remove(&conn_id);
             // Never handed to the connection: certainly not sent.

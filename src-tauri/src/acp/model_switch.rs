@@ -638,6 +638,7 @@ mod tests {
         });
         let started = state.pending_user_message_started_at;
         state.apply_event(&AcpEvent::TurnComplete {
+            origin: Default::default(),
             session_id: "session".into(),
             stop_reason: "end_turn".into(),
             agent_type: "codex".into(),

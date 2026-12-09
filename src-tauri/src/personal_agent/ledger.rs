@@ -98,6 +98,11 @@ pub fn is_card_op(op_id: &str) -> bool {
     op_id.starts_with("pa-card-")
 }
 
+/// Whether `op_id` is codeg's policy-authorized interruption retry.
+pub fn is_retry_op(op_id: &str) -> bool {
+    op_id.starts_with("pa-retry-")
+}
+
 /// A new operation id. Letters, digits and `-` only, so it reads back
 /// verbatim from any record of the prompt it rides.
 pub fn fresh_op_id() -> String {

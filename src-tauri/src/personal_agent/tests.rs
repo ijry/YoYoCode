@@ -1500,12 +1500,26 @@ async fn emit(
     ev: AcpEvent,
     feed: bool,
 ) -> u64 {
-    let seq = {
+    let (seq, completion) = {
         let mut s = state.write().await;
+        let seq = s.event_seq + 1;
+        // Production captures the queue completion at the same event boundary
+        // before applying and publishing TurnComplete. Keep the test helper's
+        // simulated lifecycle in sync so a later prompt doesn't see a stale
+        // active attempt that only the real lifecycle subscriber would clear.
+        s.capture_queue_completion(&ev, seq);
         s.apply_event(&ev);
-        s.event_seq += 1;
-        s.event_seq
+        s.event_seq = seq;
+        (seq, s.queue_completions.remove(&seq))
     };
+    if let Some(completion) = completion {
+        crate::db::service::message_queue_control_service::complete_attempt(
+            &engine.db.conn,
+            &completion,
+        )
+        .await
+        .expect("settle the emitted prompt's queue attempt");
+    }
     if feed {
         engine.feed_for_test(conn, seq, ev).await;
     }
@@ -2837,6 +2851,14 @@ async fn op(engine: &PersonalAgentEngine, op_id: &str) -> action_entity::Model {
 
 /// What a restart sees: a fresh engine on the same database, booted.
 async fn restarted(engine: &PersonalAgentEngine, tmp: &tempfile::TempDir) -> Arc<PersonalAgentEngine> {
+    // The production queue drain marks attempts left active by the previous
+    // process as interrupted during startup. Reproduce that before booting the
+    // next engine so test restarts do not retain a stale active-attempt gate.
+    crate::db::service::message_queue_control_service::recover_interrupted_attempts(
+        &engine.db.conn,
+    )
+    .await
+    .expect("recover queue attempts interrupted by restart");
     let again = PersonalAgentEngine::new_for_test(
         crate::db::AppDatabase {
             conn: engine.db.conn.clone(),
@@ -3838,11 +3860,25 @@ async fn an_uncertain_card_cut_off_twice(
     let card = notice_id_of(&notice_rows(&again).await[0]);
     // [Send again]: it goes out, and its connection goes away unconfirmed.
     let repo = tmp.path().join("repo-x-u");
-    let (mut rx2, _st2) = dispatch_connection(&again, "x-u", &repo, conversation).await;
+    let (mut rx2, st2) = dispatch_connection(&again, "x-u", &repo, conversation).await;
     again.act_on_notice(card, "accept").await.unwrap();
     let (_, _, _, receipt2) = take_followup(&mut rx2);
     receipt2.attempted().await.unwrap();
     let _ = again.manager.disconnect("x-u").await;
+    // The in-memory connection has no protocol event loop to report the
+    // terminal status. Model the production Disconnected event so its queue
+    // attempt is settled (paused with no active attempt) before the owner can
+    // accept the uncertain card again.
+    emit(
+        &again,
+        &st2,
+        "x-u",
+        AcpEvent::StatusChanged {
+            status: ConnectionStatus::Disconnected,
+        },
+        false,
+    )
+    .await;
     again.reconcile_dispatches().await;
     assert_eq!(
         svc::get_notice(&again.db.conn, card).await.unwrap().unwrap().state,
@@ -9407,6 +9443,12 @@ async fn interrupted_work_is_retried_once_per_interruption_up_to_the_limit() {
     assert!(sent.contains("codeg restarted"), "{sent}");
     let card = svc::latest_result_row(&engine.db.conn, id).await.unwrap().unwrap();
     assert_eq!(data_of(&card)["auto_retry"], json!({ "state": "retried", "attempt": 1, "max": 2 }));
+    // A process restart recovers the abandoned prompt attempt into a pause.
+    crate::db::service::message_queue_control_service::recover_interrupted_attempts(
+        &engine.db.conn,
+    )
+    .await
+    .unwrap();
     // The same interruption again (a second restart before it moved on):
     // not retried twice.
     svc::update_dispatch(
@@ -9424,6 +9466,13 @@ async fn interrupted_work_is_retried_once_per_interruption_up_to_the_limit() {
     assert!(no_prompt(&mut rx));
     // A second interruption: retried; a third: the owner's.
     for (round, retried) in [(1, true), (2, false)] {
+        // Each simulated process restart recovers any active queue attempt
+        // and pauses queued delivery until this policy-authorized retry.
+        crate::db::service::message_queue_control_service::recover_interrupted_attempts(
+            &engine.db.conn,
+        )
+        .await
+        .unwrap();
         // The retried turn is over (the restart took its connection's
         // turn with it).
         st.write().await.turn_in_flight = false;

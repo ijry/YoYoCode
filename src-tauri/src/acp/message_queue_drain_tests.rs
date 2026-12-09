@@ -206,6 +206,7 @@ async fn next_prompt_waits_until_the_previous_turn_status_is_persisted() {
         let mut state = state.write().await;
         state.conversation_id = Some(cid);
         state.apply_event(&AcpEvent::TurnComplete {
+            origin: Default::default(),
             session_id: "external".into(),
             stop_reason: "end_turn".into(),
             agent_type: "codex".into(),
@@ -373,7 +374,7 @@ async fn an_execution_failure_pauses_b_until_original_context_continuation_succe
     let lifecycle = tokio::spawn(crate::acp::lifecycle::lifecycle_subscriber_task(db.conn.clone(), manager.clone_ref(), bus, None));
     assert!(matches!(try_drain_owner(&db.conn, &manager, &emitter, Path::new("/tmp"), &owner).await, DrainOutcome::Sent));
     assert!(matches!(commands.recv().await, Some(ConnectionCommand::Prompt { .. })));
-    crate::web::event_bridge::emit_with_state(&state, &emitter, AcpEvent::TurnComplete { session_id:"s".into(), stop_reason:"refusal".into(), agent_type:"codex".into() }).await;
+    crate::web::event_bridge::emit_with_state(&state, &emitter, AcpEvent::TurnComplete { origin: Default::default(), session_id:"s".into(), stop_reason:"refusal".into(), agent_type:"codex".into() }).await;
     tokio::time::timeout(Duration::from_secs(3), async {
         while control::get_state(&db.conn, &owner).await.unwrap().status != "paused" { tokio::time::sleep(Duration::from_millis(5)).await; }
     }).await.unwrap();
@@ -386,7 +387,7 @@ async fn an_execution_failure_pauses_b_until_original_context_continuation_succe
     assert!(matches!(&blocks[0], PromptInputBlock::Text { text } if text.starts_with("继续之前因错误中断的任务")));
     assert_eq!(control::get_state(&db.conn, &owner).await.unwrap().status, "resuming");
     assert_eq!(message_queue_service::list(&db.conn, &owner).await.unwrap()[0].id, "b");
-    crate::web::event_bridge::emit_with_state(&state, &emitter, AcpEvent::TurnComplete { session_id:"s".into(), stop_reason:"end_turn".into(), agent_type:"codex".into() }).await;
+    crate::web::event_bridge::emit_with_state(&state, &emitter, AcpEvent::TurnComplete { origin: Default::default(), session_id:"s".into(), stop_reason:"end_turn".into(), agent_type:"codex".into() }).await;
     tokio::time::timeout(Duration::from_secs(3), async {
         while control::get_state(&db.conn, &owner).await.unwrap().status != "open" { tokio::time::sleep(Duration::from_millis(5)).await; }
     }).await.unwrap();

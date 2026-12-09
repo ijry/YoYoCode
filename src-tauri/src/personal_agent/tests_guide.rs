@@ -44,7 +44,7 @@ async fn cancel_aimed_at(rx: &mut tokio::sync::mpsc::Receiver<ConnectionCommand>
     for _ in 0..300 {
         match rx.try_recv() {
             Ok(ConnectionCommand::CancelTurn { expect_turns_completed }) => return expect_turns_completed,
-            Ok(ConnectionCommand::Cancel | ConnectionCommand::StopWork) => panic!("an unaimed stop"),
+            Ok(ConnectionCommand::Cancel { .. } | ConnectionCommand::StopWork) => panic!("an unaimed stop"),
             Ok(_) => continue,
             Err(_) => tokio::time::sleep(std::time::Duration::from_millis(10)).await,
         }
