@@ -56,7 +56,7 @@ const eslintConfig = defineConfig([
     // diagnostics and does not provide useful source-level lint coverage.
     "public/logo/animation/lottie-web-5.12.2.min.js",
     // esbuild's output, committed so a cargo build needs no node.
-    "src-tauri/src/browser/js/**",
+    "src-tauri/crates/codeg-protocol/src/browser/js/**",
   ]),
   eslintConfigPrettier,
   eslintPluginPrettierRecommended,

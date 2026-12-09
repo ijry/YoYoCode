@@ -81,7 +81,7 @@ const mockGetComputer = vi.mocked(getComputerToolsSettings)
 const mockSetComputer = vi.mocked(setComputerToolsEnabled)
 
 const LABELS = {
-  feedback: "Live Feedback",
+  feedback: "Live Feedback (Steering)",
   question: "Ask user question",
   sessionInfo: "Get session info",
   browserTools: "Read and drive the built-in browser",
@@ -127,7 +127,7 @@ function primeBackend(
   } = {}
 ) {
   const {
-    feedback = false,
+    feedback = true,
     question = true,
     sessionInfo = true,
     browserTools = false,
@@ -186,8 +186,6 @@ beforeEach(() => {
 
 describe("AgentToolsSettingsSection", () => {
   it("shows one switch per tool, each reflecting its own endpoint", async () => {
-    // `feedback: false` differs from the panel default (on), so its unchecked
-    // state proves the load landed rather than the default showing.
     primeBackend({ feedback: false, sessionInfo: false, workTasks: true })
 
     renderWithIntl()
@@ -331,9 +329,9 @@ describe("AgentToolsSettingsSection", () => {
         work_tasks_enabled: false,
       })
     })
-    expect(mockSetFeedback).toHaveBeenCalledWith({ enabled: true })
+    expect(mockSetFeedback).toHaveBeenCalledWith({ enabled: false })
     // Open conversations show/hide the feedback bar off this cached flag.
-    expect(mockPrime).toHaveBeenCalledWith(true)
+    expect(mockPrime).toHaveBeenCalledWith(false)
   })
 
   /** The status-bar yoyocode-mcp popover writes these same two flags one key at a
@@ -341,8 +339,6 @@ describe("AgentToolsSettingsSection", () => {
    * open across such a write must adopt the new value for the switch the user
    * never touched — otherwise saving the other one reverts it. */
   it("adopts a remote create-from-chat write instead of reverting it on save", async () => {
-    // `feedback: false` differs from the panel default (on), so its unchecked
-    // state is the signal that the initial load has settled.
     primeBackend({ feedback: false })
     renderWithIntl()
     await waitFor(() =>
@@ -375,8 +371,8 @@ describe("AgentToolsSettingsSection", () => {
   /** A switch the user already moved must not be yanked out from under them by
    * a remote write; their pending edit still wins on save. */
   it("keeps a pending local edit when a remote write lands", async () => {
-    // `feedback: false` differs from the render-time default (on), so its
-    // switch flipping off is the signal that the initial load has settled.
+    // `feedback: false` differs from the render-time default, so its switch
+    // flipping off is the signal that the initial load has settled.
     primeBackend({ feedback: false })
     renderWithIntl()
     await waitFor(() =>
@@ -508,7 +504,7 @@ describe("AgentToolsSettingsSection", () => {
     // Loaded groups still show what is stored…
     expect(screen.getByLabelText(LABELS.workTasks)).toHaveAttribute(
       "data-state",
-      "checked"
+      "unchecked"
     )
 
     fireEvent.click(screen.getByLabelText(LABELS.sessionInfo))

@@ -1,10 +1,17 @@
 name: Release
 
 on:
-  workflow_dispatch:
   push:
     tags:
       - "v*.*.*"
+  # Release rehearsal: builds every artifact a tag would, from the chosen
+  # branch, at the version in `tauri.conf.json`, but creates no release,
+  # uploads nothing to one and pushes no image. The desktop bundles, the
+  # server archives and their signatures come back as workflow artifacts, and
+  # the Docker image is built per architecture, loaded and started instead of
+  # pushed. Every job reads the tag from `create-draft-release`'s `tag` output
+  # (never the ref name), which is the pushed tag on the tag path.
+  workflow_dispatch:
 
 env:
   RUST_BACKTRACE: short
@@ -20,6 +27,10 @@ jobs:
     permissions:
       contents: write
     outputs:
+      # The release's tag: the pushed tag, or for a rehearsal `v` + the
+      # version in tauri.conf.json (no such tag need exist).
+      tag: ${{ steps.meta.outputs.tag }}
+      # Empty for a rehearsal, which creates no release.
       release_id: ${{ steps.release.outputs.release_id }}
       release_url: ${{ steps.release.outputs.release_url }}
       prerelease: ${{ steps.meta.outputs.prerelease }}
@@ -30,55 +41,77 @@ jobs:
           fetch-depth: 0
 
       - id: meta
-        name: Resolve release channel
+        name: Resolve release tag and channel
         shell: bash
         run: |
-          if [[ "${GITHUB_REF_NAME}" == *"-rc"* ]]; then
+          set -euo pipefail
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            APP_VERSION=$(jq -r .version src-tauri/tauri.conf.json)
+            if [[ -z "$APP_VERSION" || "$APP_VERSION" == "null" ]]; then
+              echo "Cannot read the version from src-tauri/tauri.conf.json"
+              exit 1
+            fi
+            TAG="v${APP_VERSION}-plus.1"
+            echo "Release rehearsal for ${TAG} from ${GITHUB_REF_NAME}: no release is created or published"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          if [[ "${TAG}" == *"-rc"* ]]; then
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
           else
             echo "prerelease=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Check tag commit belongs to default branch
+        if: github.event_name != 'workflow_dispatch'
         shell: bash
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
         run: |
           DEFAULT_BRANCH="${{ github.event.repository.default_branch }}"
           git fetch origin "${DEFAULT_BRANCH}"
 
-          TAG_COMMIT=$(git rev-list -n 1 "${GITHUB_REF_NAME}")
+          TAG_COMMIT=$(git rev-list -n 1 "${TAG}")
           if git merge-base --is-ancestor "${TAG_COMMIT}" "origin/${DEFAULT_BRANCH}"; then
-            echo "Tag ${GITHUB_REF_NAME} is based on ${DEFAULT_BRANCH}"
+            echo "Tag ${TAG} is based on ${DEFAULT_BRANCH}"
           else
-            echo "Tag ${GITHUB_REF_NAME} is not based on ${DEFAULT_BRANCH}"
+            echo "Tag ${TAG} is not based on ${DEFAULT_BRANCH}"
             exit 1
           fi
 
       - name: Setup Node
+        if: github.event_name != 'workflow_dispatch'
         uses: actions/setup-node@v4
         with:
           node-version: 24
 
       - name: Verify tag matches app version
+        if: github.event_name != 'workflow_dispatch'
         shell: bash
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
         run: |
           APP_VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
           # PLUS：tag 必须是 v<app version>-plus.N。此处读的是 checkout 的未注入
           # 文件，version 恒为上游纯三段；-plus.N 在构建期由身份注入脚本写进
           # tauri.conf.json（semver 模式），latest.json 与签名随之带迭代号。
           # 后缀是强制的：没有它就意味着构建产物会带着官方身份出仓库。
-          if ! [[ "${GITHUB_REF_NAME}" =~ ^v${APP_VERSION}-plus\.[0-9]+$ ]]; then
-            echo "Tag ${GITHUB_REF_NAME} does not match app version v$APP_VERSION-plus.N"
+          if ! [[ "${TAG}" =~ ^v${APP_VERSION}-plus\.[0-9]+$ ]]; then
+            echo "Tag ${TAG} does not match app version v$APP_VERSION-plus.N"
             exit 1
           fi
 
       - id: release
         name: Create or reuse draft release
+        if: github.event_name != 'workflow_dispatch'
         uses: actions/github-script@v7
         env:
           PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+          TAG: ${{ steps.meta.outputs.tag }}
         with:
           script: |
-            const tag = context.ref.replace("refs/tags/", "");
+            const tag = process.env.TAG;
             const { owner, repo } = context.repo;
             const prerelease = process.env.PRERELEASE === "true";
             const releaseName = `YoYoCode ${tag}`;
@@ -411,9 +444,11 @@ jobs:
       # git 历史里这些字段与上游逐位相同（见 docs/PLUS-PATCHES.md）。必须在
       # 任何 cargo build 之前 —— identifier 由 build script 编进二进制。
       - name: Apply PLUS identity
+        env:
+          TAG: ${{ needs.create-draft-release.outputs.tag }}
         shell: bash
         run: |
-          if [[ "${GITHUB_REF_NAME}" =~ -plus\.([0-9]+)$ ]]; then
+          if [[ "${TAG}" =~ -plus\.([0-9]+)$ ]]; then
             node scripts/apply-plus-identity.mjs --version-mode semver --iteration "${BASH_REMATCH[1]}"
           else
             echo "FATAL: PLUS release tag must end in -plus.N" >&2
@@ -617,6 +652,7 @@ jobs:
           codesign -dv "$helper_app" 2>&1 | grep -E '^(Identifier|TeamIdentifier)='
 
       - name: Build and upload to draft release (Linux arm64)
+        id: tauri_linux_arm64
         if: matrix.target == 'aarch64-unknown-linux-gnu'
         uses: tauri-apps/tauri-action@v0.6.1
         env:
@@ -638,8 +674,9 @@ jobs:
           CXX_aarch64_unknown_linux_gnu: aarch64-linux-gnu-g++
           AR_aarch64_unknown_linux_gnu: aarch64-linux-gnu-gcc-ar
         with:
+          # Both empty for a rehearsal: build only, nothing is uploaded.
           releaseId: ${{ needs.create-draft-release.outputs.release_id }}
-          tagName: ${{ github.ref_name }}
+          tagName: ${{ github.event_name != 'workflow_dispatch' && needs.create-draft-release.outputs.tag || '' }}
           releaseBody: ${{ needs.create-draft-release.outputs.release_body }}
           releaseDraft: true
           prerelease: ${{ needs.create-draft-release.outputs.prerelease }}
@@ -647,11 +684,12 @@ jobs:
           # RPM takes no "-" in a version and the bundler stops at "invalid
           # version", so a release candidate (x.y.z-rc.N) ships no .rpm. The
           # tag is "v" + the version: create-draft-release makes sure of it.
-          args: --target ${{ matrix.target }} --bundles ${{ contains(github.ref_name, '-') && 'deb' || 'deb,rpm' }}
+          args: --target ${{ matrix.target }} --bundles ${{ contains(needs.create-draft-release.outputs.tag, '-') && 'deb' || 'deb,rpm' }}
           includeUpdaterJson: false
           retryAttempts: 2
 
       - name: Build and upload to draft release (Windows)
+        id: tauri_windows
         if: contains(matrix.target, 'windows')
         uses: tauri-apps/tauri-action@v0.6.1
         env:
@@ -663,8 +701,9 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
+          # Both empty for a rehearsal: build only, nothing is uploaded.
           releaseId: ${{ needs.create-draft-release.outputs.release_id }}
-          tagName: ${{ github.ref_name }}
+          tagName: ${{ github.event_name != 'workflow_dispatch' && needs.create-draft-release.outputs.tag || '' }}
           releaseBody: ${{ needs.create-draft-release.outputs.release_body }}
           releaseDraft: true
           prerelease: ${{ needs.create-draft-release.outputs.prerelease }}
@@ -677,6 +716,7 @@ jobs:
           retryAttempts: 2
 
       - name: Build and upload to draft release (Linux x64)
+        id: tauri_linux_x64
         if: matrix.target == 'x86_64-unknown-linux-gnu'
         uses: tauri-apps/tauri-action@v0.6.1
         env:
@@ -688,15 +728,16 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
+          # Both empty for a rehearsal: build only, nothing is uploaded.
           releaseId: ${{ needs.create-draft-release.outputs.release_id }}
-          tagName: ${{ github.ref_name }}
+          tagName: ${{ github.event_name != 'workflow_dispatch' && needs.create-draft-release.outputs.tag || '' }}
           releaseBody: ${{ needs.create-draft-release.outputs.release_body }}
           releaseDraft: true
           prerelease: ${{ needs.create-draft-release.outputs.prerelease }}
           tauriScript: pnpm tauri
           # Every Linux bundle (deb, rpm, AppImage), less the .rpm for a
           # release candidate: see the arm64 step.
-          args: --target ${{ matrix.target }}${{ contains(github.ref_name, '-') && ' --bundles deb,appimage' || '' }}
+          args: --target ${{ matrix.target }}${{ contains(needs.create-draft-release.outputs.tag, '-') && ' --bundles deb,appimage' || '' }}
           includeUpdaterJson: true
           retryAttempts: 2
 
@@ -721,6 +762,7 @@ jobs:
       # PLUS ad-hoc：无 Developer ID —— bundler 默认 ad-hoc 密封主程序与
       # helper，不做公证（APPLE_ID/PASSWORD/TEAM_ID 为空时 tauri 跳过）。
       - name: Build, sign, and upload to draft release (macOS arm64)
+        id: tauri_macos_arm64
         if: matrix.target == 'aarch64-apple-darwin'
         uses: tauri-apps/tauri-action@v0.6.1
         env:
@@ -746,8 +788,9 @@ jobs:
           # 存在（哪怕是空串）bundler 就会尝试公证，Team ID 为空直接报错。
           # 有证书后随上游签名流程一起恢复。
         with:
+          # Both empty for a rehearsal: build only, nothing is uploaded.
           releaseId: ${{ needs.create-draft-release.outputs.release_id }}
-          tagName: ${{ github.ref_name }}
+          tagName: ${{ github.event_name != 'workflow_dispatch' && needs.create-draft-release.outputs.tag || '' }}
           releaseBody: ${{ needs.create-draft-release.outputs.release_body }}
           releaseDraft: true
           prerelease: ${{ needs.create-draft-release.outputs.prerelease }}
@@ -764,6 +807,7 @@ jobs:
       # PLUS ad-hoc：无 Developer ID —— bundler 默认 ad-hoc 密封主程序与
       # helper，不做公证（APPLE_ID/PASSWORD/TEAM_ID 为空时 tauri 跳过）。
       - name: Build, sign, and upload to draft release (macOS x64)
+        id: tauri_macos_x64
         if: matrix.target == 'x86_64-apple-darwin'
         uses: tauri-apps/tauri-action@v0.6.1
         env:
@@ -779,7 +823,7 @@ jobs:
           CXX_x86_64_apple_darwin: clang++
         with:
           releaseId: ${{ needs.create-draft-release.outputs.release_id }}
-          tagName: ${{ github.ref_name }}
+          tagName: ${{ github.event_name != 'workflow_dispatch' && needs.create-draft-release.outputs.tag || '' }}
           releaseBody: ${{ needs.create-draft-release.outputs.release_body }}
           releaseDraft: true
           prerelease: ${{ needs.create-draft-release.outputs.prerelease }}
@@ -787,6 +831,39 @@ jobs:
           args: --target x86_64-apple-darwin --config src-tauri/macos/tauri.release.conf.json
           includeUpdaterJson: true
           retryAttempts: 2
+
+      # A rehearsal uploads nothing to a release, so the bundles tauri-action
+      # built (its `artifactPaths`: exactly what it would have uploaded, plus
+      # the macOS `.app`) come back as a workflow artifact instead.
+      - id: rehearsal_bundles
+        name: Collect desktop bundles (rehearsal)
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          ARTIFACT_PATHS: ${{ steps.tauri_linux_arm64.outputs.artifactPaths || steps.tauri_windows.outputs.artifactPaths || steps.tauri_linux_x64.outputs.artifactPaths || steps.tauri_macos_arm64.outputs.artifactPaths || steps.tauri_macos_x64.outputs.artifactPaths }}
+        run: |
+          node -e '
+            const fs = require("fs")
+            const paths = JSON.parse(process.env.ARTIFACT_PATHS || "[]")
+            if (paths.length === 0) {
+              console.error("tauri-action reported no bundles")
+              process.exit(1)
+            }
+            for (const path of paths) console.log(path)
+            fs.appendFileSync(
+              process.env.GITHUB_OUTPUT,
+              `paths<<__CODEG_PATHS__\n${paths.join("\n")}\n__CODEG_PATHS__\n`
+            )
+          '
+
+      - name: Upload desktop bundles (rehearsal)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.target }}
+          path: ${{ steps.rehearsal_bundles.outputs.paths }}
+          if-no-files-found: error
+          retention-days: 7
 
       # The release gate for computer use on macOS. Notarization and a
       # `runtime` flag prove neither of the things that matter here, so each is
@@ -813,10 +890,10 @@ jobs:
       #     never asks it to — `StopShortcut` names no media key and no webview
       #     is given the shortcut plugin, both held by tests. Nothing else is
       #     let through.
-      #   * the bundle carries no `yoyocode-server`, and its `yoyocode-mcp` and
-      #     `yoyo-cli` are the sidecars built without the desktop features (no
-      #     WebKit): the copies `tauri build` compiles itself stay out
-      #     (`server-bin` / `mcp-bin` / `cli-bin`).
+      #   * the bundle carries no `yoyocode-server` (its binary target needs
+      #     `server-bin`, which `tauri build` leaves off), and its `yoyocode-mcp`
+      #     and `yoyo-cli` are the sidecars prepare-sidecars built from their
+      #     own packages (`apps/`), which link no WebKit.
       - name: Verify computer-use signing and symbols (macOS)
         # PLUS ad-hoc：hardened-runtime 与信任锚互检都依赖 Developer ID，
         # 由下方 ad-hoc 版校验步骤替代（保留结构/符号级检查）。
@@ -1177,9 +1254,11 @@ jobs:
 
       # Server 的 Cargo 运行版本使用完整 PLUS tag，与 server-latest.json 和签名一致。
       - name: Apply PLUS identity
+        env:
+          TAG: ${{ needs.create-draft-release.outputs.tag }}
         shell: bash
         run: |
-          if [[ "${GITHUB_REF_NAME}" =~ -plus\.([0-9]+)$ ]]; then
+          if [[ "${TAG}" =~ -plus\.([0-9]+)$ ]]; then
             node scripts/apply-plus-identity.mjs --server --version-mode semver --iteration "${BASH_REMATCH[1]}"
           else
             echo "FATAL: PLUS release tag must end in -plus.N" >&2
@@ -1200,20 +1279,18 @@ jobs:
       - name: Build server + yoyocode-mcp companion + computer-use helper + yoyo-cli
         working-directory: src-tauri
         # `yoyocode-mcp` is the stdio MCP companion the runtime injects per
-        # session (see acp/delegation/companion.rs). Built with the same
-        # `--no-default-features --target` flags as the server so it shares
-        # the cross-compile env (Linux arm64) without dragging in tauri
-        # runtime deps. Each binary target needs its own feature (Cargo.toml).
+        # session (see apps/codeg-mcp/src/companion.rs). It and the other two
+        # are workspace packages of their own (`apps/`), built in one cargo
+        # invocation for the same `--target`, so they share the cross-compile
+        # env (Linux arm64); none of them depends on the server's package.
         # `codeg-computer-helper` serves computer use, which the server
         # offers only when started with CODEG_COMPUTER_USE=1 in a desktop
         # session; it ships beside the server, where the server looks for it.
         # `yoyo-cli` is the command-line client (`yoyo-cli run …`), for CI
         # jobs and scripts on the server's machine or reaching it with --url.
         run: |
-          cargo build --release --bin yoyocode-server --no-default-features --features server-bin --target ${{ matrix.target }}
-          cargo build --release --bin yoyocode-mcp --no-default-features --features mcp-bin --target ${{ matrix.target }}
-          cargo build --release --bin codeg-computer-helper --no-default-features --features computer-helper --target ${{ matrix.target }}
-          cargo build --release --bin yoyo-cli --no-default-features --features cli-bin --target ${{ matrix.target }}
+          cargo build --release --target ${{ matrix.target }} --no-default-features --features server-bin --bin yoyocode-server
+          cargo build --release --target ${{ matrix.target }} -p codeg-mcp -p codeg-cli -p codeg-computer-helper
 
       # macOS holds what a person grants the server — Full Disk Access and the
       # other privacy permissions — to its designated requirement. Rust leaves
@@ -1329,7 +1406,8 @@ jobs:
       # certificate expires. Then each is checked against the requirement
       # macOS records for it. codeg-computer-helper stays ad-hoc: a helper
       # carrying a Team ID refuses to start unless codeg's designated
-      # requirement was compiled into it (computer/helper/mod.rs), and this
+      # requirement was compiled into it (apps/codeg-computer-helper/src/
+      # helper/mod.rs), and this
       # build pins none. Last, the signed server is run once (`--version`) to
       # show it still launches under the hardened runtime.
       - name: Sign the server's executables with the Developer ID (macOS)
@@ -1488,7 +1566,8 @@ jobs:
       # `update::verify` module verifies this signature against the embedded
       # public key before installing — see src-tauri/src/update/verify.rs.
       # `--app-version` binds it to this release's version (the tag, which
-      # the draft-release job matched against tauri.conf.json): the server
+      # the draft-release job matched against tauri.conf.json, or a
+      # rehearsal took from it): the server
       # refuses an archive signed for any other version than server-latest.json
       # announces, or for none.
       - name: Sign and checksum bundle (Unix)
@@ -1496,10 +1575,11 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAG: ${{ needs.create-draft-release.outputs.tag }}
         run: |
           set -euo pipefail
           artifact="${{ matrix.artifact }}"
-          pnpm tauri signer sign --app-version "${GITHUB_REF_NAME#v}" "dist/${artifact}.tar.gz"
+          pnpm tauri signer sign --app-version "${TAG#v}" "dist/${artifact}.tar.gz"
           test -f "dist/${artifact}.tar.gz.sig"
           ( cd dist && shasum -a 256 "${artifact}.tar.gz" > "${artifact}.tar.gz.sha256" )
 
@@ -1509,8 +1589,9 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAG: ${{ needs.create-draft-release.outputs.tag }}
         run: |
-          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          $version = $env:TAG.TrimStart('v')
           $artifact = "${{ matrix.artifact }}"
           pnpm tauri signer sign --app-version $version "dist/$artifact.zip"
           if ($LASTEXITCODE -ne 0 -or -not (Test-Path "dist/$artifact.zip.sig")) {
@@ -1520,35 +1601,39 @@ jobs:
           "$hash  $artifact.zip" | Out-File -Encoding ascii "dist/$artifact.zip.sha256"
 
       - name: Upload to release (Unix)
-        if: runner.os != 'Windows'
+        if: runner.os != 'Windows' && github.event_name != 'workflow_dispatch'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.create-draft-release.outputs.tag }}
         run: |
           set -euo pipefail
           artifact="${{ matrix.artifact }}"
-          gh release upload "${{ github.ref_name }}" \
+          gh release upload "${TAG}" \
             "dist/${artifact}.tar.gz" \
             "dist/${artifact}.tar.gz.sig" \
             "dist/${artifact}.tar.gz.sha256" \
             --clobber
 
       - name: Upload to release (Windows)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && github.event_name != 'workflow_dispatch'
         shell: pwsh
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.create-draft-release.outputs.tag }}
         run: |
           $artifact = "${{ matrix.artifact }}"
-          gh release upload "${{ github.ref_name }}" "dist/$artifact.zip" "dist/$artifact.zip.sig" "dist/$artifact.zip.sha256" --clobber
+          gh release upload "$env:TAG" "dist/$artifact.zip" "dist/$artifact.zip.sig" "dist/$artifact.zip.sha256" --clobber
           if ($LASTEXITCODE -ne 0) { throw "Upload failed for $artifact" }
 
       - name: Generate server update manifest
-        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        env:
+          TAG: ${{ needs.create-draft-release.outputs.tag }}
+        if: matrix.target == 'x86_64-unknown-linux-gnu' && github.event_name != 'workflow_dispatch'
         shell: bash
         run: |
           node --input-type=module -e '
             import { writeFileSync } from "node:fs";
-            const version = process.env.GITHUB_REF_NAME.replace(/^v/, "");
+            const version = process.env.TAG.replace(/^v/, "");
             writeFileSync("dist/server-latest.json", JSON.stringify({
               version,
               pub_date: new Date().toISOString(),
@@ -1557,10 +1642,23 @@ jobs:
           '
 
       - name: Upload server update manifest
-        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        if: matrix.target == 'x86_64-unknown-linux-gnu' && github.event_name != 'workflow_dispatch'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ github.ref_name }}" dist/server-latest.json --clobber
+          TAG: ${{ needs.create-draft-release.outputs.tag }}
+        run: gh release upload "${TAG}" dist/server-latest.json --clobber
+
+      # A rehearsal has no release to upload to: the archive, its signature
+      # and its checksum come back as a workflow artifact.
+      - name: Upload server archive (rehearsal)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}-archive
+          # The archive (.tar.gz or .zip) with its .sig and .sha256.
+          path: dist/${{ matrix.artifact }}.*
+          if-no-files-found: error
+          retention-days: 7
 
   build-docker:
     needs:
@@ -1613,6 +1711,7 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Log in to GitHub Container Registry
+        if: github.event_name != 'workflow_dispatch'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -1638,7 +1737,48 @@ jobs:
 
       - name: Extract version from tag
         id: version
-        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+        env:
+          TAG: ${{ needs.create-draft-release.outputs.tag }}
+        run: echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      # A rehearsal pushes nothing: each architecture's image is built and
+      # loaded into the runner's daemon (arm64 under QEMU), then started —
+      # `--version` of each program, and the server under its supervisor
+      # answering /api/health with this version.
+      - name: Build and start the image per architecture (rehearsal)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          for arch in amd64 arm64; do
+            image="codeg-rehearsal:${arch}"
+            docker buildx build --platform "linux/${arch}" --load -t "$image" -f Dockerfile.ci .
+            docker run --rm --platform "linux/${arch}" "$image" codeg-server --version | grep -Fx "$VERSION"
+            docker run --rm --platform "linux/${arch}" "$image" codeg-cli --version | grep -F "codeg-cli ${VERSION}"
+            docker run --rm --platform "linux/${arch}" "$image" codeg-mcp --help | grep -F 'codeg-mcp --parent-connection-id'
+
+            name="codeg-rehearsal-${arch}"
+            docker run -d --name "$name" --platform "linux/${arch}" \
+              -e CODEG_TOKEN=rehearsal -p 127.0.0.1:3080:3080 "$image"
+            ok=""
+            for _ in $(seq 1 60); do
+              if health="$(curl -fsS -X POST -H 'Authorization: Bearer rehearsal' http://127.0.0.1:3080/api/health)"; then
+                ok=1
+                break
+              fi
+              sleep 2
+            done
+            if [ -z "$ok" ]; then
+              echo "FATAL: the ${arch} image's server did not answer /api/health"
+              docker logs "$name" || true
+              docker rm -f "$name" || true
+              exit 1
+            fi
+            echo "${arch}: ${health}"
+            docker rm -f "$name"
+            grep -F "\"version\":\"${VERSION}\"" <<< "$health"
+          done
 
       # 镜像仓库地址必须全小写：slug 是 YoYoCode，GHCR 会拒绝大写 tag。
       - name: Lowercase image repository
@@ -1650,6 +1790,7 @@ jobs:
       # onto it; the line that would name `latest` is left empty, and
       # build-push-action skips empty lines.
       - name: Build and push Docker image
+        if: github.event_name != 'workflow_dispatch'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -1671,7 +1812,8 @@ jobs:
       - build-tauri
       - build-server
       - build-docker
-    if: ${{ needs.build-tauri.result == 'success' && needs.build-server.result == 'success' && needs.build-docker.result == 'success' }}
+    # Never for a rehearsal, which has no draft release to publish.
+    if: ${{ github.event_name != 'workflow_dispatch' && needs.build-tauri.result == 'success' && needs.build-server.result == 'success' && needs.build-docker.result == 'success' }}
     runs-on: ubuntu-22.04
     permissions:
       contents: write

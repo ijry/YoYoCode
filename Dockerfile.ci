@@ -25,7 +25,7 @@ RUN apt-get update && apt-get install -y \
 
 COPY dist/${TARGETARCH}/yoyocode-server /usr/local/bin/yoyocode-server
 # yoyocode-mcp is the stdio MCP companion the runtime injects per session
-# (see acp/delegation/companion.rs). It must ship next to yoyocode-server so
+# (see apps/codeg-mcp/src/companion.rs). It must ship next to yoyocode-server so
 # `locate_codeg_mcp_binary()` finds it via the exe-sibling lookup.
 COPY dist/${TARGETARCH}/yoyocode-mcp /usr/local/bin/yoyocode-mcp
 # yoyo-cli: `docker exec <container> yoyo-cli run …` finds this server through

@@ -36,6 +36,8 @@ pub const PORTABLE_PREFERENCE_KEYS: &[&str] = &[
     "turn_limit_continuation.auto_continue.mode",
     "error_handling.stream_disconnect.auto_continue",
     "error_handling.stream_disconnect.max_count",
+    "error_handling.rate_limit.auto_continue",
+    "error_handling.rate_limit.max_count",
     "chat_authoring.automations_enabled",
     "chat_authoring.work_tasks_enabled",
     // Chat channel behavior that carries no credential.

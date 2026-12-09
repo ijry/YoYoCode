@@ -7,7 +7,7 @@ use sea_orm::DatabaseConnection;
 use serde::{Deserialize, Serialize};
 
 use crate::acp::turn_limit_continuation::{
-    StreamDisconnectContinuationConfig, TurnLimitContinuationMode,
+    RateLimitContinuationConfig, StreamDisconnectContinuationConfig, TurnLimitContinuationMode,
     TurnLimitContinuationRuntimeConfig,
 };
 use crate::app_error::AppCommandError;
@@ -35,6 +35,16 @@ pub const KEY_STREAM_DISCONNECT_MAX_COUNT: &str =
 const STREAM_DISCONNECT_DEFAULT_MAX: u32 = 3;
 const STREAM_DISCONNECT_MIN_MAX: u32 = 1;
 const STREAM_DISCONNECT_MAX_MAX: u32 = 10;
+
+/// Whether a generic upstream rate limit gets an automatic continuation in
+/// the ORIGINAL conversation.
+pub const KEY_RATE_LIMIT_AUTO_CONTINUE: &str = "error_handling.rate_limit.auto_continue";
+/// Consecutive rate-limit failures allowed before recovery stops.
+pub const KEY_RATE_LIMIT_MAX_COUNT: &str = "error_handling.rate_limit.max_count";
+
+const RATE_LIMIT_DEFAULT_MAX: u32 = 10;
+const RATE_LIMIT_MIN_MAX: u32 = 1;
+const RATE_LIMIT_MAX_MAX: u32 = 50;
 
 /// The error-handling settings for Codex's stream-disconnect failure.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -64,6 +74,36 @@ impl StreamDisconnectContinuationSettings {
         }
     }
 }
+
+/// The error-handling settings for a generic upstream rate limit.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RateLimitContinuationSettings {
+    pub enabled: bool,
+    pub max_count: u32,
+}
+
+impl Default for RateLimitContinuationSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_count: RATE_LIMIT_DEFAULT_MAX,
+        }
+    }
+}
+
+impl RateLimitContinuationSettings {
+    fn clamped(mut self) -> Self {
+        self.max_count = self.max_count.clamp(RATE_LIMIT_MIN_MAX, RATE_LIMIT_MAX_MAX);
+        self
+    }
+    fn into_config(self) -> RateLimitContinuationConfig {
+        RateLimitContinuationConfig {
+            enabled: self.enabled,
+            max_count: self.max_count,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct TurnLimitContinuationSettings {
     pub mode: TurnLimitContinuationMode,
@@ -125,6 +165,27 @@ pub async fn load_stream_disconnect_settings(
         .unwrap_or(STREAM_DISCONNECT_DEFAULT_MAX);
     StreamDisconnectContinuationSettings { enabled, max_count }.clamped()
 }
+
+/// Load the rate-limit settings. Enabled with a cap of 10 by default; a
+/// corrupt or missing value is "not configured yet", never a failure.
+pub async fn load_rate_limit_settings(
+    conn: &DatabaseConnection,
+) -> RateLimitContinuationSettings {
+    let enabled = app_metadata_service::get_value(conn, KEY_RATE_LIMIT_AUTO_CONTINUE)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|raw| raw.parse::<bool>().ok())
+        .unwrap_or(true);
+    let max_count = app_metadata_service::get_value(conn, KEY_RATE_LIMIT_MAX_COUNT)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|raw| raw.trim().parse::<u32>().ok())
+        .unwrap_or(RATE_LIMIT_DEFAULT_MAX);
+    RateLimitContinuationSettings { enabled, max_count }.clamped()
+}
+
 /// Push the persisted value onto the shared runtime handle. Idempotent — safe
 /// on startup, after a save, or after any external write to `app_metadata`.
 pub async fn apply_persisted_config(
@@ -133,9 +194,11 @@ pub async fn apply_persisted_config(
 ) {
     let settings = load_settings(conn).await;
     let stream_disconnect = load_stream_disconnect_settings(conn).await;
+    let rate_limit = load_rate_limit_settings(conn).await;
     let mut next = config.snapshot().await;
     next.mode = settings.mode;
     next.stream_disconnect = stream_disconnect.into_config();
+    next.rate_limit = rate_limit.into_config();
     config.set(next).await;
 }
 
@@ -198,6 +261,33 @@ pub async fn set_stream_disconnect_settings_core(
     emit_event(emitter, ERROR_HANDLING_SETTINGS_CHANGED_EVENT, &desired);
     Ok(desired)
 }
+
+/// Persist + apply + broadcast the rate-limit settings. The other halves of
+/// the runtime config are preserved so saving one form cannot erase them.
+pub async fn set_rate_limit_settings_core(
+    conn: &DatabaseConnection,
+    config: &TurnLimitContinuationRuntimeConfig,
+    emitter: &EventEmitter,
+    desired: RateLimitContinuationSettings,
+) -> Result<RateLimitContinuationSettings, AppCommandError> {
+    let desired = desired.clamped();
+    app_metadata_service::upsert_value(
+        conn,
+        KEY_RATE_LIMIT_AUTO_CONTINUE,
+        &desired.enabled.to_string(),
+    )
+    .await
+    .map_err(AppCommandError::from)?;
+    app_metadata_service::upsert_value(conn, KEY_RATE_LIMIT_MAX_COUNT, &desired.max_count.to_string())
+        .await
+        .map_err(AppCommandError::from)?;
+    let mut next = config.snapshot().await;
+    next.rate_limit = desired.clone().into_config();
+    config.set(next).await;
+    emit_event(emitter, ERROR_HANDLING_SETTINGS_CHANGED_EVENT, &desired);
+    Ok(desired)
+}
+
 #[cfg_attr(feature = "tauri-runtime", tauri::command)]
 pub async fn get_turn_limit_continuation_settings(
     #[cfg(feature = "tauri-runtime")] db: tauri::State<'_, crate::db::AppDatabase>,
@@ -266,6 +356,40 @@ pub async fn set_stream_disconnect_settings(
         Err(AppCommandError::configuration_invalid("tauri-only command"))
     }
 }
+
+#[cfg_attr(feature = "tauri-runtime", tauri::command)]
+pub async fn get_rate_limit_settings(
+    #[cfg(feature = "tauri-runtime")] db: tauri::State<'_, crate::db::AppDatabase>,
+) -> Result<RateLimitContinuationSettings, AppCommandError> {
+    #[cfg(feature = "tauri-runtime")]
+    {
+        Ok(load_rate_limit_settings(&db.conn).await)
+    }
+    #[cfg(not(feature = "tauri-runtime"))]
+    {
+        Err(AppCommandError::configuration_invalid("tauri-only command"))
+    }
+}
+
+#[cfg_attr(feature = "tauri-runtime", tauri::command)]
+pub async fn set_rate_limit_settings(
+    #[cfg(feature = "tauri-runtime")] app: tauri::AppHandle,
+    #[cfg(feature = "tauri-runtime")] db: tauri::State<'_, crate::db::AppDatabase>,
+    #[cfg(feature = "tauri-runtime")] config: tauri::State<'_, TurnLimitContinuationRuntimeConfig>,
+    settings: RateLimitContinuationSettings,
+) -> Result<RateLimitContinuationSettings, AppCommandError> {
+    #[cfg(feature = "tauri-runtime")]
+    {
+        let emitter = EventEmitter::from_app(&app);
+        set_rate_limit_settings_core(&db.conn, &config, &emitter, settings).await
+    }
+    #[cfg(not(feature = "tauri-runtime"))]
+    {
+        let _ = settings;
+        Err(AppCommandError::configuration_invalid("tauri-only command"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -389,4 +513,77 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(load_stream_disconnect_settings(&db.conn).await.max_count, 1);
-    }}
+    }
+
+    #[tokio::test]
+    async fn rate_limit_settings_default_on_and_survive_other_saves() {
+        let db = crate::db::test_helpers::fresh_in_memory_db().await;
+        let config = TurnLimitContinuationRuntimeConfig::new();
+        apply_persisted_config(&db.conn, &config).await;
+        assert!(config.rate_limit().await.enabled);
+        assert_eq!(config.rate_limit().await.max_count, 10);
+
+        let saved = set_rate_limit_settings_core(
+            &db.conn,
+            &config,
+            &EventEmitter::Noop,
+            RateLimitContinuationSettings {
+                enabled: false,
+                max_count: 25,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(saved.max_count, 25);
+        assert_eq!(load_rate_limit_settings(&db.conn).await.max_count, 25);
+        assert!(!config.rate_limit().await.enabled);
+
+        set_settings_core(
+            &db.conn,
+            &config,
+            &EventEmitter::Noop,
+            TurnLimitContinuationSettings {
+                mode: TurnLimitContinuationMode::Compact,
+            },
+        )
+        .await
+        .unwrap();
+        set_stream_disconnect_settings_core(
+            &db.conn,
+            &config,
+            &EventEmitter::Noop,
+            StreamDisconnectContinuationSettings::default(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            config.rate_limit().await.max_count, 25,
+            "saving another form must not wipe rate-limit settings"
+        );
+    }
+
+    #[tokio::test]
+    async fn rate_limit_max_count_is_clamped_to_1_and_50() {
+        let db = crate::db::test_helpers::fresh_in_memory_db().await;
+        app_metadata_service::upsert_value(&db.conn, KEY_RATE_LIMIT_MAX_COUNT, "99")
+            .await
+            .unwrap();
+        assert_eq!(load_rate_limit_settings(&db.conn).await.max_count, 50);
+        app_metadata_service::upsert_value(&db.conn, KEY_RATE_LIMIT_MAX_COUNT, "0")
+            .await
+            .unwrap();
+        assert_eq!(load_rate_limit_settings(&db.conn).await.max_count, 1);
+        let saved = set_rate_limit_settings_core(
+            &db.conn,
+            &TurnLimitContinuationRuntimeConfig::new(),
+            &EventEmitter::Noop,
+            RateLimitContinuationSettings {
+                enabled: true,
+                max_count: 99,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(saved.max_count, 50);
+    }
+}
