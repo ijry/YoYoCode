@@ -430,7 +430,8 @@ impl Connection {
 /// Capture for the person's composer on a fresh, authenticated helper. This
 /// does not use LocalBackend's switch, Configure, driver, or agent grants.
 #[cfg(all(target_os = "macos", feature = "tauri-runtime"))]
-pub(crate) async fn capture_composer_screens(
+#[codeg_macros::boxed_async]
+pub async fn capture_composer_screens(
     excluded_window_ids: Vec<u64>,
 ) -> Result<Vec<ComposerCapturedMonitor>, BackendError> {
     let mut owned = None;
@@ -467,7 +468,8 @@ pub(crate) async fn capture_composer_screens(
 /// Explicit user permission request, using the same independent TCC principal
 /// as capture. A successful request does not imply that the user granted it.
 #[cfg(all(target_os = "macos", feature = "tauri-runtime"))]
-pub(crate) async fn request_composer_screen_permission() -> Result<(), BackendError> {
+#[codeg_macros::boxed_async]
+pub async fn request_composer_screen_permission() -> Result<(), BackendError> {
     let helper = helper_to_run().await?;
     ask_for_permission(&helper, OsPermission::ScreenRecording)
         .await
