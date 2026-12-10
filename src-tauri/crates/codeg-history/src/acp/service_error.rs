@@ -221,12 +221,17 @@ fn agent_error_code_in_text(text: &str, remaining: usize) -> Option<String> {
     }
     // ACP's Display can prefix the body and append another JSON value.
     // Read one value, not the whole suffix, so metadata cannot hide the code.
+    // A value that carries no code must not stop the search either: codex
+    // appends its retry metadata (`codexErrorInfo`, `turnId`, …) as JSON to
+    // a provider error whose actionable advice is in the text before it.
     if let Some(start) = text.find('{') {
         if let Some(Ok(value)) = serde_json::Deserializer::from_str(&text[start..])
             .into_iter::<Value>()
             .next()
         {
-            return agent_error_code_in_value(&value, remaining - 1);
+            if let Some(code) = agent_error_code_in_value(&value, remaining - 1) {
+                return Some(code);
+            }
         }
     }
     if is_stream_disconnect_error(text) {
@@ -897,6 +902,29 @@ mod tests {
                 "approval refusal must not enter ordinary auto-continuation: {text}"
             );
         }
+    }
+
+    /// codex appends its retry metadata as pretty JSON to a provider error.
+    /// That value carries no `error.code`, so it must not hide the turn-limit
+    /// advice that sits in the text before it — otherwise the main-session
+    /// recovery worker never sees the code and the turn is left to fail.
+    #[test]
+    fn appended_retry_metadata_does_not_hide_turn_limit_advice() {
+        const RELAY: &str = "unexpected status 502 Bad Gateway: All route credentials failed for codex: omniai: 当前会话模型已回复 100 轮，达到上限。Codex 请输入 /compact 压缩上下文后继续，或输入 /new 新开会话；其他客户端请新建对话。This conversation has reached 100 model turns. Run /compact to continue with a summarized context, or /new to start a new session., url: http://127.0.0.1:29527/v1/responses";
+        let with_metadata = format!(
+            "{RELAY}: {{\n  \"codexErrorInfo\": {{\n    \"httpStatusCode\": 502\n  }},\n  \"turnId\": \"turn-1\"\n}}"
+        );
+        assert_eq!(
+            agent_error_code(RELAY).as_deref(),
+            Some("session_turn_limit_exceeded")
+        );
+        assert_eq!(
+            agent_error_code(&with_metadata).as_deref(),
+            Some("session_turn_limit_exceeded")
+        );
+        // A code inside the appended JSON still wins over the text advice.
+        let with_code = format!("{RELAY}: {{\"error\":{{\"code\":\"custom_code\"}}}}");
+        assert_eq!(agent_error_code(&with_code).as_deref(), Some("custom_code"));
     }
 
     #[test]
