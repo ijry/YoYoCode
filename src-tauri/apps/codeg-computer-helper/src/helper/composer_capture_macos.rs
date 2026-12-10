@@ -111,7 +111,7 @@ pub(super) fn capture(
 }
 
 fn capture_inner(excluded_window_ids: &[u64]) -> Result<Vec<ComposerCapturedMonitor>, HelperError> {
-    if !codeg_protocol::computer::tcc::screen_recording_granted() {
+    if !crate::tcc::screen_recording_granted() {
         return Err(HelperError::permission_missing(
             OsPermission::ScreenRecording,
         ));
@@ -131,7 +131,7 @@ fn capture_inner(excluded_window_ids: &[u64]) -> Result<Vec<ComposerCapturedMoni
         } else {
             // SAFETY: synchronous capture on older macOS; returns +1 or null.
             let raw_image = unsafe { CGDisplayCreateImage(display_id) };
-            if raw_image.is_null() && !codeg_protocol::computer::tcc::screen_recording_granted() {
+            if raw_image.is_null() && !crate::tcc::screen_recording_granted() {
                 return Err(HelperError::permission_missing(
                     OsPermission::ScreenRecording,
                 ));

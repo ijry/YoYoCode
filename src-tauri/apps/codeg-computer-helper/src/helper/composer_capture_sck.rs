@@ -258,7 +258,7 @@ unsafe fn capture_error(error: *mut NSError, operation: &str) -> HelperError {
     // SCStreamErrorDomain / userDeclined (-3801) is explicit permission denial;
     // recheck preflight as well to catch revocation after the initial check.
     if (error.domain().to_string() == "SCStreamErrorDomain" && error.code() == -3801)
-        || !codeg_protocol::computer::tcc::screen_recording_granted()
+        || !crate::tcc::screen_recording_granted()
     {
         return HelperError::permission_missing(OsPermission::ScreenRecording);
     }
