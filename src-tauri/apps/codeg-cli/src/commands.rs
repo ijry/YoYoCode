@@ -264,8 +264,13 @@ pub async fn open(global: &GlobalArgs, args: &OpenArgs, env: &Env) -> i32 {
             ),
         );
     }
-    if let Err(message) =
-        open_url(&format!("{}://open", crate::url_scheme::SCHEME), global.verbose, &out, deadline).await
+    if let Err(message) = open_url(
+        &format!("{}://open", codeg_protocol::url_scheme::SCHEME),
+        global.verbose,
+        &out,
+        deadline,
+    )
+    .await
     {
         return fail(
             &out,
@@ -379,7 +384,7 @@ async fn open_url(url: &str, verbose: bool, out: &Output, deadline: Instant) -> 
             Err(_) => Ok(()),
             Ok(Err(e)) => Err(format!(
                 "cannot open {}://open: {e}",
-                crate::url_scheme::SCHEME
+                codeg_protocol::url_scheme::SCHEME
             )),
             Ok(Ok(result)) => result,
         }
