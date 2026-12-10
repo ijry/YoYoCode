@@ -31,6 +31,25 @@ PLUS 指本仓库相对上游 [spacering-net/codeg](https://github.com/spacering
    `scripts/apply-plus-identity.mjs` 与下文「PLUS 产品身份」。
 3. **每个本地 commit 登记到下表**：同步冲突时逐条核对"这个差异还要不要"。
 
+## 0.53.0 上游同步（2026-12-09）
+
+- 合并准确上游标签 `v0.53.0`，沿用其 14-member Cargo workspace，保留 PLUS
+  自研能力，不以较新的 `upstream/main` 代替本次版本。
+- `apps/codeg-{cli,mcp,computer-helper}` 为独立程序包；实际发布二进制仍为
+  `yoyo-cli`、`yoyocode-mcp`、`codeg-computer-helper`，服务器仍为
+  `yoyocode-server`。品牌、签名、更新地址继续在发布构建期注入。
+- 队列自治发送、暂停/恢复、一次性定时发送、模型切换历史、授权中断恢复与
+  漫剧媒体功能迁入对应核心/ACP/work/personal-agent crate。共享模型、诊断
+  脱敏、时间线投影、分页和 compact 策略下沉，避免反向 crate 依赖。
+- 截图缓存/分块收集器由 helper 库共享，原生 macOS 捕获仍只在 helper 的
+  `exec` feature 下编译；不因拆包而把原生屏幕捕获链接进主应用。
+- 保留 `.yoyocode`、`YOYOCODE_HOME`、数据库及 WAL/SHM 的旧路径迁移，写入
+  `yoyocode://` 并继续读取旧 `codeg://` 链接。保留取消平铺的路由状态修复。
+- `Cargo.lock` 保留上游已有依赖的精确版本，仅补入本地功能依赖；
+  `sherpa-onnx` 精确锁定 `2.0.1`，与 CI 下载的原生语音库 ABI 一致。
+- 前端 TypeScript 与 Tailwind 扫描不进入本机链接的独立 `mcode-app`；不改动
+  链接目标仓库。平铺、队列、模型切换及漫剧的本地回归测试继续保留。
+
 ## 补丁台账
 
 | commit | 主题 | 冲突面 | 何时可删 | 说明 |

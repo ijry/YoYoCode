@@ -100,8 +100,7 @@ async fn save_draft(db: &DatabaseConnection, id: &str, draft_json: &str) {
 }
 
 fn draft_with_text(text: &str) -> String {
-    serde_json::json!({"blocks":[{"type":"text","text":text}],"displayText":text})
-        .to_string()
+    serde_json::json!({"blocks":[{"type":"text","text":text}],"displayText":text}).to_string()
 }
 
 #[tokio::test]
@@ -134,7 +133,7 @@ async fn a_failed_turn_auto_resumes_when_the_queued_head_is_a_continue_instructi
 #[tokio::test]
 async fn an_approval_review_limit_cannot_be_resumed_by_a_prequeued_continue() {
     for error in [
-        include_str!("../../../tests/fixtures/codex/approval-review-turn-limit.txt").trim().to_string(),
+        include_str!("../../../../../tests/fixtures/codex/approval-review-turn-limit.txt").trim().to_string(),
         r#"{"error":{"code":"approval_review_turn_limit_exceeded","message":"The command was not executed."}}"#.to_string(),
     ] {
         let db = test_helpers::fresh_in_memory_db().await;
@@ -318,7 +317,10 @@ async fn a_direct_prompt_is_admitted_through_the_pause() {
     save_one(&db.conn, "B").await;
 
     let direct = begin(&db.conn, None).await;
-    assert!(direct.pause_lifted, "admission must report the lifted pause");
+    assert!(
+        direct.pause_lifted,
+        "admission must report the lifted pause"
+    );
     let state = get_state(&db.conn, "42").await.unwrap();
     assert_eq!(state.status, "open");
     assert_eq!(
@@ -339,10 +341,7 @@ async fn a_direct_prompt_is_admitted_through_the_pause() {
         .await
         .unwrap();
     assert_eq!(state.status, "paused");
-    assert_eq!(
-        state.failed_attempt_id.as_deref(),
-        Some(direct.id.as_str())
-    );
+    assert_eq!(state.failed_attempt_id.as_deref(), Some(direct.id.as_str()));
 
     // Its success opens the queue for the rows already waiting.
     request_continue(&db.conn, "42", &direct.id).await.unwrap();
@@ -503,12 +502,10 @@ async fn release_hold_clears_the_park_and_conflicts_without_one() {
         .unwrap();
     let state = release_hold(&db.conn, "42").await.unwrap();
     assert!(state.hold.is_none());
-    assert!(
-        message_queue_service::claim_next(&db.conn, "42", "claim-B")
-            .await
-            .unwrap()
-            .is_some()
-    );
+    assert!(message_queue_service::claim_next(&db.conn, "42", "claim-B")
+        .await
+        .unwrap()
+        .is_some());
     assert!(
         release_hold(&db.conn, "42").await.is_err(),
         "a second release has nothing to lift"

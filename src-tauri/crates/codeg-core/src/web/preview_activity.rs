@@ -1,8 +1,8 @@
 //! Bounded semantic adapter for list previews. Never retains tool payloads.
 use super::preview_projection::{PreviewFragment, PreviewProjection};
 use crate::acp::{
+    types::AcpEvent,
     types::{ConnectionStatus, DelegationResultSummary},
-    AcpEvent,
 };
 use crate::models::message::{ContentBlock, TurnRole};
 use std::collections::{HashMap, HashSet};
@@ -30,7 +30,7 @@ fn bounded_insert<K: Eq + std::hash::Hash + Clone, V>(map: &mut HashMap<K, V>, k
 
 fn summary(text: &str) -> String {
     // Redact BEFORE truncation, so a credential cannot straddle the retained edge.
-    crate::acp::stderr_tail::sanitize_diagnostic(text)
+    codeg_history::acp::stderr_tail::sanitize_diagnostic(text)
         .chars()
         .filter(|c| !c.is_control())
         .take(72)
@@ -476,7 +476,7 @@ impl PreviewActivity {
                                 let key = (id, format!("bg:{}:{index}", turn.id));
                                 let offset = self.progress.get(&key).copied().unwrap_or(0);
                                 if text.len() > offset {
-                                    let delta = text.get(offset..).unwrap_or(text);
+                                    let delta = text.get(offset..).unwrap_or(text.as_str());
                                     let kind = if matches!(block, ContentBlock::Thinking { .. }) {
                                         "thinking"
                                     } else {
@@ -513,7 +513,7 @@ impl PreviewActivity {
                                 p,
                                 id,
                                 tool_use_id.as_deref().unwrap_or(&turn.id),
-                                Some(tool_name),
+                                Some(tool_name.as_str()),
                                 status.as_deref(),
                             ),
                             _ => {}

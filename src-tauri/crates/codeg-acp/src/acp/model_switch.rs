@@ -1,13 +1,13 @@
 //! Explicit model selection journal and timeline projection.
 
 use crate::acp::connection::SetterOutcome;
+use crate::acp::emit::emit_with_state;
 use crate::acp::types::{SessionConfigKindInfo, SessionConfigOptionInfo};
 use crate::acp::{AcpEvent, SessionState};
 use crate::db::{error::DbError, service::model_switch_service as journal};
-use crate::models::{ContentBlock, MessageTurn, ModelSwitchInfo, ModelSwitchStatus, TurnRole};
-use crate::web::event_bridge::{emit_with_state, EventEmitter};
+use crate::models::{ModelSwitchInfo, ModelSwitchStatus, TurnRole};
+use crate::web::event_bridge::EventEmitter;
 use chrono::{DateTime, Utc};
-use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use tokio::sync::{Mutex, RwLock};
 
@@ -278,7 +278,7 @@ impl ModelSwitchJournal {
         if state.read().await.model_switch_after_turn_id.is_none() {
             if let Some(cid) = cid {
                 let (detail, _) =
-                    crate::commands::conversations::get_folder_conversation_core(&self.db, cid)
+                    crate::commands::conversation_ops::get_folder_conversation_core(&self.db, cid)
                         .await
                         .map_err(|error| DbError::Validation(error.to_string()))?;
                 if let Some(turn) = detail
@@ -327,104 +327,8 @@ pub(crate) async fn acknowledged(
     Ok(())
 }
 
-/// Slot after a complete user round. Native transcript order is authoritative;
-/// timestamps only locate a round when the live prompt id is not persisted.
-fn slot(turns: &[MessageTurn], record: &ModelSwitchInfo) -> usize {
-    let anchor = record
-        .after_turn_id
-        .as_ref()
-        .and_then(|id| {
-            turns
-                .iter()
-                .position(|turn| &turn.id == id || turn.agent_message_id.as_ref() == Some(id))
-        })
-        .or_else(|| {
-            record.after_turn_started_at.and_then(|at| {
-                turns.iter().position(|turn| {
-                    matches!(turn.role, TurnRole::User)
-                        && turn.timestamp >= at
-                        && turn.timestamp <= record.created_at
-                })
-            })
-        });
-    if let Some(anchor) = anchor {
-        return turns
-            .iter()
-            .enumerate()
-            .skip(anchor + 1)
-            .find(|(_, turn)| matches!(turn.role, TurnRole::User))
-            .map_or(turns.len(), |(index, _)| index);
-    }
-    turns
-        .iter()
-        .position(|turn| matches!(turn.role, TurnRole::User) && turn.timestamp > record.created_at)
-        .unwrap_or(turns.len())
-}
-
-pub(crate) fn fork_record_ids(turns: &[MessageTurn], boundary: Option<&str>) -> Vec<String> {
-    let end = boundary
-        .and_then(|id| turns.iter().position(|turn| turn.id == id))
-        .map_or(turns.len(), |index| index + 1);
-    turns[..end]
-        .iter()
-        .flat_map(|turn| {
-            turn.blocks.iter().filter_map(|block| match block {
-                ContentBlock::ModelSwitch { record } => Some(record.id.clone()),
-                _ => None,
-            })
-        })
-        .collect()
-}
-
-pub fn inject(turns: &mut Vec<MessageTurn>, records: &[ModelSwitchInfo]) {
-    let mut records: Vec<_> = records
-        .iter()
-        .cloned()
-        .chain(turns.iter().flat_map(|turn| {
-            turn.blocks.iter().filter_map(|block| match block {
-                ContentBlock::ModelSwitch { record } => Some(record.clone()),
-                _ => None,
-            })
-        }))
-        .collect();
-    turns.retain(|turn| {
-        !turn
-            .blocks
-            .iter()
-            .any(|block| matches!(block, ContentBlock::ModelSwitch { .. }))
-    });
-    records.sort_by(|a, b| {
-        (a.created_at, &a.connection_id, a.sequence, &a.id).cmp(&(
-            b.created_at,
-            &b.connection_id,
-            b.sequence,
-            &b.id,
-        ))
-    });
-    let mut seen = HashSet::new();
-    let mut slots: BTreeMap<usize, Vec<ModelSwitchInfo>> = BTreeMap::new();
-    for record in records {
-        if seen.insert(record.id.clone()) {
-            slots.entry(slot(turns, &record)).or_default().push(record);
-        }
-    }
-    for (index, records) in slots.into_iter().rev() {
-        turns.splice(
-            index..index,
-            records.into_iter().map(|record| MessageTurn {
-                id: format!("model-switch-{}", record.id),
-                role: TurnRole::System,
-                timestamp: record.created_at,
-                blocks: vec![ContentBlock::ModelSwitch { record }],
-                usage: None,
-                duration_ms: None,
-                model: None,
-                completed_at: None,
-                agent_message_id: None,
-            }),
-        );
-    }
-}
+pub(crate) use codeg_core::acp::model_switch_projection::fork_record_ids;
+pub use codeg_core::acp::model_switch_projection::inject;
 
 #[cfg(test)]
 mod tests {
@@ -765,15 +669,16 @@ mod tests {
             .await
             .unwrap();
         let (detail, _) =
-            crate::commands::conversations::get_folder_conversation_core(&db.conn, cid)
+            crate::commands::conversation_ops::get_folder_conversation_core(&db.conn, cid)
                 .await
                 .unwrap();
         assert_eq!(detail.turns.len(), 2);
         assert_eq!(detail.summary.message_count, 0);
-        let page =
-            crate::commands::conversations::get_folder_conversation_turns_core(&db.conn, cid, 2, 1)
-                .await
-                .unwrap();
+        let page = crate::commands::conversation_ops::get_folder_conversation_turns_core(
+            &db.conn, cid, 2, 1,
+        )
+        .await
+        .unwrap();
         assert_eq!(page.turns_total, 2);
         // Pages align to a whole user round. With metadata only, that is
         // the start of the timeline, even when the requested limit is one.

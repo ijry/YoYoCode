@@ -42,7 +42,7 @@ pub async fn append(
             .do_nothing()
             .to_owned(),
     )
-    .do_nothing()
+    .try_insert()
     .exec(conn)
     .await?;
     Ok(())
@@ -180,7 +180,7 @@ pub async fn copy_to_fork<C: ConnectionTrait>(
                 .do_nothing()
                 .to_owned(),
         )
-        .do_nothing()
+        .try_insert()
         .exec(conn)
         .await?;
     }

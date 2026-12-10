@@ -324,7 +324,15 @@ async fn run_task(
     adapter: Box<dyn MediaProvider>,
     req: GenerationRequest,
 ) {
-    run_task_with_tools(conn, emitter, task_id, adapter, req, &super::media_tools::HOST_TOOLS).await;
+    run_task_with_tools(
+        conn,
+        emitter,
+        task_id,
+        adapter,
+        req,
+        &super::media_tools::HOST_TOOLS,
+    )
+    .await;
 }
 
 async fn run_task_with_tools(
@@ -412,7 +420,13 @@ async fn run_task_with_tools(
         }
     } else {
         if let Err(error) = tools.check(adapter.kind()).await {
-            fail_task(&conn, &emitter, task_id, &GenerationError::new(error.kind(), error.to_string())).await;
+            fail_task(
+                &conn,
+                &emitter,
+                task_id,
+                &GenerationError::new(error.kind(), error.to_string()),
+            )
+            .await;
             return;
         }
         // Persist before contacting the vendor: a crash during submission is
@@ -603,7 +617,9 @@ pub(super) async fn fail_task(
                 emit_task(emitter, folder_id, task_id);
             }
         }
-        Err(error) => tracing::error!(task_id, %error, "cannot record comic generation failure"),
+        Err(error) => {
+            tracing::error!(target: "codeg_lib::comic::task", task_id, %error, "cannot record comic generation failure")
+        }
         _ => {}
     }
 }
@@ -1207,7 +1223,9 @@ mod tests {
 
     #[async_trait::async_trait]
     impl MediaProvider for CountSubmissions {
-        fn kind(&self) -> MediaKind { MediaKind::Tts }
+        fn kind(&self) -> MediaKind {
+            MediaKind::Tts
+        }
         fn capabilities(&self) -> provider::capabilities::MediaCapabilities {
             provider::capabilities::describe(MediaKind::Tts, &json!({}))
         }
@@ -1215,7 +1233,11 @@ mod tests {
             self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Err(GenerationError::new("network", "test submission"))
         }
-        async fn poll(&self, _: &Value, _: &GenerationRequest) -> Result<PollState, GenerationError> {
+        async fn poll(
+            &self,
+            _: &Value,
+            _: &GenerationRequest,
+        ) -> Result<PollState, GenerationError> {
             unreachable!("failed submission cannot poll")
         }
     }
@@ -1227,11 +1249,28 @@ mod tests {
         project(dir.path());
         let folder = seed_folder(&db, &dir.path().to_string_lossy()).await;
         let id = seed_speech_task(&db.conn, folder).await;
-        comic_generation_task::ActiveModel { id: Set(id), status: Set("queued".into()), ..Default::default() }
-            .update(&db.conn).await.unwrap();
+        comic_generation_task::ActiveModel {
+            id: Set(id),
+            status: Set("queued".into()),
+            ..Default::default()
+        }
+        .update(&db.conn)
+        .await
+        .unwrap();
         let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let tools = super::super::media_tools::MediaTools { ffmpeg: "codeg-missing-ffmpeg-test", ffprobe: "codeg-missing-ffprobe-test" };
-        run_task_with_tools(db.conn.clone(), EventEmitter::Noop, id, Box::new(CountSubmissions(calls.clone())), GenerationRequest::default(), &tools).await;
+        let tools = super::super::media_tools::MediaTools {
+            ffmpeg: "codeg-missing-ffmpeg-test",
+            ffprobe: "codeg-missing-ffprobe-test",
+        };
+        run_task_with_tools(
+            db.conn.clone(),
+            EventEmitter::Noop,
+            id,
+            Box::new(CountSubmissions(calls.clone())),
+            GenerationRequest::default(),
+            &tools,
+        )
+        .await;
         assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
         let view = check_task(&db.conn, id, 0).await.unwrap();
         assert_eq!(view.status, "failed");

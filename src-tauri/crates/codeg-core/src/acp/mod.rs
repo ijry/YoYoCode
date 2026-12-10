@@ -2,6 +2,7 @@
 
 pub mod binary_lookup;
 pub mod codex_model_catalog;
+pub mod compact;
 pub mod custom_registry;
 pub mod delegation;
 pub mod delegation_shape;
@@ -9,6 +10,7 @@ pub mod error;
 pub mod feedback;
 pub mod generation_paths;
 pub mod internal_bus;
+pub mod model_switch_projection;
 pub mod pending_permission;
 pub mod plan_approval;
 pub mod provider_models;

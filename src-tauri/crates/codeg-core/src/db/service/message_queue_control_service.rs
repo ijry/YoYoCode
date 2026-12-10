@@ -37,15 +37,31 @@ pub const HOLD_MANUAL_PAUSE: &str = "manual_pause";
 /// （>120 字符或换行）更可能是任务说明书而不是一句「接着干」，宁可不放行 ——
 /// 放错了就是把一条被暂停保护的队列悄悄排空。
 const CONTINUE_INSTRUCTION_PREFIXES: [&str; 25] = [
-    "继续", "繼續", "接着", "接著",
-    "continue", "resume", "carry on", "go on",
-    "続行", "続け", "続き",
-    "계속", "이어서",
-    "continúa", "continuar", "sigue",
-    "fortsetzen", "weiter",
-    "continuez", "reprend",
-    "continua", "retoma",
-    "متابعة", "تابع", "استمر",
+    "继续",
+    "繼續",
+    "接着",
+    "接著",
+    "continue",
+    "resume",
+    "carry on",
+    "go on",
+    "続行",
+    "続け",
+    "続き",
+    "계속",
+    "이어서",
+    "continúa",
+    "continuar",
+    "sigue",
+    "fortsetzen",
+    "weiter",
+    "continuez",
+    "reprend",
+    "continua",
+    "retoma",
+    "متابعة",
+    "تابع",
+    "استمر",
 ];
 
 pub(crate) fn is_continue_instruction(raw: &str) -> bool {
@@ -91,7 +107,7 @@ async fn next_pending_is_continue<C: ConnectionTrait>(
     owner: &str,
 ) -> Result<bool, DbError> {
     let row = conn
-        .query_one(statement(
+        .query_one_raw(statement(
             "SELECT draft_json FROM message_queue_item WHERE owner_id=? AND delivery_state='pending' AND (scheduled_at IS NULL OR scheduled_at<=?) ORDER BY sort_order ASC, id ASC LIMIT 1",
             vec![owner.into(), Utc::now().to_rfc3339().into()],
         ))
@@ -136,7 +152,7 @@ fn statement(sql: &str, values: Vec<sea_orm::Value>) -> Statement {
 
 async fn write_transaction(conn: &DatabaseConnection) -> Result<DatabaseTransaction, DbError> {
     let txn = conn.begin().await?;
-    txn.execute(statement(
+    txn.execute_raw(statement(
         "UPDATE message_queue_state SET revision=revision WHERE owner_id=''",
         vec![],
     ))
@@ -145,7 +161,7 @@ async fn write_transaction(conn: &DatabaseConnection) -> Result<DatabaseTransact
 }
 
 async fn state_on<C: ConnectionTrait>(conn: &C, owner: &str) -> Result<MessageQueueState, DbError> {
-    match conn.query_one(statement(
+    match conn.query_one_raw(statement(
         "SELECT owner_id,status,active_attempt_id,failed_attempt_id,error,hold,revision FROM message_queue_state WHERE owner_id=?",
         vec![owner.into()],
     )).await? {
@@ -213,11 +229,11 @@ pub async fn begin_attempt(
     }
     let id = uuid::Uuid::new_v4().to_string();
     let now = Utc::now().to_rfc3339();
-    txn.execute(statement(
+    txn.execute_raw(statement(
         "INSERT INTO message_queue_attempt (id,owner_id,connection_id,message_id,draft_json,recovery_of,status,created_at) VALUES (?,?,?,?,?,?,'active',?)",
         vec![id.clone().into(), owner.into(), connection.into(), message.into(), draft_json.into(), recovery_of.into(), now.clone().into()],
     )).await?;
-    txn.execute(statement(
+    txn.execute_raw(statement(
         "INSERT INTO message_queue_state (owner_id,status,active_attempt_id,failed_attempt_id,error,revision,updated_at) VALUES (?,?,?,?,?,1,?)
          ON CONFLICT(owner_id) DO UPDATE SET status=excluded.status,active_attempt_id=excluded.active_attempt_id,revision=message_queue_state.revision+1,updated_at=excluded.updated_at",
         vec![owner.into(), (if recovery_of.is_some() { "resuming" } else { "open" }).into(), id.clone().into(), state.failed_attempt_id.into(), state.error.into(), now.into()],
@@ -242,7 +258,7 @@ pub async fn complete_attempt(
         return Ok(state);
     }
     let attempt = txn
-        .query_one(statement(
+        .query_one_raw(statement(
             "SELECT recovery_of FROM message_queue_attempt WHERE id=?",
             vec![completion.attempt_id.clone().into()],
         ))
@@ -254,11 +270,11 @@ pub async fn complete_attempt(
     let approval_blocked = completion
         .error
         .as_deref()
-        .and_then(crate::acp::service_error::agent_error_code)
+        .and_then(codeg_history::acp::service_error::agent_error_code)
         .as_deref()
-        == Some(crate::acp::service_error::APPROVAL_REVIEW_TURN_LIMIT_CODE);
-    let open = completion.success
-        || (!approval_blocked && completion.cancelled && recovery_of.is_none());
+        == Some(codeg_history::acp::service_error::APPROVAL_REVIEW_TURN_LIMIT_CODE);
+    let open =
+        completion.success || (!approval_blocked && completion.cancelled && recovery_of.is_none());
     let result_status = if completion.success {
         "completed"
     } else if completion.cancelled {
@@ -266,7 +282,7 @@ pub async fn complete_attempt(
     } else {
         "failed"
     };
-    txn.execute(statement(
+    txn.execute_raw(statement(
         "UPDATE message_queue_attempt SET status=?,completed_at=? WHERE id=? AND status='active'",
         vec![
             result_status.into(),
@@ -283,7 +299,7 @@ pub async fn complete_attempt(
         None
     } else if completion.user_cancelled && recovery_of.is_none() {
         let pending = txn
-            .query_one(statement(
+            .query_one_raw(statement(
                 "SELECT COUNT(*) AS n FROM message_queue_item WHERE owner_id=? AND delivery_state='pending'",
                 vec![completion.owner_id.clone().into()],
             ))
@@ -312,7 +328,7 @@ pub async fn complete_attempt(
             .unwrap_or(false);
     let open = open || auto_resumed;
     let hold = if auto_resumed { None } else { hold };
-    txn.execute(statement(
+    txn.execute_raw(statement(
         "UPDATE message_queue_state SET status=?,active_attempt_id=NULL,failed_attempt_id=?,error=?,hold=?,revision=revision+1,updated_at=? WHERE owner_id=? AND active_attempt_id=?",
         vec![(if open { "open" } else { "paused" }).into(),
             (if open { None } else { recovery_of.or(Some(completion.attempt_id.clone())) }).into(),
@@ -330,8 +346,8 @@ pub async fn abort_admission(
     attempt: &QueueTurnAttempt,
 ) -> Result<(), DbError> {
     let txn = write_transaction(conn).await?;
-    txn.execute(statement("UPDATE message_queue_attempt SET status='not_sent',completed_at=? WHERE id=? AND status='active'", vec![Utc::now().to_rfc3339().into(), attempt.id.clone().into()])).await?;
-    txn.execute(statement(
+    txn.execute_raw(statement("UPDATE message_queue_attempt SET status='not_sent',completed_at=? WHERE id=? AND status='active'", vec![Utc::now().to_rfc3339().into(), attempt.id.clone().into()])).await?;
+    txn.execute_raw(statement(
         "UPDATE message_queue_state SET status=?,active_attempt_id=NULL,revision=revision+1 WHERE owner_id=? AND active_attempt_id=?",
         vec![(if attempt.recovery_of.is_some() { "resume_requested" } else { "open" }).into(), attempt.owner_id.clone().into(), attempt.id.clone().into()],
     )).await?;
@@ -344,7 +360,7 @@ pub async fn request_continue(
     owner: &str,
     failed: &str,
 ) -> Result<MessageQueueState, DbError> {
-    let updated = conn.execute(statement(
+    let updated = conn.execute_raw(statement(
         "UPDATE message_queue_state SET status='resume_requested',revision=revision+1,updated_at=? WHERE owner_id=? AND status='paused' AND active_attempt_id IS NULL AND failed_attempt_id=?",
         vec![Utc::now().to_rfc3339().into(), owner.into(), failed.into()],
     )).await?;
@@ -374,7 +390,7 @@ pub async fn pause_queue(
     }
 
     let now = Utc::now().to_rfc3339();
-    txn.execute(statement(
+    txn.execute_raw(statement(
         "INSERT INTO message_queue_state (owner_id,status,active_attempt_id,failed_attempt_id,error,hold,revision,updated_at) VALUES (?,?,?,?,?,?,1,?) ON CONFLICT(owner_id) DO UPDATE SET hold=excluded.hold,revision=message_queue_state.revision+1,updated_at=excluded.updated_at",
         vec![
             owner.into(),
@@ -398,7 +414,7 @@ pub async fn release_hold(
     conn: &DatabaseConnection,
     owner: &str,
 ) -> Result<MessageQueueState, DbError> {
-    let updated = conn.execute(statement(
+    let updated = conn.execute_raw(statement(
         "UPDATE message_queue_state SET hold=NULL,revision=revision+1,updated_at=? WHERE owner_id=? AND hold IS NOT NULL",
         vec![Utc::now().to_rfc3339().into(), owner.into()],
     )).await?;
@@ -409,17 +425,17 @@ pub async fn release_hold(
 }
 
 pub async fn pending_recoveries(conn: &DatabaseConnection) -> Result<Vec<String>, DbError> {
-    let rows = conn.query_all(statement("SELECT owner_id FROM message_queue_state WHERE status='resume_requested' AND active_attempt_id IS NULL", vec![])).await?;
+    let rows = conn.query_all_raw(statement("SELECT owner_id FROM message_queue_state WHERE status='resume_requested' AND active_attempt_id IS NULL", vec![])).await?;
     rows.into_iter()
         .map(|row| row.try_get("", "owner_id").map_err(DbError::from))
         .collect()
 }
 
 pub async fn recover_interrupted_attempts(conn: &DatabaseConnection) -> Result<(), DbError> {
-    conn.execute(statement(
+    conn.execute_raw(statement(
         "UPDATE message_queue_state SET status='paused',failed_attempt_id=COALESCE(failed_attempt_id,active_attempt_id),active_attempt_id=NULL,error='previous task was interrupted before its result was confirmed',revision=revision+1 WHERE active_attempt_id IS NOT NULL", vec![],
     )).await?;
-    conn.execute(statement("UPDATE message_queue_attempt SET status='interrupted',completed_at=? WHERE status='active'", vec![Utc::now().to_rfc3339().into()])).await?;
+    conn.execute_raw(statement("UPDATE message_queue_attempt SET status='interrupted',completed_at=? WHERE status='active'", vec![Utc::now().to_rfc3339().into()])).await?;
     Ok(())
 }
 

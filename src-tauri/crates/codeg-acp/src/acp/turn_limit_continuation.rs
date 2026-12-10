@@ -1107,6 +1107,102 @@ mod tests {
         })).unwrap()
     }
 
+    async fn wait_for_recovery_item(
+        db: &AppDatabase,
+        owner: &str,
+        item_id: &str,
+    ) -> crate::models::MessageQueueItem {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let items = message_queue_service::list(&db.conn, owner).await.unwrap();
+                if let Some(item) = items.into_iter().find(|item| item.id == item_id) {
+                    return item;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("recovery queue item {item_id} was not queued"))
+    }
+
+    async fn fail_recovery_attempt(
+        db: &AppDatabase,
+        owner: &str,
+        connection: &str,
+        item: &crate::models::MessageQueueItem,
+        error: &str,
+    ) {
+        use crate::db::service::message_queue_control_service as control;
+
+        let state = control::get_state(&db.conn, owner).await.unwrap();
+        assert_eq!(state.status, "resume_requested");
+        let failed_attempt_id = state
+            .failed_attempt_id
+            .expect("the recovery must reference the failed user attempt");
+        let claim = message_queue_service::claim_item(
+            &db.conn,
+            owner,
+            &item.id,
+            &format!("test-claim-{}", item.id),
+        )
+        .await
+        .unwrap()
+        .expect("the recovery item must be claimable");
+        message_queue_service::mark_sending(&db.conn, &claim)
+            .await
+            .unwrap();
+        message_queue_service::acknowledge(&db.conn, &claim)
+            .await
+            .unwrap();
+        let attempt = control::begin_attempt(
+            &db.conn,
+            owner,
+            connection,
+            &item.id,
+            &item.draft_json,
+            Some(&failed_attempt_id),
+        )
+        .await
+        .unwrap();
+        let state = control::complete_attempt(
+            &db.conn,
+            &control::QueueTurnCompletion {
+                attempt_id: attempt.id,
+                owner_id: owner.into(),
+                success: false,
+                cancelled: false,
+                user_cancelled: false,
+                error: Some(error.into()),
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(state.status, "paused");
+    }
+
+    async fn fail_manual_follow_up(db: &AppDatabase, owner: &str, connection: &str, error: &str) {
+        use crate::db::service::message_queue_control_service as control;
+
+        let attempt =
+            control::begin_attempt(&db.conn, owner, connection, "user-follow-up", "{}", None)
+                .await
+                .unwrap();
+        let state = control::complete_attempt(
+            &db.conn,
+            &control::QueueTurnCompletion {
+                attempt_id: attempt.id,
+                owner_id: owner.into(),
+                success: false,
+                cancelled: false,
+                user_cancelled: false,
+                error: Some(error.into()),
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(state.status, "paused");
+    }
+
     #[test]
     fn terminal_session_failure_requests_recovery_with_the_live_selection() {
         let (tx, mut rx) = mpsc::unbounded_channel();
@@ -1879,7 +1975,9 @@ mod tests {
             .await;
         assert_eq!(config.mode().await, TurnLimitContinuationMode::Compact);
         assert_eq!(config.rate_limit().await, rate_limit);
-        config.set_rate_limit(RateLimitContinuationConfig::default()).await;
+        config
+            .set_rate_limit(RateLimitContinuationConfig::default())
+            .await;
         assert_eq!(
             config.snapshot().await,
             TurnLimitContinuationConfig {
@@ -1977,7 +2075,8 @@ mod tests {
             bus,
             config,
         ));
-        for ms in [1_u64, 2, 3] {
+        let mut queued_ids = Vec::new();
+        for ms in 1_u64..=3 {
             tx.send(ContinuationRequest {
                 kind: ContinuationKind::StreamDisconnect,
                 conversation_id: cid,
@@ -1991,16 +2090,50 @@ mod tests {
                 emitter: emitter.clone(),
             })
             .unwrap();
+
+            if ms < 3 {
+                let item_id = format!("system:turn-limit-continue:{cid}:{ms}");
+                let item = wait_for_recovery_item(&db, &owner, &item_id).await;
+                queued_ids.push(item.id.clone());
+                fail_recovery_attempt(
+                    &db,
+                    &owner,
+                    "conn-stream",
+                    &item,
+                    "stream disconnected before completion",
+                )
+                .await;
+                // A recovery prompt cannot recursively recover itself. The
+                // next counted failure is a separate manual user follow-up.
+                fail_manual_follow_up(
+                    &db,
+                    &owner,
+                    "conn-stream",
+                    "stream disconnected before completion",
+                )
+                .await;
+            }
         }
         drop(tx);
         task.await.unwrap();
 
+        assert_eq!(
+            queued_ids.len(),
+            2,
+            "the cap must stop the third continuation"
+        );
+        assert!(queued_ids
+            .iter()
+            .all(|id| id.starts_with("system:turn-limit-continue:")));
         let items = message_queue_service::list(&db.conn, &owner).await.unwrap();
-        assert_eq!(items.len(), 2, "the cap must stop the third continuation");
+        assert!(
+            items.is_empty(),
+            "both allowed recoveries were sent; the capped third was not queued"
+        );
         let control = control::get_state(&db.conn, &owner).await.unwrap();
         assert_eq!(
-            control.status, "resume_requested",
-            "auto-continue must resume the paused queue"
+            control.status, "paused",
+            "the cap must leave the failed queue paused"
         );
         let mut saw_cap = false;
         while let Ok(env) = events.try_recv() {
@@ -2047,8 +2180,7 @@ mod tests {
                 cancelled: false,
                 user_cancelled: false,
                 error: Some(
-                    "rate limit exceeded: Upstream rate limit exceeded, please retry later"
-                        .into(),
+                    "rate limit exceeded: Upstream rate limit exceeded, please retry later".into(),
                 ),
             },
         )
@@ -2084,7 +2216,8 @@ mod tests {
             bus,
             config,
         ));
-        for ms in [1_u64, 2, 3] {
+        let mut queued_ids = Vec::new();
+        for ms in 1_u64..=3 {
             tx.send(ContinuationRequest {
                 kind: ContinuationKind::RateLimit,
                 conversation_id: cid,
@@ -2098,20 +2231,51 @@ mod tests {
                 emitter: emitter.clone(),
             })
             .unwrap();
+
+            if ms < 3 {
+                let item_id = format!("system:rate-limit-continue:{cid}:{ms}");
+                let item = wait_for_recovery_item(&db, &owner, &item_id).await;
+                queued_ids.push(item.id.clone());
+                fail_recovery_attempt(
+                    &db,
+                    &owner,
+                    "conn-rate",
+                    &item,
+                    "rate limit exceeded: Upstream rate limit exceeded, please retry later",
+                )
+                .await;
+                // A recovery prompt cannot recursively recover itself. The
+                // next counted failure is a separate manual user follow-up.
+                fail_manual_follow_up(
+                    &db,
+                    &owner,
+                    "conn-rate",
+                    "rate limit exceeded: Upstream rate limit exceeded, please retry later",
+                )
+                .await;
+            }
         }
         drop(tx);
         task.await.unwrap();
 
+        assert_eq!(
+            queued_ids.len(),
+            2,
+            "the cap must stop the third continuation"
+        );
+        assert!(queued_ids
+            .iter()
+            .all(|id| id.starts_with("system:rate-limit-continue:")));
         let items = message_queue_service::list(&db.conn, &owner).await.unwrap();
-        assert_eq!(items.len(), 2, "the cap must stop the third continuation");
         assert!(
-            items
-                .iter()
-                .all(|item| item.id.starts_with("system:rate-limit-continue:")),
-            "rate-limit recovery must use its own stable item ids"
+            items.is_empty(),
+            "both allowed recoveries were sent; the capped third was not queued"
         );
         let control = control::get_state(&db.conn, &owner).await.unwrap();
-        assert_eq!(control.status, "resume_requested");
+        assert_eq!(
+            control.status, "paused",
+            "the cap must leave the failed queue paused"
+        );
         let mut saw_cap = false;
         while let Ok(env) = events.try_recv() {
             if env.channel == TURN_LIMIT_CONTINUATION_RECOVERY_EVENT {

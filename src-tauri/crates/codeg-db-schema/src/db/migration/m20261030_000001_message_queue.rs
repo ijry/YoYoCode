@@ -25,9 +25,21 @@ impl MigrationTrait for Migration {
                             .auto_increment()
                             .primary_key(),
                     )
-                    .col(ColumnDef::new(MessageQueueItem::OwnerId).string().not_null())
-                    .col(ColumnDef::new(MessageQueueItem::ItemUid).string().not_null())
-                    .col(ColumnDef::new(MessageQueueItem::DraftJson).text().not_null())
+                    .col(
+                        ColumnDef::new(MessageQueueItem::OwnerId)
+                            .string()
+                            .not_null(),
+                    )
+                    .col(
+                        ColumnDef::new(MessageQueueItem::ItemUid)
+                            .string()
+                            .not_null(),
+                    )
+                    .col(
+                        ColumnDef::new(MessageQueueItem::DraftJson)
+                            .text()
+                            .not_null(),
+                    )
                     .col(ColumnDef::new(MessageQueueItem::ModeId).string().null())
                     .col(
                         ColumnDef::new(MessageQueueItem::AdoptSendTimeMode)

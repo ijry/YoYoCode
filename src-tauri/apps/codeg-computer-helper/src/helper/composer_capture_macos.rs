@@ -16,7 +16,7 @@
 //! not HDR precision. CoreGraphics converts native channel order, stride and
 //! color space; no assumption is made about the source image's backing bytes.
 
-#![cfg(all(target_os = "macos", feature = "computer-helper"))]
+#![cfg(all(target_os = "macos", feature = "exec"))]
 
 #[path = "composer_capture_sck.rs"]
 mod sck;
@@ -30,11 +30,11 @@ use image::ImageEncoder;
 
 use super::composer_capture_geometry::{valid_rect, window_candidates};
 use super::HelperError;
-use crate::computer::composer_capture::{
+use crate::composer_capture::{
     ComposerCapturedMonitor, MAX_COMPOSER_DISPLAYS, MAX_COMPOSER_PIXELS, MAX_COMPOSER_PNG_BYTES,
 };
-use crate::computer::protocol::{ComposerDisplay, OsPermission};
-use crate::computer::types::Rect;
+use codeg_protocol::computer::protocol::{ComposerDisplay, OsPermission};
+use codeg_protocol::computer::types::Rect;
 
 // CGRect's four contiguous CGFloat values on the supported 64-bit macOS
 // targets. This matches the existing CGDisplayBounds declaration in screen.rs.
@@ -105,13 +105,13 @@ impl Drop for OwnedCg {
 
 pub(super) fn capture(
     excluded_window_ids: &[u64],
-) -> Result<Vec<crate::computer::composer_capture::ComposerCapturedMonitor>, super::HelperError> {
+) -> Result<Vec<crate::composer_capture::ComposerCapturedMonitor>, super::HelperError> {
     // Invoked by helper dispatch's spawn_blocking, never the UI thread.
     objc2::rc::autoreleasepool(|_| capture_inner(excluded_window_ids))
 }
 
 fn capture_inner(excluded_window_ids: &[u64]) -> Result<Vec<ComposerCapturedMonitor>, HelperError> {
-    if !crate::computer::tcc::screen_recording_granted() {
+    if !codeg_protocol::computer::tcc::screen_recording_granted() {
         return Err(HelperError::permission_missing(
             OsPermission::ScreenRecording,
         ));
@@ -131,7 +131,7 @@ fn capture_inner(excluded_window_ids: &[u64]) -> Result<Vec<ComposerCapturedMoni
         } else {
             // SAFETY: synchronous capture on older macOS; returns +1 or null.
             let raw_image = unsafe { CGDisplayCreateImage(display_id) };
-            if raw_image.is_null() && !crate::computer::tcc::screen_recording_granted() {
+            if raw_image.is_null() && !codeg_protocol::computer::tcc::screen_recording_granted() {
                 return Err(HelperError::permission_missing(
                     OsPermission::ScreenRecording,
                 ));

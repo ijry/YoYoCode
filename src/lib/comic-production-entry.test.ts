@@ -96,7 +96,7 @@ describe("bundled comic production entry contract", () => {
     expect(existsSync(skillPath)).toBe(true)
     const skill = readFileSync(skillPath, "utf8")
     const tools = JSON.parse(
-      readFileSync(resolve(root, "src/acp/delegation/tool_schema.json"), "utf8")
+      readFileSync(resolve(root, "apps/codeg-mcp/src/tool_schema.json"), "utf8")
     ) as Array<{ name: string; inputSchema: Schema }>
     const examples = [
       ...skill.matchAll(/\*\*(comic_[a-z_]+)\*\*\n```json\n([\s\S]*?)\n```/g),

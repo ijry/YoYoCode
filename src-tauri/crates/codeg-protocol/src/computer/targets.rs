@@ -2319,7 +2319,7 @@ mod tests {
         let mut vault = window(30, 333, 9, "Vault");
         vault.app = raw_app(30, 333, "com.1password.1password");
         let mut own = window(1, 444, 10, "codeg");
-        own.app = raw_app(1, 444, crate::paths::BUNDLE_IDENTIFIER);
+        own.app = raw_app(1, 444, crate::computer::agent::CODEG_BUNDLE_ID);
         let (listed, _) = table.observe(&[vault, own, window(10, 111, 5, "a")], None);
 
         let blocklist = Blocklist::new(&[]);
@@ -2998,7 +2998,11 @@ mod tests {
                 repeat: 1,
             },
         ] {
-            assert_eq!(act(&table, &id, &writes), Err(ActDenied::Secret), "{writes:?}");
+            assert_eq!(
+                act(&table, &id, &writes),
+                Err(ActDenied::Secret),
+                "{writes:?}"
+            );
         }
     }
 
@@ -3330,7 +3334,11 @@ mod tests {
             Err(ActDenied::ChordBeyond)
         );
         assert_eq!(
-            act(&table, &id, &key(Key::Char('x'), Modifiers::default(), None)),
+            act(
+                &table,
+                &id,
+                &key(Key::Char('x'), Modifiers::default(), None)
+            ),
             Err(ActDenied::NeedsElement)
         );
         let field = ElementTarget {

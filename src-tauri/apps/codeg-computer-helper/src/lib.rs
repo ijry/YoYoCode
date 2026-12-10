@@ -10,6 +10,8 @@
 //! posting or screen capture. See `codeg_lib::computer` for the design.
 
 pub mod appident;
+// Pure bounded screenshot transfer, shared with the desktop client.
+pub mod composer_capture;
 pub mod driver;
 pub mod procinfo;
 

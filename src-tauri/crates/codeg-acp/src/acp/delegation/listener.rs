@@ -15,9 +15,6 @@ use async_trait::async_trait;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::RwLock;
 
-use crate::acp::delegation::broker::{
-    not_steered_report, DelegationBroker, StatusWait, SteerTarget, PARENT_STEER_HEAD,
-};
 use crate::acp::browser_tools::{
     BrowserActOutcome, BrowserCaptureOutcome, BrowserConsoleOutcome, BrowserEvalOutcome,
     BrowserSnapshotOutcome, BrowserTabOutcome, BrowserTabsOutcome, BrowserToolAccess,
@@ -30,7 +27,9 @@ use crate::acp::computer_tools::{
     ComputerToolAccess, ComputerVerifyOutcome, ComputerWindowsOutcome, ERROR_NO_SUCH_TARGET,
 };
 use crate::acp::delegation::assistants::assistant_not_found_message;
-use crate::acp::delegation::broker::{DelegationBroker, StatusWait};
+use crate::acp::delegation::broker::{
+    not_steered_report, DelegationBroker, StatusWait, SteerTarget, PARENT_STEER_HEAD,
+};
 use crate::acp::delegation::transport::{
     read_frame, write_frame, BrokerAskRequest, BrokerBrowserActRequest,
     BrokerBrowserCaptureRequest, BrokerBrowserConsoleRequest, BrokerBrowserEvalRequest,
@@ -40,8 +39,7 @@ use crate::acp::delegation::transport::{
     BrokerComputerLaunchRequest, BrokerComputerSnapshotRequest, BrokerComputerVerifyRequest,
     BrokerComputerWindowsRequest, BrokerCreateAutomationRequest, BrokerCreateWorkTaskRequest,
     BrokerFeedbackRequest, BrokerListAssistantsRequest, BrokerMessage, BrokerRequest,
-    BrokerCreateAutomationRequest, BrokerCreateWorkTaskRequest, BrokerResponse,
-    BrokerResultSchemaRequest, BrokerResumeTaskRequest, BrokerSessionRequest,
+    BrokerResponse, BrokerResultSchemaRequest, BrokerResumeTaskRequest, BrokerSessionRequest,
     BrokerStatusRequest, BrokerSteerTaskRequest, BrokerSubmitResultRequest,
     BrokerTaskCompleteRequest, BrokerTaskProgressRequest,
 };
@@ -50,7 +48,9 @@ use crate::acp::delegation::types::{
     DelegationTaskReport, ResumeDelegationRequest, TaskStatus,
 };
 use crate::acp::error::AcpError;
-use crate::acp::feedback::{FeedbackStatus, PendingFeedback, SessionFeedbackAccess, MAX_FEEDBACK_CHARS};
+use crate::acp::feedback::{
+    FeedbackStatus, PendingFeedback, SessionFeedbackAccess, MAX_FEEDBACK_CHARS,
+};
 use crate::acp::question::{QuestionOutcome, SessionQuestionAccess};
 use crate::acp::result_tool::ResultToolAccess;
 #[cfg(unix)]
@@ -2010,7 +2010,7 @@ pub fn default_socket_path(temp_dir: &Path) -> PathBuf {
     // what the guard above has to be able to promise about its result.
     let short = short_socket_dir().join(&name);
     if !fits_sun_path(&preferred) {
-        tracing::info!(target: "codeg_lib::acp::delegation::listener", 
+        tracing::info!(target: "codeg_lib::acp::delegation::listener",
             "[delegation] {} is {} bytes, past the {}-byte AF_UNIX limit; \
              binding {} instead",
             preferred.display(),
@@ -2020,7 +2020,7 @@ pub fn default_socket_path(temp_dir: &Path) -> PathBuf {
         );
     }
     if in_sweep_scope {
-        tracing::warn!(target: "codeg_lib::acp::delegation::listener", 
+        tracing::warn!(target: "codeg_lib::acp::delegation::listener",
             "[delegation] TMPDIR {} sits inside codeg's per-launch scratch \
              namespace (`<pid>-<8 hex>` directories codeg deletes wholesale when \
              their launch ends or their owner dies), so the broker socket is bound \
@@ -2526,18 +2526,53 @@ mod tests {
         }
     }
 
+    // Token policy belongs to this crate, while the full MCP adapter belongs to
+    // the app. Keep this fixture on the shared store boundary; the app's comic
+    // tests cover production bootstrap/dispatch independently.
+    struct StubComic;
+
+    #[async_trait]
+    impl ComicAccess for StubComic {
+        async fn call(
+            &self,
+            _parent_connection_id: &str,
+            working_dir: &Path,
+            tool: &str,
+            args: &Value,
+            _cancel: tokio_util::sync::CancellationToken,
+        ) -> ComicOutcome {
+            use crate::comic::store::StoryStore;
+
+            match tool {
+                "comic_get_project" => ComicOutcome::ok(json!({
+                    "initialized": working_dir.join("story").exists()
+                })),
+                "comic_init_project" => {
+                    StoryStore::init(working_dir, args["title"].as_str().unwrap()).unwrap();
+                    ComicOutcome::ok(json!({"initialized": true}))
+                }
+                "comic_write_script" => {
+                    StoryStore::open(working_dir)
+                        .unwrap()
+                        .write_script(
+                            args["episode"].as_str().unwrap(),
+                            args["script"].as_str().unwrap(),
+                        )
+                        .unwrap();
+                    ComicOutcome::ok(json!({}))
+                }
+                _ => panic!("the token gate must reject this call before dispatch: {tool}"),
+            }
+        }
+    }
+
     async fn make_comic_listener(tokens: Arc<TokenRegistry>) -> Arc<DelegationListener> {
-        let db = crate::db::test_helpers::fresh_in_memory_db().await;
         make_listener(
             make_broker(Arc::new(MockSpawner::new())).await,
             tokens,
             Some(1),
         )
-        .with_comic(Arc::new(crate::commands::comic::McpComicTools::new(
-            db.conn,
-            crate::web::event_bridge::EventEmitter::Noop,
-            Arc::new(StubQuestion::default()),
-        )))
+        .with_comic(Arc::new(StubComic))
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -2574,7 +2609,8 @@ mod tests {
             serde_json::from_str(crate::acp::delegation::companion::TOOL_SCHEMA_JSON).unwrap();
         for initialized in [false, true] {
             if initialized {
-                let store = crate::comic::store::StoryStore::init(dir.path(), "Keep title").unwrap();
+                let store =
+                    crate::comic::store::StoryStore::init(dir.path(), "Keep title").unwrap();
                 store.write_script("ep001", "Keep script").unwrap();
             }
             for tool in schema.iter().filter_map(|tool| tool["name"].as_str()) {
@@ -2612,7 +2648,9 @@ mod tests {
                 assert_eq!(store.read_series().unwrap().title, "Keep title");
                 assert_eq!(store.read_script("ep001").unwrap(), "Keep script");
                 assert_eq!(
-                    std::fs::read_dir(store.root().join("source")).unwrap().count(),
+                    std::fs::read_dir(store.root().join("source"))
+                        .unwrap()
+                        .count(),
                     0
                 );
             }
@@ -3192,6 +3230,7 @@ mod tests {
                     token.into(),
                     TokenEntry {
                         agent_hosts_tools: false,
+                        comic_enabled: false,
                         parent_connection_id: parent.into(),
                         working_dir: PathBuf::from("/tmp"),
                     },
@@ -3291,8 +3330,14 @@ mod tests {
 
         let out = steer_over_listener(listener, "tok", &task_id, "stop and wait").await;
         assert_eq!(out["status"], "running");
-        assert_eq!(out["error_code"], crate::acp::delegation::broker::NOT_STEERED_CODE);
-        assert!(out["message"].as_str().unwrap().starts_with("Not delivered:"));
+        assert_eq!(
+            out["error_code"],
+            crate::acp::delegation::broker::NOT_STEERED_CODE
+        );
+        assert!(out["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("Not delivered:"));
     }
 
     #[tokio::test]
@@ -3305,7 +3350,10 @@ mod tests {
 
         let out = steer_over_listener(listener, "tok", &task_id, "carry on").await;
         assert_eq!(out["status"], "canceled");
-        assert_eq!(out["error_code"], crate::acp::delegation::broker::NOT_STEERED_CODE);
+        assert_eq!(
+            out["error_code"],
+            crate::acp::delegation::broker::NOT_STEERED_CODE
+        );
         assert!(out["message"].as_str().unwrap().contains("canceled"));
         assert!(feedback.steered.lock().await.is_empty());
     }
@@ -3327,7 +3375,10 @@ mod tests {
 
         let huge = "x".repeat(crate::acp::feedback::MAX_FEEDBACK_CHARS);
         let out = steer_over_listener(listener, "tok", &task_id, &huge).await;
-        assert_eq!(out["error_code"], crate::acp::delegation::broker::NOT_STEERED_CODE);
+        assert_eq!(
+            out["error_code"],
+            crate::acp::delegation::broker::NOT_STEERED_CODE
+        );
         assert!(feedback.steered.lock().await.is_empty());
     }
 
@@ -5020,7 +5071,10 @@ mod tests {
             &self,
             legacy_id: i32,
         ) -> Option<crate::acp::delegation::assistants::DelegatableAssistant> {
-            self.0.iter().find(|a| a.legacy_id == Some(legacy_id)).cloned()
+            self.0
+                .iter()
+                .find(|a| a.legacy_id == Some(legacy_id))
+                .cloned()
         }
         async fn roster(&self) -> Vec<crate::acp::delegation::assistants::DelegatableAssistant> {
             self.0.clone()

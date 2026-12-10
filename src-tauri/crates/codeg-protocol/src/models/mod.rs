@@ -6,7 +6,9 @@
 pub mod agent;
 pub mod assistant;
 pub mod automation;
+pub mod model_switch;
 pub mod personal_agent_bots;
+pub use model_switch::{ModelSwitchInfo, ModelSwitchStatus};
 
 pub use agent::AgentType;
 pub use assistant::AssistantRunSnapshot;

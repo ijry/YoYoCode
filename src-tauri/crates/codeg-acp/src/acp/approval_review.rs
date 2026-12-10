@@ -128,7 +128,7 @@ mod tests {
     use serde_json::{json, Value};
 
     fn rejection() -> &'static str {
-        include_str!("../../tests/fixtures/codex/approval-review-turn-limit.txt").trim()
+        include_str!("../../../../tests/fixtures/codex/approval-review-turn-limit.txt").trim()
     }
 
     fn frame(kind: &str, status: Option<&str>, output: Value) -> SessionUpdate {

@@ -1118,7 +1118,7 @@ impl StoryStore {
                     }
                     // A hand-edited card failing to parse must not hide the rest.
                     Err(e) => {
-                        tracing::warn!("skipping unparseable {}/{doc}: {}", kind_dir, e);
+                        tracing::warn!(target: "codeg_lib::comic::store", "skipping unparseable {}/{doc}: {}", kind_dir, e);
                     }
                 }
             }

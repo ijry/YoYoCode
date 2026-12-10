@@ -166,6 +166,7 @@ pub fn parse_questions(arguments: &Value) -> Result<Vec<QuestionSpec>, String> {
             options.push(QuestionOption {
                 label: label.to_string(),
                 description,
+                image: None,
             });
         }
         // Reject duplicate option labels within a question: the UI uses the

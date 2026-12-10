@@ -18,6 +18,8 @@ edition = "2021"
 authors = ["feitao"]
 
 [workspace.dependencies]
+encoding_rs = "0.8"
+bytes = "1"
 codeg-base = { path = "crates/codeg-base" }
 codeg-protocol = { path = "crates/codeg-protocol" }
 codeg-db-schema = { path = "crates/codeg-db-schema" }
@@ -38,6 +40,7 @@ codeg-mcp = { path = "apps/codeg-mcp" }
 # compiled on its own does not have.
 agent-client-protocol = { version = "3.4.0", features = ["unstable_session_fork", "unstable_end_turn_token_usage"] }
 async-trait = { version = "0.1" }
+block2 = { version = "0.6" }
 base64 = { version = "0.22" }
 chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4.5", features = ["derive", "env"] }
@@ -348,7 +351,8 @@ zip = "9"
 # for the host target (~117 MB, cached in the user cache dir). Point
 # SHERPA_ONNX_ARCHIVE_DIR at a directory holding that archive for offline
 # builds. PoC + latency measurements: tools/voice-stream-poc.
-sherpa-onnx = "2.0.1"
+# Keep the Rust wrapper and CI native archives on the same ABI.
+sherpa-onnx = "=2.0.1"
 regex = "1"
 # Comic (漫剧) source-novel ingestion: many Chinese web novels ship as GBK/GB18030
 # txt; encoding_rs decodes them to UTF-8 before the chapter splitter runs.

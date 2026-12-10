@@ -21,7 +21,7 @@ pub async fn init_database(
 ) -> Result<AppDatabase, DbError> {
     super::init_database_with(app_data_dir, app_version, |app_data_dir| {
         // Apply any pending restore BEFORE opening a connection — swapping
-        // `codeg.db` under a live SQLite handle would corrupt it. A failure here
+        // `yoyocode.db` under a live SQLite handle would corrupt it. A failure here
         // aborts startup loudly (leaving the safety snapshot intact) rather than
         // booting a half-restored data dir.
         match apply_pending_restore_on_startup(app_data_dir) {

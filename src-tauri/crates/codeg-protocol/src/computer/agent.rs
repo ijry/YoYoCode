@@ -26,7 +26,7 @@ use super::protocol::RawApp;
 /// YoYoCode's own bundle identifier (`tauri.conf.json`), matched on any process
 /// so a second codeg — a development build next to the installed one — is as
 /// out of reach as this one.
-pub const CODEG_BUNDLE_ID: &str = crate::paths::BUNDLE_IDENTIFIER;
+pub const CODEG_BUNDLE_ID: &str = "net.lingyun.yoyocode";
 
 /// The file names codeg's executable goes by, matched on any process's path
 /// for the same reason, where an application has no bundle identifier to
@@ -805,7 +805,7 @@ mod tests {
         let list = Blocklist::new(&[]);
         for codeg in [
             app(100, None, None),
-            app(200, Some(crate::paths::BUNDLE_IDENTIFIER), None),
+            app(200, Some(CODEG_BUNDLE_ID), None),
             app(200, Some("APP.CODEG"), None),
             app(300, None, Some("/Applications/codeg.app")),
             app(
@@ -966,7 +966,11 @@ mod tests {
             Err(NotGrantable::Unidentified)
         );
         assert_eq!(
-            grantable(&app(1, None, Some("/Applications/TextEdit.app")), &me, &list),
+            grantable(
+                &app(1, None, Some("/Applications/TextEdit.app")),
+                &me,
+                &list
+            ),
             Ok(())
         );
     }

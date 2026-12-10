@@ -177,8 +177,18 @@ function main() {
   let serverCargo
   if (args.server) {
     const cargo = readFileSync(CARGO_TOML, "utf8")
-    const packageVersion = /(^\[package\][\s\S]*?^version\s*=\s*")[^"]+("\s*$)/m
-    if (!packageVersion.test(cargo)) {
+    // Workspace members inherit the version from `[workspace.package]`; the
+    // root app package therefore has `version.workspace = true`. Update the
+    // single workspace source when present, while keeping older standalone
+    // manifests supported for the existing release-script callers.
+    const packageVersions = [
+      /(^\[workspace\.package\][\s\S]*?^version\s*=\s*")[^"]+("\s*$)/m,
+      /(^\[package\][\s\S]*?^version\s*=\s*")[^"]+("\s*$)/m,
+    ]
+    const packageVersion = packageVersions.find((pattern) =>
+      pattern.test(cargo)
+    )
+    if (!packageVersion) {
       throw new Error("src-tauri/Cargo.toml 中未找到 package.version")
     }
     serverCargo = cargo.replace(

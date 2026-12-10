@@ -12,9 +12,7 @@ impl MigrationTrait for Migration {
         // SeaORM entity.
         manager
             .get_connection()
-            .execute_unprepared(
-                "ALTER TABLE message_queue_state ADD COLUMN hold TEXT NULL;",
-            )
+            .execute_unprepared("ALTER TABLE message_queue_state ADD COLUMN hold TEXT NULL;")
             .await?;
         Ok(())
     }
@@ -22,9 +20,7 @@ impl MigrationTrait for Migration {
     async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager
             .get_connection()
-            .execute_unprepared(
-                "ALTER TABLE message_queue_state DROP COLUMN hold;",
-            )
+            .execute_unprepared("ALTER TABLE message_queue_state DROP COLUMN hold;")
             .await?;
         Ok(())
     }

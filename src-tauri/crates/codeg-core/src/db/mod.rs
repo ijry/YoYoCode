@@ -31,10 +31,49 @@ pub const DEV_DATA: bool = cfg!(all(debug_assertions, feature = "tauri-runtime")
 
 pub fn database_file_name() -> &'static str {
     if DEV_DATA {
+        "yoyocode-dev.db"
+    } else {
+        "yoyocode.db"
+    }
+}
+
+/// The DB file name used before the rename to `yoyocode.db`. Only read to
+/// migrate existing installs forward — never written by current code.
+fn legacy_database_file_name() -> &'static str {
+    if DEV_DATA {
         "codeg-dev.db"
     } else {
         "codeg.db"
     }
+}
+
+/// One-shot rename of an existing install's DB (and its WAL/SHM sidecars) to
+/// the new file name. Runs before any connection is opened or any pending
+/// restore is applied: swapping a DB file under a live SQLite handle would
+/// corrupt it, and a restore writes straight to the new name.
+///
+/// Idempotent: no-ops when the new name already exists (migration done, or a
+/// previous attempt left both files) or when there is no legacy file. Sidecars
+/// are renamed together with their DB — dropping a `-wal` here would silently
+/// lose committed frames on upgrade, since SQLite replays it on next open.
+fn migrate_legacy_database(app_data_dir: &Path) -> Result<(), DbError> {
+    let new_name = database_file_name();
+    let old_name = legacy_database_file_name();
+    if new_name == old_name {
+        return Ok(());
+    }
+    if app_data_dir.join(new_name).exists() || !app_data_dir.join(old_name).exists() {
+        return Ok(());
+    }
+
+    for suffix in ["", "-wal", "-shm"] {
+        let from = app_data_dir.join(format!("{old_name}{suffix}"));
+        let to = app_data_dir.join(format!("{new_name}{suffix}"));
+        if from.exists() && !to.exists() {
+            std::fs::rename(&from, &to)?;
+        }
+    }
+    Ok(())
 }
 
 /// Open (creating if needed) the database in `app_data_dir`, migrate it and
@@ -52,6 +91,7 @@ pub async fn init_database_with(
 ) -> Result<AppDatabase, DbError> {
     let app_data_dir = app_data_dir.as_ref();
     std::fs::create_dir_all(app_data_dir)?;
+    migrate_legacy_database(app_data_dir)?;
 
     before_open(app_data_dir).map_err(DbError::Io)?;
 
@@ -122,7 +162,9 @@ pub async fn init_database_with(
             tracing::info!(target: "codeg_lib::db", "[folder-link] hydrated {count} workspace link(s)");
         }
         Ok(_) => {}
-        Err(e) => tracing::warn!(target: "codeg_lib::db", "[folder-link] failed to hydrate workspace links: {e}"),
+        Err(e) => {
+            tracing::warn!(target: "codeg_lib::db", "[folder-link] failed to hydrate workspace links: {e}")
+        }
     }
 
     Ok(AppDatabase { conn })
@@ -185,5 +227,54 @@ mod tests {
         };
         assert!(matches!(err, DbError::Io(_)), "{err}");
         assert!(!dir.join(database_file_name()).exists());
+    }
+}
+
+#[cfg(test)]
+mod legacy_database_migration_tests {
+    use super::*;
+
+    #[test]
+    fn migrates_legacy_db_and_sidecars() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = legacy_database_file_name();
+        let new = database_file_name();
+        for suffix in ["", "-wal", "-shm"] {
+            let name = format!("{old}{suffix}");
+            std::fs::write(dir.path().join(&name), name.as_bytes()).unwrap();
+        }
+
+        migrate_legacy_database(dir.path()).unwrap();
+
+        for suffix in ["", "-wal", "-shm"] {
+            let old_name = format!("{old}{suffix}");
+            let new_name = format!("{new}{suffix}");
+            assert!(!dir.path().join(&old_name).exists());
+            assert_eq!(
+                std::fs::read(dir.path().join(&new_name)).unwrap(),
+                old_name.as_bytes()
+            );
+        }
+    }
+
+    #[test]
+    fn migration_keeps_both_files_when_new_already_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = legacy_database_file_name();
+        let new = database_file_name();
+        std::fs::write(dir.path().join(old), b"OLD").unwrap();
+        std::fs::write(dir.path().join(new), b"NEW").unwrap();
+
+        migrate_legacy_database(dir.path()).unwrap();
+
+        assert_eq!(std::fs::read(dir.path().join(old)).unwrap(), b"OLD");
+        assert_eq!(std::fs::read(dir.path().join(new)).unwrap(), b"NEW");
+    }
+
+    #[test]
+    fn migration_noops_without_a_legacy_db() {
+        let dir = tempfile::tempdir().unwrap();
+        migrate_legacy_database(dir.path()).unwrap();
+        assert!(!dir.path().join(database_file_name()).exists());
     }
 }

@@ -74,7 +74,7 @@ pub fn roster_line(entry: &AssistantRosterEntry, with_description: bool) -> Stri
 pub fn roster_for_schema(roster: &[AssistantRosterEntry]) -> String {
     if roster.is_empty() {
         return " No assistants could be delegated to when this session started; use this \
-                only with a uid taken from a `codeg://bot/<uid>` link in the user's message."
+                only with a uid taken from a `yoyocode://bot/<uid>` link in the user's message."
             .to_string();
     }
     let lines: Vec<String> = roster.iter().map(|e| roster_line(e, true)).collect();
@@ -124,7 +124,9 @@ mod tests {
             entry(3, "Reviewer", "Reviews diffs"),
             entry(5, "Writer", &long),
         ]);
-        assert!(text.contains("u3: Reviewer [Codex CLI] — Reviews diffs; u5: Writer [Codex CLI] — "));
+        assert!(
+            text.contains("u3: Reviewer [Codex CLI] — Reviews diffs; u5: Writer [Codex CLI] — ")
+        );
         assert!(text.contains(&format!("{}…", "x".repeat(ROSTER_DESCRIPTION_CAP))));
         assert!(!text.contains(&"x".repeat(ROSTER_DESCRIPTION_CAP + 1)));
         assert!(text.ends_with("An assistant made later can still be used by its uid."));

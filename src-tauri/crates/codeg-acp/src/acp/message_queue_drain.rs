@@ -53,7 +53,9 @@ impl DrainHandle {
 
     pub fn notify(&self, owner_id: impl Into<String>) {
         // Overflow is healed by scanning persisted pending owners.
-        let _ = self.tx.try_send(DrainJob::Drain { owner_id: owner_id.into() });
+        let _ = self.tx.try_send(DrainJob::Drain {
+            owner_id: owner_id.into(),
+        });
     }
 
     /// Queue a user-requested send of one item (`message_queue_send_now`).
@@ -86,7 +88,7 @@ pub fn spawn_drain_task(
         #[cfg(feature = "tauri-runtime")]
         tauri::async_runtime::spawn(future);
         #[cfg(not(feature = "tauri-runtime"))]
-        tracing::error!("[message-queue] no runtime available for the drainer");
+        tracing::error!(target: "codeg_lib::acp::message_queue_drain", "[message-queue] no runtime available for the drainer");
     }
     handle
 }
@@ -147,7 +149,7 @@ async fn run(
                     .map(|delta| Instant::now() + delta)
             }),
             Err(error) => {
-                tracing::warn!(%error, "[message-queue] schedule scan failed");
+                tracing::warn!(target: "codeg_lib::acp::message_queue_drain", %error, "[message-queue] schedule scan failed");
                 None
             }
         };
@@ -223,7 +225,12 @@ async fn run(
                     spawn_send_now_job(
                         &mut tasks,
                         &mut active,
-                        DrainContext { db: &db, manager: &manager, emitter: &emitter, data_dir: &data_dir },
+                        DrainContext {
+                            db: &db,
+                            manager: &manager,
+                            emitter: &emitter,
+                            data_dir: &data_dir,
+                        },
                         owner_id,
                         item_id,
                     );
@@ -234,11 +241,11 @@ async fn run(
             match elect(&data_dir) {
                 Ok(Some(lock)) => {
                     if let Err(error) = message_queue_service::recover_abandoned_claims(&db).await {
-                        tracing::error!(%error, "[message-queue] claim recovery failed");
+                        tracing::error!(target: "codeg_lib::acp::message_queue_drain", %error, "[message-queue] claim recovery failed");
                         continue;
                     }
                     if let Err(error) = crate::db::service::message_queue_control_service::recover_interrupted_attempts(&db).await {
-                        tracing::error!(%error, "[message-queue] interrupted turn recovery failed");
+                        tracing::error!(target: "codeg_lib::acp::message_queue_drain", %error, "[message-queue] interrupted turn recovery failed");
                         continue;
                     }
                     election = Some(lock);
@@ -246,7 +253,7 @@ async fn run(
                 }
                 Ok(None) => continue,
                 Err(error) => {
-                    tracing::error!(%error, "[message-queue] could not acquire the drain lock");
+                    tracing::error!(target: "codeg_lib::acp::message_queue_drain", %error, "[message-queue] could not acquire the drain lock");
                     continue;
                 }
             }
@@ -254,11 +261,15 @@ async fn run(
         if scan {
             match crate::db::service::message_queue_control_service::pending_recoveries(&db).await {
                 Ok(owners) => pending.extend(owners),
-                Err(error) => tracing::warn!(%error, "[message-queue] recovery scan failed"),
+                Err(error) => {
+                    tracing::warn!(target: "codeg_lib::acp::message_queue_drain", %error, "[message-queue] recovery scan failed")
+                }
             }
             match message_queue_service::pending_owners(&db).await {
                 Ok(owners) => pending.extend(owners),
-                Err(error) => tracing::warn!(%error, "[message-queue] persisted queue scan failed"),
+                Err(error) => {
+                    tracing::warn!(target: "codeg_lib::acp::message_queue_drain", %error, "[message-queue] persisted queue scan failed")
+                }
             }
         }
         let now = Instant::now();
@@ -336,7 +347,7 @@ fn spawn_send_now_job(
         {
             Ok(()) => DrainOutcome::Sent,
             Err(error) => {
-                tracing::warn!(%error, owner_id, "[message-queue] send-now failed");
+                tracing::warn!(target: "codeg_lib::acp::message_queue_drain", %error, owner_id, "[message-queue] send-now failed");
                 DrainOutcome::Waiting
             }
         };
@@ -363,7 +374,7 @@ async fn broadcast_queue(db: &DatabaseConnection, emitter: &EventEmitter, owner_
             },
         ),
         Err(error) => {
-            tracing::warn!(%error, owner_id, "[message-queue] could not publish the queue")
+            tracing::warn!(target: "codeg_lib::acp::message_queue_drain", %error, owner_id, "[message-queue] could not publish the queue")
         }
     }
 }
@@ -375,31 +386,37 @@ async fn try_drain_owner(
     data_dir: &Path,
     owner_id: &str,
 ) -> DrainOutcome {
-    let control = match crate::db::service::message_queue_control_service::get_state(db, owner_id).await {
-        Ok(control) => control,
-        Err(_) => return DrainOutcome::Retry { transient: false },
-    };
+    let control =
+        match crate::db::service::message_queue_control_service::get_state(db, owner_id).await {
+            Ok(control) => control,
+            Err(_) => return DrainOutcome::Retry { transient: false },
+        };
     if control.status == "resume_requested" && control.active_attempt_id.is_none() {
         return try_continue_owner(db, manager, emitter, data_dir, &control).await;
     }
-    if control.status != "open" || control.active_attempt_id.is_some() { return DrainOutcome::Waiting; }
-    let claim =
-        match message_queue_service::claim_next(db, owner_id, &uuid::Uuid::new_v4().to_string())
-            .await
-        {
-            Ok(Some(claim)) => claim,
-            Ok(None) => return DrainOutcome::Idle,
-            Err(error) => {
-                tracing::warn!(%error, owner_id, "[message-queue] claim failed");
-                return DrainOutcome::Retry { transient: false };
-            }
-        };
+    if control.status != "open" || control.active_attempt_id.is_some() {
+        return DrainOutcome::Waiting;
+    }
+    let claim = match message_queue_service::claim_next(
+        db,
+        owner_id,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    {
+        Ok(Some(claim)) => claim,
+        Ok(None) => return DrainOutcome::Idle,
+        Err(error) => {
+            tracing::warn!(target: "codeg_lib::acp::message_queue_drain", %error, owner_id, "[message-queue] claim failed");
+            return DrainOutcome::Retry { transient: false };
+        }
+    };
     broadcast_queue(db, emitter, owner_id).await;
     let blocks = match parse_draft_json(&claim.item.draft_json) {
         Ok(blocks) => blocks,
         Err(error) => {
             if let Err(error) = message_queue_service::fail(db, &claim, &error).await {
-                tracing::error!(%error, owner_id, "[message-queue] failed to retain the invalid draft");
+                tracing::error!(target: "codeg_lib::acp::message_queue_drain", %error, owner_id, "[message-queue] failed to retain the invalid draft");
             }
             broadcast_queue(db, emitter, owner_id).await;
             return DrainOutcome::Idle;
@@ -448,7 +465,7 @@ async fn try_drain_owner(
         return DrainOutcome::Waiting;
     }
     if let Err(error) = message_queue_service::mark_sending(db, &claim).await {
-        tracing::error!(%error, owner_id, "[message-queue] dispatch marker could not be persisted");
+        tracing::error!(target: "codeg_lib::acp::message_queue_drain", %error, owner_id, "[message-queue] dispatch marker could not be persisted");
         return release_claim(db, emitter, &claim, &error.to_string(), false).await;
     }
     let mode_id = if claim.item.adopt_send_time_mode {
@@ -472,7 +489,7 @@ async fn try_drain_owner(
             // Failure to acknowledge leaves the sending row protected. Never
             // auto-retry a prompt already admitted by the manager.
             if let Err(error) = message_queue_service::acknowledge(db, &claim).await {
-                tracing::error!(%error, owner_id, "[message-queue] prompt admitted but acknowledgement failed");
+                tracing::error!(target: "codeg_lib::acp::message_queue_drain", %error, owner_id, "[message-queue] prompt admitted but acknowledgement failed");
             }
             broadcast_queue(db, emitter, owner_id).await;
             DrainOutcome::Sent
@@ -485,25 +502,62 @@ async fn try_drain_owner(
 }
 
 async fn try_continue_owner(
-    db: &DatabaseConnection, manager: &ConnectionManager, emitter: &EventEmitter,
-    data_dir: &Path, control: &crate::db::service::message_queue_control_service::MessageQueueState,
+    db: &DatabaseConnection,
+    manager: &ConnectionManager,
+    emitter: &EventEmitter,
+    data_dir: &Path,
+    control: &crate::db::service::message_queue_control_service::MessageQueueState,
 ) -> DrainOutcome {
-    let Some(failed) = control.failed_attempt_id.as_deref() else { return DrainOutcome::Waiting; };
-    let Ok(cid) = control.owner_id.parse::<i32>() else { return DrainOutcome::Waiting; };
-    let Ok(conversation) = crate::db::service::conversation_service::get_by_id(db, cid).await else { return DrainOutcome::Retry { transient: false }; };
+    let Some(failed) = control.failed_attempt_id.as_deref() else {
+        return DrainOutcome::Waiting;
+    };
+    let Ok(cid) = control.owner_id.parse::<i32>() else {
+        return DrainOutcome::Waiting;
+    };
+    let Ok(conversation) = crate::db::service::conversation_service::get_by_id(db, cid).await
+    else {
+        return DrainOutcome::Retry { transient: false };
+    };
     let connection = match live_connection(manager, &conversation).await {
         Some(connection) => connection,
-        None => match spawn_connection_for_conversation(manager, db, emitter, data_dir, &conversation).await {
-            Ok(connection) => connection,
-            Err(error) => { tracing::warn!(%error, "[message-queue] failed to resume previous task"); return DrainOutcome::Retry { transient: false }; }
-        },
+        None => {
+            match spawn_connection_for_conversation(manager, db, emitter, data_dir, &conversation)
+                .await
+            {
+                Ok(connection) => connection,
+                Err(error) => {
+                    tracing::warn!(target: "codeg_lib::acp::message_queue_drain", %error, "[message-queue] failed to resume previous task");
+                    return DrainOutcome::Retry { transient: false };
+                }
+            }
+        }
     };
-    let result = manager.send_queue_continuation(&AppDatabase { conn: db.clone() }, &connection, conversation.folder_id, cid, failed).await;
-    let state = crate::db::service::message_queue_control_service::get_state(db, &control.owner_id).await;
-    if let Ok(state) = state { emit_event(emitter, crate::web::event_bridge::MESSAGE_QUEUE_STATE_EVENT, state); }
+    let result = manager
+        .send_queue_continuation(
+            &AppDatabase { conn: db.clone() },
+            &connection,
+            conversation.folder_id,
+            cid,
+            failed,
+        )
+        .await;
+    let state =
+        crate::db::service::message_queue_control_service::get_state(db, &control.owner_id).await;
+    if let Ok(state) = state {
+        emit_event(
+            emitter,
+            crate::web::event_bridge::MESSAGE_QUEUE_STATE_EVENT,
+            state,
+        );
+    }
     match result {
         Ok(_) => DrainOutcome::Sent,
-        Err(error) => { tracing::warn!(%error, "[message-queue] continuation submit failed"); DrainOutcome::Retry { transient: matches!(error, AcpError::TurnInProgress) } }
+        Err(error) => {
+            tracing::warn!(target: "codeg_lib::acp::message_queue_drain", %error, "[message-queue] continuation submit failed");
+            DrainOutcome::Retry {
+                transient: matches!(error, AcpError::TurnInProgress),
+            }
+        }
     }
 }
 
@@ -533,21 +587,20 @@ pub async fn send_item_now(
     // message or accepting the canned continuation. `begin_attempt` admits
     // that prompt through the pause, so this one message resumes the session.
     // `resume_requested`/`resuming` and a live attempt still own the session.
-    if control.active_attempt_id.is_some()
-        || !matches!(control.status.as_str(), "open" | "paused")
+    if control.active_attempt_id.is_some() || !matches!(control.status.as_str(), "open" | "paused")
     {
         return Err(AcpError::protocol(
             "a recovery turn is already running or the previous turn is not settled",
         ));
     }
-    let claim = message_queue_service::claim_item(db, owner_id, item_id, &uuid::Uuid::new_v4().to_string())
-        .await
-        .map_err(|error| AcpError::protocol(error.to_string()))?
-        .ok_or_else(|| AcpError::protocol("queue item is not sendable right now"))?;
+    let claim =
+        message_queue_service::claim_item(db, owner_id, item_id, &uuid::Uuid::new_v4().to_string())
+            .await
+            .map_err(|error| AcpError::protocol(error.to_string()))?
+            .ok_or_else(|| AcpError::protocol("queue item is not sendable right now"))?;
     broadcast_queue(db, emitter, owner_id).await;
     let send = async {
-        let blocks = parse_draft_json(&claim.item.draft_json)
-            .map_err(AcpError::protocol)?;
+        let blocks = parse_draft_json(&claim.item.draft_json).map_err(AcpError::protocol)?;
         let cid = claim
             .owner_id
             .parse::<i32>()
@@ -606,7 +659,7 @@ pub async fn send_item_now(
             // Failure to acknowledge leaves the sending row protected. Never
             // auto-retry a prompt already admitted by the manager.
             if let Err(error) = message_queue_service::acknowledge(db, &claim).await {
-                tracing::error!(%error, owner_id, "[message-queue] send-now admitted but acknowledgement failed");
+                tracing::error!(target: "codeg_lib::acp::message_queue_drain", %error, owner_id, "[message-queue] send-now admitted but acknowledgement failed");
             }
             broadcast_queue(db, emitter, owner_id).await;
             Ok(())
@@ -615,7 +668,7 @@ pub async fn send_item_now(
             if let Err(release_error) =
                 message_queue_service::release(db, &claim, Some(&error.to_string())).await
             {
-                tracing::error!(%release_error, owner_id, "[message-queue] send-now could not release claim");
+                tracing::error!(target: "codeg_lib::acp::message_queue_drain", %release_error, owner_id, "[message-queue] send-now could not release claim");
             }
             broadcast_queue(db, emitter, owner_id).await;
             Err(error)
@@ -631,7 +684,7 @@ async fn release_claim(
     transient: bool,
 ) -> DrainOutcome {
     if let Err(error) = message_queue_service::release(db, claim, Some(error)).await {
-        tracing::error!(%error, owner_id = %claim.owner_id, "[message-queue] could not release claim; original body retained");
+        tracing::error!(target: "codeg_lib::acp::message_queue_drain", %error, owner_id = %claim.owner_id, "[message-queue] could not release claim; original body retained");
     }
     broadcast_queue(db, emitter, &claim.owner_id).await;
     DrainOutcome::Retry { transient }

@@ -104,7 +104,7 @@ async fn continuation_never_replays_delivered_items_or_reuses_execution_credenti
         .await
         .unwrap();
     for state in states {
-        db.conn.execute(Statement::from_sql_and_values(DbBackend::Sqlite,
+        db.conn.execute_raw(Statement::from_sql_and_values(DbBackend::Sqlite,
             "UPDATE message_queue_item SET delivery_state=?,claim_token='old-token',last_error='old-error' WHERE owner_id='42' AND item_uid=?",
             vec![state.into(), state.into()])).await.unwrap();
     }
@@ -138,7 +138,7 @@ async fn continuation_never_replays_delivered_items_or_reuses_execution_credenti
     assert!(state.failed_attempt_id.is_none());
     let attempts = db
         .conn
-        .query_one(Statement::from_string(
+        .query_one_raw(Statement::from_string(
             DbBackend::Sqlite,
             "SELECT COUNT(*) AS n FROM message_queue_attempt WHERE owner_id='43'".to_owned(),
         ))
@@ -175,7 +175,7 @@ async fn continuation_preserves_manual_and_error_pauses_after_a_successful_initi
         let source = format!("source-{index}");
         let target = format!("target-{index}");
         save(&db.conn, &source, vec![input("task")]).await.unwrap();
-        db.conn.execute(Statement::from_sql_and_values(DbBackend::Sqlite,
+        db.conn.execute_raw(Statement::from_sql_and_values(DbBackend::Sqlite,
             "INSERT INTO message_queue_state(owner_id,status,hold,failed_attempt_id,error,revision,updated_at) VALUES(?,?,?,'old-attempt','old-error',9,?)",
             vec![source.clone().into(), status.into(), hold.into(), Utc::now().to_rfc3339().into()])).await.unwrap();
         copy(&db.conn, &source, &target).await.unwrap();

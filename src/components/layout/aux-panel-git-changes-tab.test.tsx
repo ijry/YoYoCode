@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { NextIntlClientProvider } from "next-intl"
 import { toast } from "sonner"
 import { describe, expect, it, vi } from "vitest"
@@ -326,7 +326,7 @@ describe("GitChangesTab render cap", () => {
     ).toBeInTheDocument()
   })
 
-  it("reveals all rows once expanded", () => {
+  it("reveals all rows once expanded", async () => {
     const hidden = 50
     store.git = flatGit(MAX_VISIBLE_ROWS + hidden)
     renderTab()
@@ -335,17 +335,23 @@ describe("GitChangesTab render cap", () => {
       screen.getByRole("button", { name: `Show ${hidden} more items` })
     )
 
-    expect(screen.getByText(id(MAX_VISIBLE_ROWS + hidden))).toBeInTheDocument()
+    await waitFor(() =>
+      expect(
+        screen.getByText(id(MAX_VISIBLE_ROWS + hidden))
+      ).toBeInTheDocument()
+    )
     expect(
       screen.queryByRole("button", { name: /more items/ })
     ).not.toBeInTheDocument()
   })
 
-  it("re-caps when a fresh, larger change set replaces the revealed one", () => {
+  it("re-caps when a fresh, larger change set replaces the revealed one", async () => {
     store.git = flatGit(MAX_VISIBLE_ROWS + 50)
     const { rerender } = renderTab()
     fireEvent.click(screen.getByRole("button", { name: "Show 50 more items" }))
-    expect(screen.getByText(id(MAX_VISIBLE_ROWS + 50))).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.getByText(id(MAX_VISIBLE_ROWS + 50))).toBeInTheDocument()
+    )
 
     // A different, larger snapshot arrives (new git array identity). The reveal
     // must reset so the panel re-caps instead of mounting the whole tree.
@@ -356,9 +362,11 @@ describe("GitChangesTab render cap", () => {
       </NextIntlClientProvider>
     )
 
-    expect(
-      screen.getByRole("button", { name: "Show 120 more items" })
-    ).toBeInTheDocument()
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Show 120 more items" })
+      ).toBeInTheDocument()
+    )
     expect(screen.getByText(id(MAX_VISIBLE_ROWS))).toBeInTheDocument()
     expect(
       screen.queryByText(id(MAX_VISIBLE_ROWS + 120))

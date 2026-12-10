@@ -14,3 +14,5 @@ pub mod computer;
 pub mod intern;
 pub mod models;
 pub mod runtime_lock;
+
+pub mod url_scheme;

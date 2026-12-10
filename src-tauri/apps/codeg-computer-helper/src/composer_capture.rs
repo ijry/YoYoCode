@@ -5,20 +5,19 @@ use std::collections::HashSet;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 
-use super::protocol::{
+use codeg_protocol::computer::protocol::{
     ComposerCaptureChunk, ComposerCaptureManifest, ComposerDisplay, HelperError, HelperErrorCode,
 };
-use super::types::Rect;
+use codeg_protocol::computer::types::Rect;
 
-pub(crate) const MAX_COMPOSER_DISPLAYS: usize = 32;
-pub(crate) const MAX_COMPOSER_PIXELS: u64 = 64_000_000;
-pub(crate) const MAX_COMPOSER_PNG_BYTES: u64 = 256 * 1024 * 1024;
-pub(crate) const COMPOSER_CHUNK_BYTES: usize = 1024 * 1024;
-#[cfg(any(test, feature = "tauri-runtime"))]
+pub const MAX_COMPOSER_DISPLAYS: usize = 32;
+pub const MAX_COMPOSER_PIXELS: u64 = 64_000_000;
+pub const MAX_COMPOSER_PNG_BYTES: u64 = 256 * 1024 * 1024;
+pub const COMPOSER_CHUNK_BYTES: usize = 1024 * 1024;
 const MAX_ENCODED_CHUNK: usize = COMPOSER_CHUNK_BYTES.div_ceil(3) * 4;
 
 #[derive(Debug)]
-pub(crate) struct ComposerCapturedMonitor {
+pub struct ComposerCapturedMonitor {
     pub display: ComposerDisplay,
     pub png: Vec<u8>,
 }
@@ -39,7 +38,7 @@ fn valid_rect(rect: Rect) -> bool {
 }
 
 /// Check every advertised bound before reserving PNG storage or asking for bytes.
-pub(crate) fn validate_manifest(manifest: &ComposerCaptureManifest) -> Result<(), HelperError> {
+pub fn validate_manifest(manifest: &ComposerCaptureManifest) -> Result<(), HelperError> {
     if manifest.displays.is_empty() || manifest.displays.len() > MAX_COMPOSER_DISPLAYS {
         return Err(invalid("composer capture requires 1 to 32 displays"));
     }
@@ -82,16 +81,14 @@ pub(crate) fn validate_manifest(manifest: &ComposerCaptureManifest) -> Result<()
 }
 
 /// One frozen capture per dedicated helper connection. Chunks never recapture.
-#[cfg(any(test, feature = "computer-helper"))]
 #[derive(Debug, Default)]
-pub(crate) struct ComposerCaptureCache {
+pub struct ComposerCaptureCache {
     monitors: Vec<ComposerCapturedMonitor>,
     offsets: Vec<u64>,
 }
 
-#[cfg(any(test, feature = "computer-helper"))]
 impl ComposerCaptureCache {
-    pub(crate) fn new(monitors: Vec<ComposerCapturedMonitor>) -> Result<Self, HelperError> {
+    pub fn new(monitors: Vec<ComposerCapturedMonitor>) -> Result<Self, HelperError> {
         let cache = Self {
             offsets: vec![0; monitors.len()],
             monitors,
@@ -109,17 +106,13 @@ impl ComposerCaptureCache {
         Ok(cache)
     }
 
-    pub(crate) fn manifest(&self) -> ComposerCaptureManifest {
+    pub fn manifest(&self) -> ComposerCaptureManifest {
         ComposerCaptureManifest {
             displays: self.monitors.iter().map(|m| m.display.clone()).collect(),
         }
     }
 
-    pub(crate) fn chunk(
-        &mut self,
-        index: u32,
-        offset: u64,
-    ) -> Result<ComposerCaptureChunk, HelperError> {
+    pub fn chunk(&mut self, index: u32, offset: u64) -> Result<ComposerCaptureChunk, HelperError> {
         let slot = self
             .monitors
             .iter()
@@ -147,16 +140,14 @@ impl ComposerCaptureCache {
 
 /// The client accumulates only validated bytes. Full chunks except the last bound
 /// the number of requests by the manifest's total size, even for a faulty helper.
-#[cfg(any(test, feature = "tauri-runtime"))]
 #[derive(Debug)]
-pub(crate) struct ComposerCaptureCollector {
+pub struct ComposerCaptureCollector {
     monitors: Vec<ComposerCapturedMonitor>,
     current: usize,
 }
 
-#[cfg(any(test, feature = "tauri-runtime"))]
 impl ComposerCaptureCollector {
-    pub(crate) fn new(manifest: ComposerCaptureManifest) -> Result<Self, HelperError> {
+    pub fn new(manifest: ComposerCaptureManifest) -> Result<Self, HelperError> {
         validate_manifest(&manifest)?;
         Ok(Self {
             monitors: manifest
@@ -171,13 +162,13 @@ impl ComposerCaptureCollector {
         })
     }
 
-    pub(crate) fn next_request(&self) -> Option<(u32, u64)> {
+    pub fn next_request(&self) -> Option<(u32, u64)> {
         self.monitors
             .get(self.current)
             .map(|m| (m.display.index, m.png.len() as u64))
     }
 
-    pub(crate) fn push(&mut self, chunk: ComposerCaptureChunk) -> Result<(), HelperError> {
+    pub fn push(&mut self, chunk: ComposerCaptureChunk) -> Result<(), HelperError> {
         let monitor = self
             .monitors
             .get_mut(self.current)
@@ -219,7 +210,7 @@ impl ComposerCaptureCollector {
         Ok(())
     }
 
-    pub(crate) fn finish(self) -> Result<Vec<ComposerCapturedMonitor>, HelperError> {
+    pub fn finish(self) -> Result<Vec<ComposerCapturedMonitor>, HelperError> {
         if self.current != self.monitors.len() {
             return Err(invalid(
                 "composer capture ended before every PNG was complete",
@@ -232,8 +223,8 @@ impl ComposerCaptureCollector {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::computer::protocol::{HelperMessage, HelperReply, MAX_FRAME_BYTES};
-    use crate::computer::types::Rect;
+    use codeg_protocol::computer::protocol::{HelperMessage, HelperReply, MAX_FRAME_BYTES};
+    use codeg_protocol::computer::types::Rect;
 
     fn display(index: u32, png_bytes: u64) -> ComposerDisplay {
         ComposerDisplay {

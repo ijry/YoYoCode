@@ -9,7 +9,8 @@ use crate::acp::types::ToolApprovalInfo;
 use crate::app_error::AppCommandError;
 use crate::db::entities::conversation;
 use crate::db::service::{
-    agent_setting_service, conversation_service, folder_service, tool_approval_service,
+    agent_setting_service, conversation_service, folder_service, model_switch_service,
+    tool_approval_service,
 };
 use crate::models::*;
 use crate::parsers::codex::CodexText;
@@ -70,7 +71,12 @@ fn build_historical_delegation_meta(child: &DbConversationSummary) -> serde_json
     }
     // The child row's title was seeded from the original task text — the same
     // substitute the broker uses for `task_preview` when it resumes a task.
-    if let Some(title) = child.title.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+    if let Some(title) = child
+        .title
+        .as_deref()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+    {
         obj.insert(
             "task_preview".into(),
             serde_json::Value::String(title.into()),
@@ -262,40 +268,39 @@ fn inject_delegation_meta(turns: &mut [MessageTurn], children: &[DbConversationS
             if meta.is_some() {
                 continue;
             }
-            let child: Option<&DbConversationSummary> =
-                if tool_name.contains("delegate_to_agent") {
-                    tool_use_id.as_deref().and_then(|tu| {
-                        by_parent_tool_use_id
-                            .get(tu)
-                            .or_else(|| {
-                                task_id_by_call
-                                    .get(tu)
-                                    .and_then(|task_id| by_task_id.get(task_id.as_str()))
-                            })
-                            .copied()
-                    })
-                } else if tool_name.contains("resume_delegation") {
-                    input_preview
-                        .as_deref()
-                        .and_then(parse_resume_task_id)
-                        .and_then(|task_id| by_task_id.get(task_id.as_str()).copied())
-                } else if crate::acp::delegation_shape::is_delegation_invocation(
-                    tool_name,
-                    input_preview.as_deref(),
-                ) {
-                    tool_use_id.as_deref().and_then(|tu| {
-                        by_parent_tool_use_id
-                            .get(tu)
-                            .or_else(|| {
-                                task_id_by_call
-                                    .get(tu)
-                                    .and_then(|task_id| by_task_id.get(task_id.as_str()))
-                            })
-                            .copied()
-                    })
-                } else {
-                    continue;
-                };
+            let child: Option<&DbConversationSummary> = if tool_name.contains("delegate_to_agent") {
+                tool_use_id.as_deref().and_then(|tu| {
+                    by_parent_tool_use_id
+                        .get(tu)
+                        .or_else(|| {
+                            task_id_by_call
+                                .get(tu)
+                                .and_then(|task_id| by_task_id.get(task_id.as_str()))
+                        })
+                        .copied()
+                })
+            } else if tool_name.contains("resume_delegation") {
+                input_preview
+                    .as_deref()
+                    .and_then(parse_resume_task_id)
+                    .and_then(|task_id| by_task_id.get(task_id.as_str()).copied())
+            } else if crate::acp::delegation_shape::is_delegation_invocation(
+                tool_name,
+                input_preview.as_deref(),
+            ) {
+                tool_use_id.as_deref().and_then(|tu| {
+                    by_parent_tool_use_id
+                        .get(tu)
+                        .or_else(|| {
+                            task_id_by_call
+                                .get(tu)
+                                .and_then(|task_id| by_task_id.get(task_id.as_str()))
+                        })
+                        .copied()
+                })
+            } else {
+                continue;
+            };
             if let Some(child) = child {
                 *meta = Some(serde_json::json!({
                     "codeg.delegation": build_historical_delegation_meta(child),
@@ -381,8 +386,14 @@ pub async fn get_folder_conversation_with_text(
         .await
         .map_err(AppCommandError::from)?;
 
-    let (mut turns, session_stats, resolved_ext_id, parsed_title, parsed_model, transcript_watermark) =
-        if let Some(ref ext_id) = summary.external_id {
+    let (
+        mut turns,
+        session_stats,
+        resolved_ext_id,
+        parsed_title,
+        parsed_model,
+        transcript_watermark,
+    ) = if let Some(ref ext_id) = summary.external_id {
         let at = summary.agent_type;
         let eid = ext_id.clone();
         let db_created_at = summary.created_at;
@@ -565,6 +576,10 @@ pub async fn get_folder_conversation_with_text(
         .await
         .unwrap_or_default();
     inject_tool_approvals(&mut turns, &approvals);
+    let model_switches = model_switch_service::list_by_conversation(conn, conversation_id)
+        .await
+        .map_err(AppCommandError::from)?;
+    crate::acp::model_switch_projection::inject(&mut turns, &model_switches);
 
     Ok((
         DbConversationDetail {
@@ -652,6 +667,17 @@ pub async fn create_conversation_core(
     agent_type: AgentType,
     title: Option<String>,
 ) -> Result<i32, AppCommandError> {
+    create_conversation_with_continuation_core(conn, folder_id, agent_type, title, None).await
+}
+
+/// Shared desktop/web/automatic continuation creation, before any dispatch.
+pub async fn create_conversation_with_continuation_core(
+    conn: &sea_orm::DatabaseConnection,
+    folder_id: i32,
+    agent_type: AgentType,
+    title: Option<String>,
+    continuation_source_id: Option<i32>,
+) -> Result<i32, AppCommandError> {
     let git_branch = if let Some(folder) = folder_service::get_folder_by_id(conn, folder_id)
         .await
         .map_err(AppCommandError::from)?
@@ -661,10 +687,42 @@ pub async fn create_conversation_core(
         None
     };
 
-    let model = conversation_service::create(conn, folder_id, agent_type, title, git_branch)
-        .await
-        .map_err(AppCommandError::from)?;
+    let model = match continuation_source_id {
+        Some(source_id) => {
+            conversation_service::create_continuation(
+                conn, source_id, folder_id, agent_type, title, git_branch,
+            )
+            .await
+        }
+        None => conversation_service::create(conn, folder_id, agent_type, title, git_branch).await,
+    }
+    .map_err(AppCommandError::from)?;
     Ok(model.id)
+}
+
+/// Publish a continuation's committed execution barriers to all clients.
+/// Queue contents are loaded when the newly bound conversation mounts.
+pub async fn emit_continuation_queue_states(
+    emitter: &EventEmitter,
+    conn: &sea_orm::DatabaseConnection,
+    source_id: Option<i32>,
+    target_id: i32,
+) {
+    let Some(source_id) = source_id else { return };
+    for id in [source_id, target_id] {
+        match crate::db::service::message_queue_control_service::get_state(conn, &id.to_string())
+            .await
+        {
+            Ok(state) => crate::web::event_bridge::emit_event(
+                emitter,
+                crate::web::event_bridge::MESSAGE_QUEUE_STATE_EVENT,
+                state,
+            ),
+            Err(error) => {
+                tracing::warn!(target: "codeg_lib::commands::conversations", %error, id, "could not publish continuation queue state")
+            }
+        }
+    }
 }
 
 /// [`create_conversation_core`] for the conversation a check of a message
@@ -746,7 +804,28 @@ pub async fn create_chat_conversation_core(
     title: Option<String>,
     existing_dir: Option<&str>,
 ) -> Result<CreateChatConversationResult, AppCommandError> {
-    create_chat_conversation_inner(conn, data_dir, agent_type, title, existing_dir, None).await
+    create_chat_conversation_inner(conn, data_dir, agent_type, title, existing_dir, None, None)
+        .await
+}
+
+pub async fn create_chat_continuation_core(
+    conn: &sea_orm::DatabaseConnection,
+    data_dir: &std::path::Path,
+    agent_type: AgentType,
+    title: Option<String>,
+    existing_dir: Option<&str>,
+    source_id: Option<i32>,
+) -> Result<CreateChatConversationResult, AppCommandError> {
+    create_chat_conversation_inner(
+        conn,
+        data_dir,
+        agent_type,
+        title,
+        existing_dir,
+        None,
+        source_id,
+    )
+    .await
 }
 
 /// [`create_chat_conversation_core`] for the conversation a check of a
@@ -767,6 +846,7 @@ pub async fn create_chat_check_conversation_core(
         title,
         None,
         Some(checked_conversation_id),
+        None,
     )
     .await
 }
@@ -778,6 +858,7 @@ async fn create_chat_conversation_inner(
     title: Option<String>,
     existing_dir: Option<&str>,
     check_of: Option<i32>,
+    continuation_source_id: Option<i32>,
 ) -> Result<CreateChatConversationResult, AppCommandError> {
     let path = match existing_dir {
         Some(dir) => {
@@ -803,22 +884,30 @@ async fn create_chat_conversation_inner(
             conversation_service::create_check(conn, checked, folder.id, agent_type, title, None)
                 .await
         }
-        None => conversation_service::create_chat(conn, folder.id, agent_type, title, None).await,
-    };
-    let model =
-        match created {
-            Ok(model) => model,
-            Err(create_err) => {
-                if let Err(cleanup_err) = folder_service::remove_folder(conn, &folder.path).await {
-                    tracing::error!(
-                        target: "codeg_lib::commands::conversations",
-                        "[conversations] failed to clean up orphan chat folder {} after conversation create error: {cleanup_err}",
-                        folder.id
-                    );
-                }
-                return Err(AppCommandError::from(create_err));
+        None => match continuation_source_id {
+            Some(source_id) => {
+                conversation_service::create_continuation(
+                    conn, source_id, folder.id, agent_type, title, None,
+                )
+                .await
             }
-        };
+            None => {
+                conversation_service::create_chat(conn, folder.id, agent_type, title, None).await
+            }
+        },
+    };
+    let model = match created {
+        Ok(model) => model,
+        Err(create_err) => {
+            if let Err(cleanup_err) = folder_service::remove_folder(conn, &folder.path).await {
+                tracing::error!(target: "codeg_lib::commands::conversations",
+                    "[conversations] failed to clean up orphan chat folder {} after conversation create error: {cleanup_err}",
+                    folder.id
+                );
+            }
+            return Err(AppCommandError::from(create_err));
+        }
+    };
 
     Ok(CreateChatConversationResult {
         conversation_id: model.id,
@@ -968,7 +1057,7 @@ mod tests {
             duration_ms: None,
             model: None,
             completed_at: None,
-        agent_message_id: None,
+            agent_message_id: None,
         }
     }
 
@@ -1050,7 +1139,8 @@ mod tests {
     /// with, so a refreshed card keeps its status mapping and 查看会话.
     #[test]
     fn inject_delegation_meta_binds_an_opencode_execute_call() {
-        let code = r#"await tools["codeg-mcp"].delegate_to_agent({ agent_type: "codex", task: `t` })"#;
+        let code =
+            r#"await tools["codeg-mcp"].delegate_to_agent({ agent_type: "codex", task: `t` })"#;
         let mut turns = vec![tool_use_turn_with_input(
             Some("tu-exec-1"),
             "execute",
@@ -1098,7 +1188,8 @@ mod tests {
     /// registered live.
     #[test]
     fn inject_delegation_meta_does_not_bind_another_tools_code_argument() {
-        let code = r#"await tools["codeg-mcp"].delegate_to_agent({ agent_type: "codex", task: `t` })"#;
+        let code =
+            r#"await tools["codeg-mcp"].delegate_to_agent({ agent_type: "codex", task: `t` })"#;
         let mut turns = vec![tool_use_turn_with_input(
             Some("browser-1"),
             "mcp__playwright__browser_run_code",
@@ -1190,7 +1281,7 @@ mod tests {
             duration_ms: None,
             model: None,
             completed_at: None,
-        agent_message_id: None,
+            agent_message_id: None,
         }
     }
 
@@ -1208,7 +1299,11 @@ mod tests {
                  Call get_delegation_status with this id in the task_ids array.",
             ),
         ];
-        let mut child = summary_child(2890, "exec-0fb6db94-3042-4cc4-b492-2edd1804c1fa", "completed");
+        let mut child = summary_child(
+            2890,
+            "exec-0fb6db94-3042-4cc4-b492-2edd1804c1fa",
+            "completed",
+        );
         child.delegation_call_id = Some("8ff4c14c-740c-4482-b758-8f2091f97063".into());
 
         inject_delegation_meta(&mut turns, &[child]);
@@ -1449,7 +1544,7 @@ mod tests {
             duration_ms: None,
             model: None,
             completed_at: None,
-        agent_message_id: None,
+            agent_message_id: None,
         }];
         let children = vec![summary_child(42, "tu-1", "completed")];
         inject_delegation_meta(&mut turns, &children);
@@ -1788,4 +1883,54 @@ mod tests {
             "leaf child carries child_count 0"
         );
     }
+}
+
+/// One page of older history for the reverse-infinite-scroll path. Light
+/// variant of the detail fetch: full parse + delegation-meta injection (both
+/// happen inside `get_folder_conversation_core`), then a pure slice — no
+/// auto-title refresh, no live correlation, no sidebar events.
+pub async fn get_folder_conversation_turns_core(
+    conn: &sea_orm::DatabaseConnection,
+    conversation_id: i32,
+    before_index: usize,
+    limit: usize,
+) -> Result<ConversationTurnsPage, AppCommandError> {
+    use crate::commands::turn_window;
+    let (detail, _parsed_title) = get_folder_conversation_core(conn, conversation_id).await?;
+    let turns = detail.turns;
+    let (start, end) = turn_window::resolve_page_bounds(&turns, before_index, limit);
+    let meta = turn_window::window_meta(&turns, start);
+    let seam = turn_window::window_meta(&turns, before_index.min(turns.len()));
+    Ok(ConversationTurnsPage {
+        turns: turns[start..end].to_vec(),
+        turns_offset: meta.offset,
+        turns_total: meta.total,
+        assistant_turns_before_offset: meta.assistant_before,
+        user_turns_before_offset: meta.user_before,
+        prefix_hash: meta.prefix_hash,
+        prefix_hash_before_index: seam.prefix_hash,
+        uncovered_prefix_max_ts: meta.uncovered_prefix_max_ts,
+    })
+}
+
+/// The message navigator's outline of the history above a loaded window:
+/// `full[0..min(before_index, total))`, each turn reduced by
+/// [`turn_window::nav_outline_turns`](crate::commands::turn_window::nav_outline_turns)
+/// to what the navigator reads. Same light path as the history page (full
+/// parse + delegation meta, no live correlation or sidebar events), so its
+/// turn ids are the ones a page of the same history carries.
+pub async fn get_folder_conversation_outline_core(
+    conn: &sea_orm::DatabaseConnection,
+    conversation_id: i32,
+    before_index: usize,
+) -> Result<ConversationOutline, AppCommandError> {
+    use crate::commands::turn_window;
+    let (detail, _parsed_title) = get_folder_conversation_core(conn, conversation_id).await?;
+    let turns = detail.turns;
+    let end = before_index.min(turns.len());
+    Ok(ConversationOutline {
+        turns: turn_window::nav_outline_turns(&turns[..end]),
+        turns_total: turns.len(),
+        prefix_hash: turn_window::prefix_fingerprint(&turns[..end]),
+    })
 }

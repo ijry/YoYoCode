@@ -24,7 +24,7 @@ use objc2::{msg_send, sel};
 use objc2_foundation::{NSArray, NSError, NSProcessInfo, NSRect};
 
 use super::{HelperError, OwnedCg, MAX_COMPOSER_PIXELS};
-use crate::computer::protocol::OsPermission;
+use codeg_protocol::computer::protocol::OsPermission;
 
 type Pixels = (u32, u32, Vec<u8>);
 type CaptureResult = Result<Pixels, HelperError>;
@@ -258,7 +258,7 @@ unsafe fn capture_error(error: *mut NSError, operation: &str) -> HelperError {
     // SCStreamErrorDomain / userDeclined (-3801) is explicit permission denial;
     // recheck preflight as well to catch revocation after the initial check.
     if (error.domain().to_string() == "SCStreamErrorDomain" && error.code() == -3801)
-        || !crate::computer::tcc::screen_recording_granted()
+        || !codeg_protocol::computer::tcc::screen_recording_granted()
     {
         return HelperError::permission_missing(OsPermission::ScreenRecording);
     }

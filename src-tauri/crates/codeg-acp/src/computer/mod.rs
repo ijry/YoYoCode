@@ -72,14 +72,7 @@
 
 pub use codeg_protocol::computer::agent;
 pub mod backend;
-#[cfg(any(
-    test,
-    all(
-        target_os = "macos",
-        any(feature = "tauri-runtime", feature = "computer-helper")
-    )
-))]
-pub(crate) mod composer_capture;
+pub use codeg_computer_helper::composer_capture;
 pub mod driver;
 pub use codeg_protocol::computer::keys;
 pub mod protocol;

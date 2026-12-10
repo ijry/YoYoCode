@@ -939,6 +939,7 @@ End of search: 6 match(es) found.\r\n";
         let dir = tempfile::tempdir().unwrap();
         let env = BTreeMap::from([
             ("LOCALAPPDATA".into(), dir.path().display().to_string()),
+            ("ProgramFiles".into(), dir.path().display().to_string()),
             ("PATH".into(), String::new()),
         ]);
         assert!(matches!(

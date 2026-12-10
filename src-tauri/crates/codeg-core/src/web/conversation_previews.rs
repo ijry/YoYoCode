@@ -9,7 +9,7 @@ use tokio::sync::Notify;
 
 use super::preview_activity::PreviewActivity;
 use super::preview_projection::{PreviewProjection, ProjectedPreview};
-use crate::acp::AcpEvent;
+use crate::acp::types::AcpEvent;
 
 pub const PREVIEW_INTERVAL: Duration = Duration::from_millis(100);
 pub const MAX_PREVIEW_IDS: usize = 4096;
@@ -73,7 +73,7 @@ impl PreviewHub {
                     break;
                 };
                 if let Err(error) = hub.flush().await {
-                    tracing::warn!("[conversation-previews] persistence failed: {error}");
+                    tracing::warn!(target: "codeg_lib::web::conversation_previews", "[conversation-previews] persistence failed: {error}");
                 }
             }
         });
@@ -124,7 +124,7 @@ impl PreviewHub {
                 let placeholders = vec!["?"; chunk.len()].join(",");
                 let sql = format!("SELECT c.id, p.text, p.kind FROM conversation c LEFT JOIN conversation_preview p ON p.conversation_id = c.id WHERE c.deleted_at IS NULL AND c.id IN ({placeholders})");
                 for row in db
-                    .query_all(Statement::from_sql_and_values(
+                    .query_all_raw(Statement::from_sql_and_values(
                         DbBackend::Sqlite,
                         sql,
                         chunk
@@ -186,7 +186,7 @@ impl PreviewHub {
         if !pending.is_empty() {
             let transaction = db.begin().await?;
             for row in &pending {
-                transaction.execute(Statement::from_sql_and_values(
+                transaction.execute_raw(Statement::from_sql_and_values(
                     DbBackend::Sqlite,
                     "INSERT INTO conversation_preview (conversation_id, text, kind) SELECT id, ?, ? FROM conversation WHERE id = ? AND deleted_at IS NULL ON CONFLICT(conversation_id) DO UPDATE SET text = excluded.text, kind = excluded.kind",
                     vec![row.text.clone().into(), row.kind.into(), row.conversation_id.into()],

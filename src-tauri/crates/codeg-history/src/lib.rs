@@ -12,3 +12,5 @@ pub mod acp_transcript;
 pub mod models;
 pub mod parsers;
 pub mod turn_timings;
+
+pub use codeg_protocol::url_scheme;

@@ -17,5 +17,6 @@ pub mod registry;
 pub mod rewind;
 pub mod service_error;
 pub mod session_title;
+pub mod stderr_tail;
 pub mod trae;
 pub mod types;

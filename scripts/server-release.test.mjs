@@ -24,6 +24,19 @@ const rustTests = parse(
   readFileSync(join(root, ".github/workflows/test.yml"), "utf8")
 ).jobs.rust
 
+test("sherpa manifest and lock pin the native ABI used by release jobs", () => {
+  const manifest = readFileSync(join(root, "src-tauri/Cargo.toml"), "utf8")
+  const lock = readFileSync(join(root, "src-tauri/Cargo.lock"), "utf8")
+  assert.match(manifest, /^sherpa-onnx = "=2\.0\.1"$/m)
+  for (const name of ["sherpa-onnx", "sherpa-onnx-sys"]) {
+    const entry = lock
+      .split("[[package]]")
+      .find((block) => block.includes(`name = "${name}"`))
+    assert.ok(entry, `${name} must be locked`)
+    assert.match(entry, /^version = "2\.0\.1"$/m)
+  }
+})
+
 const sherpaPlatforms = [
   ["x86_64-unknown-linux-gnu", "Linux", "X64", "linux-x64-static-lib"],
   ["aarch64-unknown-linux-gnu", "Linux", "ARM64", "linux-aarch64-static-lib"],
@@ -281,6 +294,40 @@ test("server identity uses the full PLUS version and is idempotent only via --ch
   assert.match(cargo, /serde = \{ version = "1" \}/)
 })
 
+test("server identity updates the inherited workspace package version", (t) => {
+  const dir = identityFixture(t)
+  const manifest = `[workspace]
+members = ["."]
+
+[workspace.package]
+version = "0.42.0"
+edition = "2021"
+authors = ["feitao"]
+
+[package]
+name = "codeg"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+`
+  writeFileSync(join(dir, "src-tauri/Cargo.toml"), manifest)
+
+  const result = spawnSync(
+    process.execPath,
+    ["scripts/apply-plus-identity.mjs", "--server", "--iteration", "10"],
+    { cwd: dir, encoding: "utf8" }
+  )
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(
+    readFileSync(join(dir, "src-tauri/Cargo.toml"), "utf8"),
+    /\[workspace\.package\][\s\S]*?version = "0\.42\.0-plus\.10"/
+  )
+  assert.match(
+    readFileSync(join(dir, "src-tauri/Cargo.toml"), "utf8"),
+    /version\.workspace = true/
+  )
+})
+
 test("macOS release declares microphone use and signs the main app for audio input", () => {
   const { infoPlist } = JSON.parse(
     readFileSync(join(root, "src-tauri/tauri.macos.conf.json"), "utf8")
@@ -526,7 +573,7 @@ test("server manifest announces the same PLUS tag used for signatures", (t) => {
   const script = step.run.replace(/gh release upload[^\n]*/g, ":")
   mkdirSync(join(dir, "dist"))
   run("bash", ["-e", "-c", script], dir, {
-    GITHUB_REF_NAME: "v0.42.0-plus.10",
+    TAG: "v0.42.0-plus.10",
   })
   const manifest = JSON.parse(
     readFileSync(join(dir, "dist/server-latest.json"), "utf8")

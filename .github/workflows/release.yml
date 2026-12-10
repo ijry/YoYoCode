@@ -1502,6 +1502,8 @@ jobs:
 
       - name: Smoke test packaged artifact (Unix)
         if: runner.os != 'Windows'
+        env:
+          TAG: ${{ needs.create-draft-release.outputs.tag }}
         run: |
           set -euo pipefail
           test -x "dist/${{ matrix.artifact }}/yoyocode-server"
@@ -1514,7 +1516,7 @@ jobs:
           if [ "${{ matrix.target }}" = "x86_64-unknown-linux-gnu" ] || \
              [ "${{ matrix.target }}" = "x86_64-apple-darwin" ] || \
              [ "${{ matrix.target }}" = "aarch64-apple-darwin" ]; then
-            test "$("dist/${{ matrix.artifact }}/yoyocode-server" --version)" = "${GITHUB_REF_NAME#v}"
+            test "$("dist/${{ matrix.artifact }}/yoyocode-server" --version)" = "${TAG#v}"
             "dist/${{ matrix.artifact }}/yoyocode-mcp" --help | grep -F 'yoyocode-mcp --parent-connection-id'
             "dist/${{ matrix.artifact }}/yoyo-cli" --version | grep -F 'yoyo-cli '
             "dist/${{ matrix.artifact }}/yoyo-cli" --help | grep -F 'Usage: yoyo-cli'
@@ -1524,6 +1526,8 @@ jobs:
 
       - name: Smoke test packaged artifact (Windows)
         if: runner.os == 'Windows'
+        env:
+          TAG: ${{ needs.create-draft-release.outputs.tag }}
         shell: pwsh
         run: |
           if (-not (Test-Path "dist/${{ matrix.artifact }}/yoyocode-server.exe")) {
@@ -1539,7 +1543,7 @@ jobs:
             throw "yoyo-cli.exe missing from packaged artifact"
           }
           $serverVersion = & "dist/${{ matrix.artifact }}/yoyocode-server.exe" --version
-          if ($LASTEXITCODE -ne 0 -or $serverVersion -ne $env:GITHUB_REF_NAME.TrimStart('v')) {
+          if ($LASTEXITCODE -ne 0 -or $serverVersion -ne $env:TAG.TrimStart('v')) {
             throw "server version does not match release tag: $serverVersion"
           }
           $help = & "dist/${{ matrix.artifact }}/yoyocode-mcp.exe" --help
@@ -1754,9 +1758,9 @@ jobs:
           for arch in amd64 arm64; do
             image="codeg-rehearsal:${arch}"
             docker buildx build --platform "linux/${arch}" --load -t "$image" -f Dockerfile.ci .
-            docker run --rm --platform "linux/${arch}" "$image" codeg-server --version | grep -Fx "$VERSION"
-            docker run --rm --platform "linux/${arch}" "$image" codeg-cli --version | grep -F "codeg-cli ${VERSION}"
-            docker run --rm --platform "linux/${arch}" "$image" codeg-mcp --help | grep -F 'codeg-mcp --parent-connection-id'
+            docker run --rm --platform "linux/${arch}" "$image" yoyocode-server --version | grep -Fx "$VERSION"
+            docker run --rm --platform "linux/${arch}" "$image" yoyo-cli --version | grep -F "yoyo-cli ${VERSION}"
+            docker run --rm --platform "linux/${arch}" "$image" yoyocode-mcp --help | grep -F 'yoyocode-mcp --parent-connection-id'
 
             name="codeg-rehearsal-${arch}"
             docker run -d --name "$name" --platform "linux/${arch}" \

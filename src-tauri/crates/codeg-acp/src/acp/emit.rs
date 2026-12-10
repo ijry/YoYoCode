@@ -87,8 +87,15 @@ where
         let Some(payload) = build(&mut s) else {
             return false;
         };
+        let next_seq = s.event_seq + 1;
+        s.capture_queue_completion(&payload, next_seq);
         s.apply_event(&payload);
-        s.event_seq += 1;
+        if let Some(id) = s.conversation_id {
+            if let Some(hub) = emitter.preview_hub() {
+                hub.observe(id, &payload);
+            }
+        }
+        s.event_seq = next_seq;
         let envelope = Arc::new(EventEnvelope {
             seq: s.event_seq,
             connection_id: s.connection_id.clone(),

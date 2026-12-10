@@ -292,7 +292,9 @@ fn status_for_app_error_code(code: AppErrorCode) -> StatusCode {
     match code {
         AppErrorCode::InvalidInput => StatusCode::BAD_REQUEST,
         AppErrorCode::NotFound => StatusCode::NOT_FOUND,
-        AppErrorCode::AlreadyExists | AppErrorCode::TurnInProgress => StatusCode::CONFLICT,
+        AppErrorCode::AlreadyExists | AppErrorCode::Conflict | AppErrorCode::TurnInProgress => {
+            StatusCode::CONFLICT
+        }
         AppErrorCode::PermissionDenied => StatusCode::FORBIDDEN,
         AppErrorCode::ConfigurationMissing
         | AppErrorCode::ConfigurationInvalid
@@ -445,7 +447,10 @@ mod conversation_tag_errors {
                     AppCommandError::invalid_input(message).with_i18n(I18N_EMPTY_NAME, no_params())
                 }
                 TagError::DuplicateName(name) => AppCommandError::already_exists(message)
-                    .with_i18n(I18N_DUPLICATE_NAME, BTreeMap::from([("name".to_string(), name)])),
+                    .with_i18n(
+                        I18N_DUPLICATE_NAME,
+                        BTreeMap::from([("name".to_string(), name)]),
+                    ),
                 TagError::InvalidColor(_) => AppCommandError::invalid_input(message)
                     .with_i18n(I18N_INVALID_COLOR, no_params()),
                 TagError::FolderNotTaggable(_) => AppCommandError::invalid_input(message)
@@ -472,6 +477,14 @@ mod tests {
         assert_eq!(
             status_for_app_error_code(AppErrorCode::AuthenticationFailed),
             StatusCode::UNPROCESSABLE_ENTITY
+        );
+    }
+
+    #[test]
+    fn command_conflicts_keep_the_http_conflict_status() {
+        assert_eq!(
+            status_for_app_error_code(AppErrorCode::Conflict),
+            StatusCode::CONFLICT
         );
     }
 }

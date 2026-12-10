@@ -6,8 +6,8 @@ pub use codeg_core::web::conversation_previews;
 pub use codeg_core::web::event_bridge;
 pub mod handlers;
 pub mod port_probe;
-mod preview_activity;
-mod preview_projection;
+pub use codeg_core::web::preview_activity;
+pub use codeg_core::web::preview_projection;
 pub mod proxy_auth;
 pub mod router;
 pub mod shutdown;
@@ -825,7 +825,11 @@ pub fn describe_ports(ports: &[u16]) -> String {
     let contiguous = ports.windows(2).all(|w| w[1] == w[0] + 1);
     match (ports.first(), ports.last()) {
         (Some(first), Some(last)) if contiguous && ports.len() > 2 => format!("{first}-{last}"),
-        _ => ports.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(", "),
+        _ => ports
+            .iter()
+            .map(|p| p.to_string())
+            .collect::<Vec<_>>()
+            .join(", "),
     }
 }
 
@@ -1284,9 +1288,7 @@ pub async fn cancel_tailscale_funnel_operation(
 
 #[cfg(test)]
 mod local_address_tests {
-    use super::{
-        addresses_for_bind, advertise_host, get_local_addresses, is_advertisable_ipv4,
-    };
+    use super::{addresses_for_bind, advertise_host, get_local_addresses, is_advertisable_ipv4};
     use std::net::{Ipv4Addr, SocketAddr};
 
     #[tokio::test]
@@ -1395,7 +1397,10 @@ mod local_address_tests {
         );
         // A wildcard bind stays wildcard, so addresses_for_bind still enumerates.
         assert_eq!(
-            advertise_host(Some("0.0.0.0:3080".parse::<SocketAddr>().unwrap()), "0.0.0.0"),
+            advertise_host(
+                Some("0.0.0.0:3080".parse::<SocketAddr>().unwrap()),
+                "0.0.0.0"
+            ),
             "0.0.0.0"
         );
         // End to end: a `localhost` config advertises only loopback, never LAN.

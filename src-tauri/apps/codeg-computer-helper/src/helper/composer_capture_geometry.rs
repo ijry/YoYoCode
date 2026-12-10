@@ -1,7 +1,7 @@
 //! Desktop-point window frames projected into a captured monitor's pixels.
 //! Kept independent of native APIs so these contracts also run on Windows.
 
-use crate::computer::types::Rect;
+use codeg_protocol::computer::types::Rect;
 
 pub(super) fn valid_rect(rect: Rect) -> bool {
     [rect.x, rect.y, rect.width, rect.height]

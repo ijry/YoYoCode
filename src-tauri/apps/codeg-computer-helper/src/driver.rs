@@ -212,11 +212,11 @@ pub fn helper_data_dir() -> Option<PathBuf> {
         } else {
             home.join(".local").join("share")
         };
-        Some(base.join("app.codeg").join("computer-helper"))
+        Some(base.join("net.lingyun.yoyocode").join("computer-helper"))
     }
     #[cfg(windows)]
     {
-        dirs::data_local_dir().map(|d| d.join("app.codeg").join("computer-helper"))
+        dirs::data_local_dir().map(|d| d.join("net.lingyun.yoyocode").join("computer-helper"))
     }
 }
 
@@ -289,7 +289,9 @@ mod tests {
         assert!(DRIVER_DESIGNATED_REQUIREMENT
             .starts_with(&format!("identifier \"{DRIVER_SIGNING_ID}\" and ")));
         assert!(DRIVER_DESIGNATED_REQUIREMENT.ends_with(&format!("= {DRIVER_TEAM_ID}")));
-        assert!(!codeg_protocol::models::agent::is_valid_custom_agent_id(DRIVER_CACHE_ID));
+        assert!(!codeg_protocol::models::agent::is_valid_custom_agent_id(
+            DRIVER_CACHE_ID
+        ));
     }
 
     /// The entitlement check is an exact match: a denied one, a missing one

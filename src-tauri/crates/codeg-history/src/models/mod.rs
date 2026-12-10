@@ -3,6 +3,7 @@
 
 pub mod conversation;
 pub mod message;
+pub use codeg_protocol::models::model_switch::{ModelSwitchInfo, ModelSwitchStatus};
 
 pub use codeg_protocol::models::agent::AgentType;
 pub use conversation::{ConversationDetail, ConversationSummary, SessionStats};

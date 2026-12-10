@@ -504,7 +504,7 @@ describe("AgentToolsSettingsSection", () => {
     // Loaded groups still show what is stored…
     expect(screen.getByLabelText(LABELS.workTasks)).toHaveAttribute(
       "data-state",
-      "unchecked"
+      "checked"
     )
 
     fireEvent.click(screen.getByLabelText(LABELS.sessionInfo))

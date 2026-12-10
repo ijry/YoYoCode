@@ -4,9 +4,10 @@ pub mod config_sync;
 pub mod conversation_ops;
 pub mod folders;
 pub mod logging;
-pub mod officecli;
 #[cfg(feature = "tauri-runtime")]
 pub mod notification;
+pub mod officecli;
 pub mod system_settings_store;
 pub mod token_usage;
+pub mod turn_window;
 pub mod worktree_convergence;
