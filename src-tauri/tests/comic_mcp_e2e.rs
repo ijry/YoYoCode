@@ -1,10 +1,14 @@
 //! Real stdio companion → authenticated local transport → comic resource store.
 //! Uses a temporary project and in-memory DB; no agent CLI or media vendor runs.
+//! To run it, build `-p codeg-mcp --bin yoyocode-mcp`, set
+//! `YOYOCODE_TEST_MCP_BIN` to that executable's absolute path, and run
+//! `cargo test -p codeg --no-default-features --features test-utils
+//! --test comic_mcp_e2e -- --ignored` with FFmpeg on PATH.
 
-#![cfg(all(feature = "server-bin", feature = "mcp-bin"))]
+#![cfg(all(feature = "test-utils", any(unix, windows)))]
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -187,8 +191,8 @@ struct Companion {
 }
 
 impl Companion {
-    fn spawn(socket: &std::path::Path, parent: &str, features: &str) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_yoyocode-mcp"))
+    fn spawn(binary: &Path, socket: &Path, parent: &str, features: &str) -> Self {
+        let mut child = Command::new(binary)
             .args([
                 "--parent-connection-id",
                 parent,
@@ -253,7 +257,12 @@ impl Companion {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a separately built yoyocode-mcp (YOYOCODE_TEST_MCP_BIN) and FFmpeg"]
 async fn comic_mcp_stdio_resource_round_trip_and_scope() {
+    let binary = PathBuf::from(
+        std::env::var_os("YOYOCODE_TEST_MCP_BIN").expect("set YOYOCODE_TEST_MCP_BIN to yoyocode-mcp"),
+    );
+    assert!(binary.is_absolute() && binary.is_file(), "invalid sidecar path: {binary:?}");
     let project = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir().unwrap();
     let conn = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
@@ -306,7 +315,7 @@ async fn comic_mcp_stdio_resource_round_trip_and_scope() {
     let bound = DelegationListener::bind(&socket).await.unwrap();
     let socket_for_listener = socket.clone();
     let listener_task = tokio::spawn(listener.accept_loop(bound, socket_for_listener));
-    let mut companion = Companion::spawn(&socket, "comic-parent", "comic");
+    let mut companion = Companion::spawn(&binary, &socket, "comic-parent", "comic");
     let init = companion.request("initialize", json!({ "protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": { "name": "comic-test", "version": "1" } })).await;
     assert!(init.get("error").is_none(), "{init}");
     let tools = companion.request("tools/list", json!({})).await;
@@ -515,7 +524,7 @@ async fn comic_mcp_stdio_resource_round_trip_and_scope() {
     companion.child.kill().await.unwrap();
     companion.child.wait().await.unwrap();
 
-    let mut wrong_parent = Companion::spawn(&socket, "other-parent", "comic");
+    let mut wrong_parent = Companion::spawn(&binary, &socket, "other-parent", "comic");
     let denied = wrong_parent
         .call(
             "comic_write_script",
@@ -531,7 +540,7 @@ async fn comic_mcp_stdio_resource_round_trip_and_scope() {
     wrong_parent.child.wait().await.unwrap();
 
     tokens.revoke("comic-test-token").await;
-    let mut revoked = Companion::spawn(&socket, "comic-parent", "comic");
+    let mut revoked = Companion::spawn(&binary, &socket, "comic-parent", "comic");
     for name in ["comic_get_project", "comic_init_project"] {
         let denied = revoked
             .call(name, json!({"title":"Unauthorized title"}))
@@ -543,7 +552,7 @@ async fn comic_mcp_stdio_resource_round_trip_and_scope() {
     revoked.child.kill().await.unwrap();
     revoked.child.wait().await.unwrap();
 
-    let mut disabled = Companion::spawn(&socket, "comic-parent", "feedback");
+    let mut disabled = Companion::spawn(&binary, &socket, "comic-parent", "feedback");
     let tools = disabled.request("tools/list", json!({})).await;
     assert!(tools["result"]["tools"]
         .as_array()

@@ -1,8 +1,6 @@
 //! Exercise the production preview hub without compiling unrelated library unit tests.
 #![cfg(feature = "test-utils")]
-#[path = "../src/web/preview_projection.rs"]
-mod projection;
-use codeg_lib::acp::AcpEvent;
+use codeg_lib::acp::{types::TurnCompletionOrigin, AcpEvent};
 use codeg_lib::web::conversation_previews::PreviewHub;
 use sea_orm::{ConnectionTrait, DbBackend, Statement};
 use std::sync::Arc;
@@ -15,6 +13,7 @@ fn text(value: &str) -> AcpEvent {
 }
 fn complete() -> AcpEvent {
     AcpEvent::TurnComplete {
+        origin: TurnCompletionOrigin::Prompt,
         session_id: "s".into(),
         stop_reason: "end_turn".into(),
         agent_type: "codex".into(),
@@ -149,7 +148,7 @@ async fn preview_persists_without_changing_conversation_sort_time() {
     };
     let before: String = db
         .conn
-        .query_one(timestamp())
+        .query_one_raw(timestamp())
         .await
         .unwrap()
         .unwrap()
@@ -167,7 +166,7 @@ async fn preview_persists_without_changing_conversation_sort_time() {
     assert_eq!(rows[0].text, "durable final");
     let after: String = db
         .conn
-        .query_one(timestamp())
+        .query_one_raw(timestamp())
         .await
         .unwrap()
         .unwrap()
@@ -192,9 +191,9 @@ async fn preview_snapshot_then_changes_never_requires_full_attach() {
 
 #[tokio::test]
 async fn canonical_events_update_previews_without_global_text_broadcast() {
-    use codeg_lib::acp::SessionState;
+    use codeg_lib::acp::{emit::emit_with_state, SessionState};
     use codeg_lib::models::agent::AgentType;
-    use codeg_lib::web::event_bridge::{emit_with_state, EventEmitter, WebEventBroadcaster};
+    use codeg_lib::web::event_bridge::{EventEmitter, WebEventBroadcaster};
     let broadcaster = Arc::new(WebEventBroadcaster::new());
     let mut global = broadcaster.subscribe();
     let emitter = EventEmitter::test_web_only(Arc::clone(&broadcaster));

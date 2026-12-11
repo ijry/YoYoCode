@@ -28,6 +28,9 @@ use super::protocol::RawApp;
 /// out of reach as this one.
 pub const CODEG_BUNDLE_ID: &str = "net.lingyun.yoyocode";
 
+/// An upstream Codeg installation running alongside YoYoCode is also protected.
+const UPSTREAM_CODEG_BUNDLE_ID: &str = "app.codeg";
+
 /// The file names codeg's executable goes by, matched on any process's path
 /// for the same reason, where an application has no bundle identifier to
 /// know it by: on Windows, a development build next to the installed one is
@@ -517,9 +520,9 @@ impl SelfIdentity {
         }
     }
 
-    /// Whether `app` is codeg: this process, any process calling itself
-    /// codeg's bundle, any executable named as codeg's is, or anything run
-    /// from this codeg's executable or bundle.
+    /// Whether `app` is codeg: this process, either Codeg bundle identifier,
+    /// an executable named as codeg's is, or anything run from this codeg's
+    /// executable or bundle.
     pub fn owns(&self, app: &RawApp) -> bool {
         if app.pid == self.pid {
             return true;
@@ -527,7 +530,10 @@ impl SelfIdentity {
         if app
             .bundle_id
             .as_deref()
-            .is_some_and(|b| b.eq_ignore_ascii_case(CODEG_BUNDLE_ID))
+            .is_some_and(|id| {
+                id.eq_ignore_ascii_case(CODEG_BUNDLE_ID)
+                    || id.eq_ignore_ascii_case(UPSTREAM_CODEG_BUNDLE_ID)
+            })
         {
             return true;
         }
@@ -805,7 +811,9 @@ mod tests {
         let list = Blocklist::new(&[]);
         for codeg in [
             app(100, None, None),
-            app(200, Some(CODEG_BUNDLE_ID), None),
+            app(200, Some("net.lingyun.yoyocode"), None),
+            app(200, Some("NET.LINGYUN.YOYOCODE"), None),
+            app(200, Some("app.codeg"), None),
             app(200, Some("APP.CODEG"), None),
             app(300, None, Some("/Applications/codeg.app")),
             app(

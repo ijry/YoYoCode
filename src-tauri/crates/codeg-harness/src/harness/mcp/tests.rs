@@ -1018,6 +1018,13 @@ async fn the_call_is_checked_before_anything_is_asked_or_written() {
         ),
         (
             HarnessMcpInstallRequest {
+                key: "yoyocode-mcp".into(),
+                ..base.clone()
+            },
+            codes::KEY_RESERVED,
+        ),
+        (
+            HarnessMcpInstallRequest {
                 key: "no spaces".into(),
                 ..base.clone()
             },
@@ -1047,7 +1054,7 @@ async fn the_call_is_checked_before_anything_is_asked_or_written() {
         ),
     ] {
         let result = sandbox.install(request).await;
-        assert_eq!(result.outcome, InstallOutcome::Refused);
+        assert_eq!(result.outcome, InstallOutcome::Refused, "expected {code}: {result:?}");
         assert_eq!(codes_of(&result.issues), [code]);
     }
     assert_eq!(sandbox.site.requests(), asked, "refused without a request");

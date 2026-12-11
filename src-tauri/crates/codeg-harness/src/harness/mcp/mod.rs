@@ -46,9 +46,9 @@ use crate::commands::mcp_engine::agents::EngineCtx;
 use crate::commands::mcp_engine::apply::changed_agents;
 use crate::commands::mcp_engine::model::codes as engine_codes;
 use crate::commands::mcp_engine::model::{
-    is_valid_new_key, McpApplyOutcome, McpApplyRequest, McpApplyResult, McpDefinition,
-    McpFileStatus, McpInventory, McpIssue, McpOp, McpOpAction, McpOpEffect, McpTransport,
-    KEY_PATTERN, RESERVED_KEY,
+    is_reserved_key, is_valid_new_key, McpApplyOutcome, McpApplyRequest, McpApplyResult,
+    McpDefinition, McpFileStatus, McpInventory, McpIssue, McpOp, McpOpAction, McpOpEffect,
+    McpTransport, KEY_PATTERN,
 };
 use crate::commands::mcp_engine::{self, inventory, lock};
 use crate::db::AppDatabase;
@@ -335,7 +335,7 @@ pub async fn plan(
     let default = match recorded {
         Some(item) => item.key.clone(),
         None => default_key(&name, item_ref.publisher(), |key| {
-            key == RESERVED_KEY
+            is_reserved_key(key)
                 || considered
                     .iter()
                     .any(|agent| entry_of(*agent, key).is_some() && ours(*agent, key).is_none())
@@ -793,7 +793,7 @@ pub async fn install(
     }
     let replace: BTreeSet<McpAppType> = request.replace.iter().copied().collect();
     let mut issues = Vec::new();
-    if key == RESERVED_KEY {
+    if is_reserved_key(&key) {
         issues.push(Reason::new(codes::KEY_RESERVED).param("key", key.clone()));
     } else if !is_valid_new_key(&key) {
         issues.push(Reason::new(codes::KEY_INVALID).param("key", key.clone()));

@@ -39,7 +39,7 @@ pub const OVERLAY_WINDOW_PREFIX: &str = "screenshot-overlay-";
 /// pins directory `screenshot_pin` filed it in.
 pub const PIN_WINDOW_PREFIX: &str = "screenshot-pin-";
 
-#[cfg(any(feature = "tauri-runtime", test))]
+#[cfg(any(test, all(feature = "tauri-runtime", any(target_os = "windows", target_os = "macos"))))]
 fn overlay_label(capture_id: &str, monitor_index: u32) -> String {
     format!("{OVERLAY_WINDOW_PREFIX}{capture_id}-{monitor_index}")
 }
@@ -179,7 +179,10 @@ impl ScreenshotFrameStore {
         (capture_id, previous)
     }
 
-    #[cfg(feature = "tauri-runtime")]
+    #[cfg(all(
+        feature = "tauri-runtime",
+        any(target_os = "windows", target_os = "macos")
+    ))]
     fn is_active(&self, capture_id: &str) -> bool {
         self.lock().contains_key(capture_id)
     }
@@ -421,7 +424,10 @@ struct CapturedMonitor {
 /// What survives a capture per monitor once the megabyte-sized frames have
 /// been filed: everything the overlay windows and the outcome need, nothing
 /// they would have to copy.
-#[cfg(feature = "tauri-runtime")]
+#[cfg(all(
+    feature = "tauri-runtime",
+    any(target_os = "windows", target_os = "macos")
+))]
 struct ScreenshotMonitorPlacement {
     index: u32,
     name: String,
@@ -530,7 +536,10 @@ fn encode_png_base64(image: image::RgbaImage) -> String {
 /// loads the selection page for this capture. Positioning, sizing, showing
 /// or focusing a built window failing is no reason to abandon the capture;
 /// building one is.
-#[cfg(feature = "tauri-runtime")]
+#[cfg(all(
+    feature = "tauri-runtime",
+    any(target_os = "windows", target_os = "macos")
+))]
 async fn open_overlay_windows(
     app: &AppHandle,
     capture_id: &str,
