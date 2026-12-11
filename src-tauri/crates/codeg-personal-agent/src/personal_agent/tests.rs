@@ -1507,7 +1507,7 @@ async fn emit(
         // before applying and publishing TurnComplete. Keep the test helper's
         // simulated lifecycle in sync so a later prompt doesn't see a stale
         // active attempt that only the real lifecycle subscriber would clear.
-        s.capture_queue_completion(&ev, seq);
+        s.capture_queue_completion_for_test(&ev, seq);
         s.apply_event(&ev);
         s.event_seq = seq;
         (seq, s.queue_completions.remove(&seq))
@@ -2920,22 +2920,40 @@ async fn an_event_turn_answers_nothing_for_the_brain_and_switches_no_mode() {
     new.agent_options
         .config_values
         .insert("mode".into(), "acceptEdits".into());
-    engine.apply_brain_change_for_test(&old, &new).await;
-    let mut set = Vec::new();
-    while let Ok(cmd) = rx.try_recv() {
-        match cmd {
-            ConnectionCommand::SetMode { mode_id, .. } => set.push(("mode_id".to_string(), mode_id)),
-            ConnectionCommand::SetConfigOption { config_id, value_id, .. } => set.push((config_id, value_id)),
-            _ => {}
-        }
-    }
-    assert_eq!(
-        set,
-        vec![
-            ("mode_id".to_string(), "bypassPermissions".to_string()),
-            ("mode".to_string(), "acceptEdits".to_string()),
-        ]
-    );
+    // Like the real connection loop, receive the requests while they are
+    // being applied: the config setter waits for the agent's reply.
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        tokio::join!(engine.apply_brain_change_for_test(&old, &new), async {
+            let Some(ConnectionCommand::SetMode { mode_id, reply }) = rx.recv().await else {
+                panic!("expected the owner's mode change");
+            };
+            assert_eq!(mode_id, "bypassPermissions");
+            if let Some(reply) = reply {
+                reply
+                    .send(Ok(crate::acp::connection::SetterOutcome::Accepted))
+                    .unwrap();
+            }
+
+            let Some(ConnectionCommand::SetConfigOption {
+                config_id,
+                value_id,
+                reply,
+            }) = rx.recv().await
+            else {
+                panic!("expected the owner's config change");
+            };
+            assert_eq!(config_id, "mode");
+            assert_eq!(value_id, "acceptEdits");
+            reply
+                .expect("the config setter waits for a reply")
+                .send(Ok(crate::acp::connection::SetterOutcome::Confirmed {
+                    current: value_id,
+                }))
+                .unwrap();
+        });
+    })
+    .await
+    .expect("the owner's option changes complete during the event turn");
 }
 
 /// ④ The brain's agent type decides nothing: an OpenCode brain is woken by

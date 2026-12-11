@@ -444,6 +444,7 @@ mod mcp_backup_isolation {
     #[test]
     fn codegs_backup_takes_neither_the_copies_nor_the_locks() {
         use crate::commands::backup::sections::MANAGED_SECTIONS;
+        use crate::commands::mcp_engine::lock;
         let codeg = crate::commands::mcp_engine::agents::real_codeg_dir();
         let private = [
             codeg.join("mcp").join("backups"),

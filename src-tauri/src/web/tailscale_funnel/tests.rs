@@ -123,7 +123,7 @@ async fn database() -> DatabaseConnection {
     let conn = Database::connect("sqlite::memory:").await.unwrap();
     let schema = Schema::new(conn.get_database_backend());
     let table = schema.create_table_from_entity(crate::db::entities::app_metadata::Entity);
-    conn.execute(conn.get_database_backend().build(&table))
+    conn.execute(&table)
         .await
         .unwrap();
     conn

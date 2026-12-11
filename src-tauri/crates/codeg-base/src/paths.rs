@@ -51,12 +51,16 @@ pub fn codeg_home_dir() -> PathBuf {
         return PathBuf::from(custom);
     }
     let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
+    codeg_home_dir_at(&home)
+}
+
+fn codeg_home_dir_at(home: &Path) -> PathBuf {
     let current = home.join(YOYOCODE_DIR_NAME);
     if current.exists() {
         return current;
     }
-    // Existing installs keep using ~/.yoyocode rather than silently losing
-    // skills/pets/preferences on upgrade. New installs start at ~/.yoyocode.
+    // Keep using legacy ~/.codeg until it has been migrated so existing
+    // installs don't lose access to their skills, pets, and preferences.
     let legacy = home.join(LEGACY_CODEG_DIR_NAME);
     if legacy.exists() {
         return legacy;
@@ -77,9 +81,12 @@ pub fn migrate_legacy_home_dir() {
     if home_override().is_some() {
         return;
     }
-    let Some(home) = dirs::home_dir() else {
-        return;
-    };
+    if let Some(home) = dirs::home_dir() {
+        migrate_legacy_home_dir_at(&home);
+    }
+}
+
+fn migrate_legacy_home_dir_at(home: &Path) {
     let current = home.join(YOYOCODE_DIR_NAME);
     let legacy = home.join(LEGACY_CODEG_DIR_NAME);
     if current.exists() || !legacy.is_dir() {
@@ -92,6 +99,7 @@ pub fn migrate_legacy_home_dir() {
         ),
     }
 }
+
 /// Root directory for desktop-pet assets.
 ///
 /// Resolution order:
@@ -375,12 +383,6 @@ fn strip_prefix_ignore_ascii_case<'a>(text: &'a str, prefix: &str) -> Option<&'a
         .then(|| &text[prefix.len()..])
 }
 
-// The resolver functions above depend on global env vars (`CODEG_HOME`,
-// `CODEG_DATA_DIR`), so unit tests would need cross-test serialization to
-// avoid races. The behaviour is covered end-to-end by `pets::*` tests which
-// set `CODEG_HOME` inside a serialized test mutex; we deliberately don't
-// duplicate that here. `simplify_verbatim_path` reads no env, so it is
-// tested directly.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -421,50 +423,32 @@ mod tests {
     #[test]
     fn codeg_home_dir_prefers_new_directory_and_falls_back_to_legacy() {
         let tmp = tempfile::tempdir().unwrap();
-        let home = tmp.path().to_str().unwrap();
-        temp_env::with_vars(
-            [
-                ("YOYOCODE_HOME", None::<&str>),
-                ("CODEG_HOME", None::<&str>),
-                ("HOME", Some(home)),
-                ("USERPROFILE", Some(home)),
-            ],
-            || {
-                let legacy = tmp.path().join(".codeg");
-                let current = tmp.path().join(".yoyocode");
-                std::fs::create_dir_all(&legacy).unwrap();
-                assert_eq!(codeg_home_dir(), legacy);
-                std::fs::create_dir_all(&current).unwrap();
-                assert_eq!(codeg_home_dir(), current);
-            },
-        );
+        let legacy = tmp.path().join(".codeg");
+        let current = tmp.path().join(".yoyocode");
+
+        assert_eq!(codeg_home_dir_at(tmp.path()), current);
+        std::fs::create_dir(&legacy).unwrap();
+        assert_eq!(codeg_home_dir_at(tmp.path()), legacy);
+        std::fs::create_dir(&current).unwrap();
+        assert_eq!(codeg_home_dir_at(tmp.path()), current);
     }
+
     #[test]
     fn migrate_legacy_home_dir_renames_and_is_idempotent() {
         let tmp = tempfile::tempdir().unwrap();
-        let home = tmp.path().to_str().unwrap();
-        temp_env::with_vars(
-            [
-                ("YOYOCODE_HOME", None::<&str>),
-                ("CODEG_HOME", None::<&str>),
-                ("HOME", Some(home)),
-                ("USERPROFILE", Some(home)),
-            ],
-            || {
-                let legacy = tmp.path().join(".codeg");
-                let current = tmp.path().join(".yoyocode");
-                std::fs::create_dir_all(&legacy).unwrap();
-                std::fs::write(legacy.join("preferences.json"), b"{}").unwrap();
+        let legacy = tmp.path().join(".codeg");
+        let current = tmp.path().join(".yoyocode");
+        std::fs::create_dir(&legacy).unwrap();
+        std::fs::write(legacy.join("preferences.json"), b"{}").unwrap();
 
-                migrate_legacy_home_dir();
-                assert!(!legacy.exists());
-                assert_eq!(std::fs::read(current.join("preferences.json")).unwrap(), b"{}");
+        migrate_legacy_home_dir_at(tmp.path());
+        assert!(!legacy.exists());
+        assert_eq!(std::fs::read(current.join("preferences.json")).unwrap(), b"{}");
 
-                migrate_legacy_home_dir();
-                assert!(current.exists());
-            },
-        );
+        migrate_legacy_home_dir_at(tmp.path());
+        assert!(current.exists());
     }
+
     /// The desktop app's data directory, decided before anything reads it: a
     /// preset `CODEG_DATA_DIR` wins, else the platform data directory joined
     /// with the bundle identifier — Tauri's `app_data_dir()`. Absolute either

@@ -178,105 +178,107 @@ mod tests {
 
     use crate::db::migration::Migrator;
 
-    /// A backup records the last migration here as its schema version, and a
-    /// build refuses a backup naming a migration it does not know. A new
-    /// migration listed ahead of a released one (an easy slip when a rebase
-    /// conflicts on this list) leaves the released name last, so that release
-    /// accepts the newer backup and then cannot start on the migration the
-    /// restore brought in. Names are dated when written, so name order keeps
-    /// the newest migration last. A new migration whose name sorts before a
-    /// released one needs a later name, not an earlier place in the list.
+    // The exact registry shipped in YoYoCode v0.52.0-plus.1. Its preview
+    // migrations precede personal_agent_handoff, even though that is not
+    // lexical order. Do not sort or rename this prefix: existing databases
+    // record these IDs and migration/rollback steps use the registry order.
+    const RELEASED_MIGRATIONS: &[&str] = &[
+        "m20260211_000001_init",
+        "m20260219_000001_folder_command",
+        "m20260221_000001_folder_is_open",
+        "m20260226_000001_agent_setting",
+        "m20260227_000001_folder_parent_branch",
+        "m20260330_000001_chat_channel",
+        "m20260401_000001_chat_channel_sender_context",
+        "m20260404_000001_model_provider",
+        "m20260406_000001_agent_setting_model_provider",
+        "m20260420_000001_opened_tabs",
+        "m20260422_000001_folder_sort_order",
+        "m20260423_000001_drop_folder_parent_branch",
+        "m20260424_000001_folder_color",
+        "m20260424_000002_quick_message",
+        "m20260513_000001_remote_workspace_connection",
+        "m20260518_000001_model_provider_single_type_and_model",
+        "m20260522_000001_delegation_columns",
+        "m20260607_000001_folder_parent_id",
+        "m20260608_000001_conversation_title_locked",
+        "m20260610_000001_conversation_pinned_at",
+        "m20260611_000001_folder_is_chat",
+        "m20260612_000001_conversation_folder_kind",
+        "m20260621_000001_automation",
+        "m20260630_000001_conversation_parent_id_index",
+        "m20260703_000001_chat_channel_thread_binding",
+        "m20260717_000001_folder_alias",
+        "m20260726_000001_custom_agent",
+        "m20260727_000001_custom_agent_skills",
+        "m20260728_000001_custom_agent_skills_dir",
+        "m20260728_000002_custom_agent_source",
+        "m20260801_000001_work_task",
+        "m20260801_000002_work_task_p2",
+        "m20260801_000003_work_task_template",
+        "m20260803_000001_folder_link",
+        "m20260803_000001_token_usage",
+        "m20260807_000001_work_task_scheduled_at",
+        "m20260808_000001_custom_agent_supports_mcp",
+        "m20260817_000001_work_task_conversation_title",
+        "m20260818_000001_work_task_source",
+        "m20260819_000001_work_task_completion_kind",
+        "m20260825_000001_remote_workspace_connection_headers",
+        "m20260829_000001_folder_group",
+        "m20260830_000001_canvas_node",
+        "m20260831_000001_canvas_node_group_grid",
+        "m20260907_000001_canvas_node_path",
+        "m20260929_000001_canvas_board",
+        "m20260930_000001_agent_setting_drop_adapter_channel",
+        "m20261006_000001_conversation_tag",
+        "m20261015_000001_kiro_builtin_agent",
+        "m20261015_000001_work_task_deferred_at",
+        "m20261016_000001_assistant",
+        "m20261016_000002_conversation_assistant",
+        "m20261017_000002_conversation_source",
+        "m20261020_000001_folder_command_run_local",
+        "m20261022_000001_tool_approval",
+        "m20261022_000001_work_task_delivery",
+        "m20261030_000001_message_queue",
+        "m20261103_000001_comic",
+        "m20261106_000001_message_queue_delivery",
+        "m20261106_000001_work_task_source_key",
+        "m20261106_000002_message_queue_pause",
+        "m20261107_000001_message_queue_schedule",
+        "m20261109_000001_model_switch",
+        "m20261112_000001_work_task_writeback_drafts",
+        "m20261114_000001_message_queue_hold",
+        "m20261116_000001_srn_web",
+        "m20261123_000001_conversation_selector_state",
+        "m20261125_000001_personal_agent",
+        "m20261125_000002_personal_agent_item_closure",
+        "m20261125_000003_personal_agent_indexes",
+        "m20261128_000001_personal_agent_watch_error_kind",
+        "m20261130_000001_model_provider_protocols",
+        "m20261201_000001_conversation_preview",
+        "m20261201_000002_preview_activity_kind",
+        "m20261201_000001_personal_agent_handoff",
+        "m20261206_000001_personal_agent_turn_step",
+    ];
+
     #[test]
-    fn migrations_are_listed_in_name_order() {
-        let names: Vec<String> = Migrator::migrations()
-            .iter()
-            .map(|m| m.name().to_string())
-            .collect();
-        let mut sorted = names.clone();
-        sorted.sort();
-        assert_eq!(names, sorted);
+    fn migrations_keep_the_published_registry_in_order() {
+        let migrations = Migrator::migrations();
+        let names: Vec<_> = migrations.iter().map(|m| m.name()).collect();
+        assert_eq!(names.get(..RELEASED_MIGRATIONS.len()), Some(RELEASED_MIGRATIONS));
     }
 
-    /// A backup names the last migration it was made at, and old databases
-    /// are told apart by the names recorded in `seaql_migrations`: every
-    /// released migration keeps its name and place. (The names come from
-    /// each file's name, so moving or renaming a file changes them.) A new
-    /// migration is added at the end of this list as well.
+    // Backups record the last registered ID as their schema version. Keep all
+    // later migrations appended (checked above) and strictly increasing so
+    // a new schema always has a new marker, without reordering old migrations.
     #[test]
-    fn migrations_are_the_released_ones_in_order() {
-        let names: Vec<String> = Migrator::migrations()
-            .iter()
-            .map(|m| m.name().to_string())
-            .collect();
-        let released = [
-            "m20260211_000001_init",
-            "m20260219_000001_folder_command",
-            "m20260221_000001_folder_is_open",
-            "m20260226_000001_agent_setting",
-            "m20260227_000001_folder_parent_branch",
-            "m20260330_000001_chat_channel",
-            "m20260401_000001_chat_channel_sender_context",
-            "m20260404_000001_model_provider",
-            "m20260406_000001_agent_setting_model_provider",
-            "m20260420_000001_opened_tabs",
-            "m20260422_000001_folder_sort_order",
-            "m20260423_000001_drop_folder_parent_branch",
-            "m20260424_000001_folder_color",
-            "m20260424_000002_quick_message",
-            "m20260513_000001_remote_workspace_connection",
-            "m20260518_000001_model_provider_single_type_and_model",
-            "m20260522_000001_delegation_columns",
-            "m20260607_000001_folder_parent_id",
-            "m20260608_000001_conversation_title_locked",
-            "m20260610_000001_conversation_pinned_at",
-            "m20260611_000001_folder_is_chat",
-            "m20260612_000001_conversation_folder_kind",
-            "m20260621_000001_automation",
-            "m20260630_000001_conversation_parent_id_index",
-            "m20260703_000001_chat_channel_thread_binding",
-            "m20260717_000001_folder_alias",
-            "m20260726_000001_custom_agent",
-            "m20260727_000001_custom_agent_skills",
-            "m20260728_000001_custom_agent_skills_dir",
-            "m20260728_000002_custom_agent_source",
-            "m20260801_000001_work_task",
-            "m20260801_000002_work_task_p2",
-            "m20260801_000003_work_task_template",
-            "m20260803_000001_folder_link",
-            "m20260803_000001_token_usage",
-            "m20260807_000001_work_task_scheduled_at",
-            "m20260808_000001_custom_agent_supports_mcp",
-            "m20260817_000001_work_task_conversation_title",
-            "m20260818_000001_work_task_source",
-            "m20260819_000001_work_task_completion_kind",
-            "m20260825_000001_remote_workspace_connection_headers",
-            "m20260829_000001_folder_group",
-            "m20260830_000001_canvas_node",
-            "m20260831_000001_canvas_node_group_grid",
-            "m20260907_000001_canvas_node_path",
-            "m20260929_000001_canvas_board",
-            "m20260930_000001_agent_setting_drop_adapter_channel",
-            "m20261006_000001_conversation_tag",
-            "m20261015_000001_kiro_builtin_agent",
-            "m20261015_000001_work_task_deferred_at",
-            "m20261016_000001_assistant",
-            "m20261016_000002_conversation_assistant",
-            "m20261017_000002_conversation_source",
-            "m20261020_000001_folder_command_run_local",
-            "m20261022_000001_tool_approval",
-            "m20261022_000001_work_task_delivery",
-            "m20261106_000001_work_task_source_key",
-            "m20261112_000001_work_task_writeback_drafts",
-            "m20261116_000001_srn_web",
-            "m20261123_000001_conversation_selector_state",
-            "m20261125_000001_personal_agent",
-            "m20261125_000002_personal_agent_item_closure",
-            "m20261125_000003_personal_agent_indexes",
-            "m20261128_000001_personal_agent_watch_error_kind",
-            "m20261130_000001_model_provider_protocols",
-            "m20261201_000001_personal_agent_handoff",
-            "m20261206_000001_personal_agent_turn_step",
-        ];
-        assert_eq!(names, released);
+    fn appended_migrations_increase_in_name_order() {
+        let migrations = Migrator::migrations();
+        let mut previous = *RELEASED_MIGRATIONS.last().unwrap();
+        for migration in migrations.iter().skip(RELEASED_MIGRATIONS.len()) {
+            let name = migration.name();
+            assert!(name > previous, "migration {name} must sort after {previous}");
+            previous = name;
+        }
     }
 }

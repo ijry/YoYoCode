@@ -1093,6 +1093,13 @@ impl SessionState {
         self.queue_completions.insert(seq, completion);
     }
 
+    /// Capture a queue completion at the production event boundary from a
+    /// cross-crate test that simulates the lifecycle handler.
+    #[cfg(feature = "test-utils")]
+    pub fn capture_queue_completion_for_test(&mut self, event: &AcpEvent, seq: u64) {
+        self.capture_queue_completion(event, seq);
+    }
+
     /// Claim the conversation-status write of the `TurnComplete` at `seq` for
     /// `writer`. `true` when `writer` owns it — newly, or already (a retry of
     /// its own write runs again with the same envelope); `false` when the other

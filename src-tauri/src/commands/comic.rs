@@ -3050,7 +3050,7 @@ mod tests {
         assert_eq!(discovered.data["folderId"], Value::Null);
         assert_eq!(discovered.data["nextTool"], "comic_init_project");
         let schema: Vec<Value> =
-            serde_json::from_str(crate::acp::delegation::companion::TOOL_SCHEMA_JSON).unwrap();
+            serde_json::from_str(codeg_mcp::companion::TOOL_SCHEMA_JSON).unwrap();
         for tool in schema.iter().filter_map(|t| t["name"].as_str()) {
             if !tool.starts_with("comic_")
                 || matches!(tool, "comic_get_project" | "comic_init_project")
