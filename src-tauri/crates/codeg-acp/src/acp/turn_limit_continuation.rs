@@ -516,6 +516,22 @@ async fn wait_for_turn_settlement(
     conversation_id: i32,
     timeout: Duration,
 ) -> Result<(), AcpError> {
+    wait_for_turn_settlement_with_delay(state, db, conversation_id, timeout, || {
+        tokio::time::sleep(Duration::from_millis(25))
+    })
+    .await
+}
+
+async fn wait_for_turn_settlement_with_delay<F>(
+    state: Option<&Arc<RwLock<SessionState>>>,
+    db: &AppDatabase,
+    conversation_id: i32,
+    timeout: Duration,
+    mut poll_delay: impl FnMut() -> F,
+) -> Result<(), AcpError>
+where
+    F: std::future::Future<Output = ()>,
+{
     let owner = conversation_id.to_string();
     tokio::time::timeout(timeout, async {
         loop {
@@ -563,7 +579,7 @@ async fn wait_for_turn_settlement(
                     return Ok(());
                 }
             }
-            tokio::time::sleep(Duration::from_millis(25)).await;
+            poll_delay().await;
         }
     })
     .await
@@ -1683,18 +1699,41 @@ mod tests {
         assert!(manual_recovery_took_over(&db, 42).await);
     }
 
+    // Park at the polling delay rather than at an arbitrary timeout, which
+    // can suspend the waiter while it still owns SQLite's only connection.
+    async fn change_during_settlement<T>(
+        state: &Arc<RwLock<SessionState>>,
+        db: &AppDatabase,
+        change: impl std::future::Future<Output = T>,
+    ) -> (Result<(), AcpError>, T) {
+        let waiting = tokio::sync::Notify::new();
+        let resume = tokio::sync::Notify::new();
+        let wait = wait_for_turn_settlement_with_delay(
+            Some(state), db, 42, Duration::from_secs(5), || async {
+                waiting.notify_one();
+                resume.notified().await;
+            },
+        );
+        tokio::pin!(wait);
+        tokio::select! {
+            result = &mut wait => panic!("settlement finished before waiting: {result:?}"),
+            () = waiting.notified() => {}
+        }
+        let observed = change.await;
+        resume.notify_one();
+        (wait.await, observed)
+    }
+
     #[tokio::test]
     async fn settlement_waits_for_the_live_gate_even_without_a_durable_attempt() {
         let db = crate::db::test_helpers::fresh_in_memory_db().await;
         let state = Arc::new(RwLock::new(failed_state()));
         state.write().await.turn_in_flight = true;
-        let wait = wait_for_turn_settlement(Some(&state), &db, 42, Duration::from_secs(1));
-        tokio::pin!(wait);
-        assert!(tokio::time::timeout(Duration::from_millis(40), &mut wait)
-            .await
-            .is_err());
-        state.write().await.turn_in_flight = false;
-        wait.await.unwrap();
+        let (result, ()) = change_during_settlement(&state, &db, async {
+            state.write().await.turn_in_flight = false;
+        })
+        .await;
+        result.unwrap();
     }
 
     #[tokio::test]
@@ -1721,30 +1760,31 @@ mod tests {
     #[tokio::test]
     async fn settlement_rechecks_manual_pause_and_approval_denial_while_waiting() {
         use crate::db::service::message_queue_control_service as control;
-        for block in ["manual-pause", "approval-denial"] {
+        for (pause, reason) in [(true, "manual queue hold"), (false, "approval denial")] {
             let db = crate::db::test_helpers::fresh_in_memory_db().await;
             let state = Arc::new(RwLock::new(failed_state()));
             let active = control::begin_attempt(&db.conn, "42", "conn-limit", "user", "{}", None)
                 .await
                 .unwrap();
-            let wait = wait_for_turn_settlement(Some(&state), &db, 42, Duration::from_secs(1));
-            tokio::pin!(wait);
-            assert!(tokio::time::timeout(Duration::from_millis(40), &mut wait)
-                .await
-                .is_err());
-            if block == "manual-pause" {
-                control::pause_queue(&db.conn, "42").await.unwrap();
-            } else {
-                let failure = crate::acp::approval_review::turn_limit_failure("late-denial");
-                state
-                    .write()
-                    .await
-                    .session_failures
-                    .insert(failure.id.clone(), failure);
-            }
-            let before = control::get_state(&db.conn, "42").await.unwrap();
-            wait.await
-                .expect_err("automatic recovery must respect a late user/safety block");
+            let (result, before) = change_during_settlement(&state, &db, async {
+                if pause {
+                    control::pause_queue(&db.conn, "42").await.unwrap();
+                } else {
+                    let failure = crate::acp::approval_review::turn_limit_failure("late-denial");
+                    state
+                        .write()
+                        .await
+                        .session_failures
+                        .insert(failure.id.clone(), failure);
+                }
+                control::get_state(&db.conn, "42").await.unwrap()
+            })
+            .await;
+            let error = result.expect_err("automatic recovery must respect a late user/safety block");
+            assert!(
+                matches!(&error, AcpError::Protocol(message) if message.contains(reason)),
+                "expected {reason}, got {error}"
+            );
             let after = control::get_state(&db.conn, "42").await.unwrap();
             assert_eq!(after.active_attempt_id.as_deref(), Some(active.id.as_str()));
             assert_eq!(after.hold, before.hold);
@@ -1847,26 +1887,23 @@ mod tests {
         let current = control::begin_attempt(&db.conn, "42", "conn-limit", "user", "{}", None)
             .await
             .unwrap();
-        let wait = wait_for_turn_settlement(Some(&state), &db, 42, Duration::from_secs(1));
-        tokio::pin!(wait);
-        assert!(tokio::time::timeout(Duration::from_millis(40), &mut wait)
+        let (result, ()) = change_during_settlement(&state, &db, async {
+            control::complete_attempt(
+                &db.conn,
+                &control::QueueTurnCompletion {
+                    attempt_id: current.id,
+                    owner_id: "42".into(),
+                    success: false,
+                    cancelled: false,
+                    user_cancelled: false,
+                    error: failure_record().details,
+                },
+            )
             .await
-            .is_err());
-        control::complete_attempt(
-            &db.conn,
-            &control::QueueTurnCompletion {
-                attempt_id: current.id,
-                owner_id: "42".into(),
-                success: false,
-                cancelled: false,
-                user_cancelled: false,
-                error: failure_record().details,
-            },
-        )
-        .await
-        .unwrap();
-        wait.await
-            .expect("only the current turn's durable failure can block its recovery");
+            .unwrap();
+        })
+        .await;
+        result.expect("only the current turn's durable failure can block its recovery");
     }
 
     #[test]
