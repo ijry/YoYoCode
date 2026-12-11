@@ -953,6 +953,56 @@ pub fn parse_error_to_app_error(error: ParseError) -> AppCommandError {
     }
 }
 
+/// One page of older history for the reverse-infinite-scroll path. Light
+/// variant of the detail fetch: full parse + delegation-meta injection (both
+/// happen inside `get_folder_conversation_core`), then a pure slice — no
+/// auto-title refresh, no live correlation, no sidebar events.
+pub async fn get_folder_conversation_turns_core(
+    conn: &sea_orm::DatabaseConnection,
+    conversation_id: i32,
+    before_index: usize,
+    limit: usize,
+) -> Result<ConversationTurnsPage, AppCommandError> {
+    use crate::commands::turn_window;
+    let (detail, _parsed_title) = get_folder_conversation_core(conn, conversation_id).await?;
+    let turns = detail.turns;
+    let (start, end) = turn_window::resolve_page_bounds(&turns, before_index, limit);
+    let meta = turn_window::window_meta(&turns, start);
+    let seam = turn_window::window_meta(&turns, before_index.min(turns.len()));
+    Ok(ConversationTurnsPage {
+        turns: turns[start..end].to_vec(),
+        turns_offset: meta.offset,
+        turns_total: meta.total,
+        assistant_turns_before_offset: meta.assistant_before,
+        user_turns_before_offset: meta.user_before,
+        prefix_hash: meta.prefix_hash,
+        prefix_hash_before_index: seam.prefix_hash,
+        uncovered_prefix_max_ts: meta.uncovered_prefix_max_ts,
+    })
+}
+
+/// The message navigator's outline of the history above a loaded window:
+/// `full[0..min(before_index, total))`, each turn reduced by
+/// [`turn_window::nav_outline_turns`](crate::commands::turn_window::nav_outline_turns)
+/// to what the navigator reads. Same light path as the history page (full
+/// parse + delegation meta, no live correlation or sidebar events), so its
+/// turn ids are the ones a page of the same history carries.
+pub async fn get_folder_conversation_outline_core(
+    conn: &sea_orm::DatabaseConnection,
+    conversation_id: i32,
+    before_index: usize,
+) -> Result<ConversationOutline, AppCommandError> {
+    use crate::commands::turn_window;
+    let (detail, _parsed_title) = get_folder_conversation_core(conn, conversation_id).await?;
+    let turns = detail.turns;
+    let end = before_index.min(turns.len());
+    Ok(ConversationOutline {
+        turns: turn_window::nav_outline_turns(&turns[..end]),
+        turns_total: turns.len(),
+        prefix_hash: turn_window::prefix_fingerprint(&turns[..end]),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1883,54 +1933,4 @@ mod tests {
             "leaf child carries child_count 0"
         );
     }
-}
-
-/// One page of older history for the reverse-infinite-scroll path. Light
-/// variant of the detail fetch: full parse + delegation-meta injection (both
-/// happen inside `get_folder_conversation_core`), then a pure slice — no
-/// auto-title refresh, no live correlation, no sidebar events.
-pub async fn get_folder_conversation_turns_core(
-    conn: &sea_orm::DatabaseConnection,
-    conversation_id: i32,
-    before_index: usize,
-    limit: usize,
-) -> Result<ConversationTurnsPage, AppCommandError> {
-    use crate::commands::turn_window;
-    let (detail, _parsed_title) = get_folder_conversation_core(conn, conversation_id).await?;
-    let turns = detail.turns;
-    let (start, end) = turn_window::resolve_page_bounds(&turns, before_index, limit);
-    let meta = turn_window::window_meta(&turns, start);
-    let seam = turn_window::window_meta(&turns, before_index.min(turns.len()));
-    Ok(ConversationTurnsPage {
-        turns: turns[start..end].to_vec(),
-        turns_offset: meta.offset,
-        turns_total: meta.total,
-        assistant_turns_before_offset: meta.assistant_before,
-        user_turns_before_offset: meta.user_before,
-        prefix_hash: meta.prefix_hash,
-        prefix_hash_before_index: seam.prefix_hash,
-        uncovered_prefix_max_ts: meta.uncovered_prefix_max_ts,
-    })
-}
-
-/// The message navigator's outline of the history above a loaded window:
-/// `full[0..min(before_index, total))`, each turn reduced by
-/// [`turn_window::nav_outline_turns`](crate::commands::turn_window::nav_outline_turns)
-/// to what the navigator reads. Same light path as the history page (full
-/// parse + delegation meta, no live correlation or sidebar events), so its
-/// turn ids are the ones a page of the same history carries.
-pub async fn get_folder_conversation_outline_core(
-    conn: &sea_orm::DatabaseConnection,
-    conversation_id: i32,
-    before_index: usize,
-) -> Result<ConversationOutline, AppCommandError> {
-    use crate::commands::turn_window;
-    let (detail, _parsed_title) = get_folder_conversation_core(conn, conversation_id).await?;
-    let turns = detail.turns;
-    let end = before_index.min(turns.len());
-    Ok(ConversationOutline {
-        turns: turn_window::nav_outline_turns(&turns[..end]),
-        turns_total: turns.len(),
-        prefix_hash: turn_window::prefix_fingerprint(&turns[..end]),
-    })
 }
