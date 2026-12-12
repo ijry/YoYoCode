@@ -312,7 +312,7 @@ fn normalized_pixels(image: &OwnedCg) -> Result<(u32, u32, Vec<u8>), HelperError
     // End the context's access to the buffer before Rust accesses its bytes.
     drop(context);
     drop(color_space);
-    for pixel in rgba.chunks_exact_mut(4) {
+    for pixel in rgba.as_chunks_mut::<4>().0 {
         pixel[3] = 255;
     }
     Ok((width_u32, height_u32, rgba))
