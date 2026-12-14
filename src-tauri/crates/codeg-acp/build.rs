@@ -1,4 +1,6 @@
 fn main() {
+    embed_windows_test_manifest();
+
     // `computer::protocol::SOURCE_FINGERPRINT` (`CODEG_COMPUTER_SOURCE`), which
     // a development codeg compares with the one compiled into
     // `codeg-computer-helper`: the same computation over the same sources as
@@ -17,3 +19,4 @@ fn main() {
 }
 
 include!("../../build_support/helper_fingerprint.rs");
+include!("../../build_support/windows_test_manifest.rs");

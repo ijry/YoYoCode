@@ -37,7 +37,7 @@ import {
 import {
   acpConnect,
   acpGetAgentStatus,
-  acpPrompt,
+  acpPromptOutcome,
   acpSetMode,
   acpSetConfigOption,
   acpSetComposerMode,
@@ -98,6 +98,7 @@ import type {
   SessionModeStateInfo,
   SessionUsageUpdateInfo,
   PromptCapabilitiesInfo,
+  PromptHandle,
   PromptInputBlock,
   RemoteControlInfo,
   ToolApprovalInfo,
@@ -139,6 +140,11 @@ import {
   type AcpErrorLevel,
 } from "@/lib/acp-error-presentation"
 import { dismissNotification, notify, type NotifyAction } from "@/lib/notify"
+import {
+  admittedOrThrow,
+  PermissionAnswerRefusedError,
+  promptSendArgs,
+} from "@/lib/extensions/acp-compat"
 import type { SnapshotPatch } from "@/lib/snapshot-denormalize"
 import {
   appendLiveToolRawOutput,
@@ -410,6 +416,13 @@ export interface ConnectionState {
    * 0.113.0). The backend keeps the same value for the snapshot.
    */
   remoteControl: RemoteControlInfo | null
+  /**
+   * The usage-limits report this session's own login draws on (its passive
+   * binding; an extension's `session.open.before` may have moved it off the
+   * configured account). Set by `usage_limits_report`, once per connection;
+   * absent or `null` while there is none. The composer's limits follow it.
+   */
+  usageReportId?: string | null
   liveMessage: LiveMessage | null
   pendingPermission: PendingPermission | null
   /** In-flight user prompt for the current turn — set from a `user_message`
@@ -993,6 +1006,11 @@ type Action =
       type: "REMOTE_CONTROL"
       contextKey: string
       remoteControl: RemoteControlInfo | null
+    }
+  | {
+      type: "USAGE_LIMITS_REPORT"
+      contextKey: string
+      reportId: string
     }
   | {
       type: "EVENT_APPLIED"
@@ -2362,6 +2380,10 @@ function connectionsReducer(
         current.messageQueueBackendDrain
       const mergedSupportsRewind =
         action.patch.supportsRewind || current.supportsRewind
+      // Fill-null like `modes`: set once per connection, by an event a
+      // refresh may have missed.
+      const mergedUsageReportId =
+        current.usageReportId ?? action.patch.usageReportId ?? null
       const mergedModes = current.modes ?? action.patch.modes
       const mergedConfigOptions =
         current.configOptions ?? action.patch.configOptions
@@ -2441,6 +2463,7 @@ function connectionsReducer(
           mergedSupportsFork === current.supportsFork &&
           mergedMessageQueueBackendDrain === current.messageQueueBackendDrain &&
           mergedSupportsRewind === current.supportsRewind &&
+          mergedUsageReportId === (current.usageReportId ?? null) &&
           mergedModes === current.modes &&
           mergedConfigOptions === current.configOptions &&
           mergedAvailableCommands === current.availableCommands &&
@@ -2464,6 +2487,7 @@ function connectionsReducer(
           supportsFork: mergedSupportsFork,
           messageQueueBackendDrain: mergedMessageQueueBackendDrain,
           supportsRewind: mergedSupportsRewind,
+          usageReportId: mergedUsageReportId,
           hasPrompted: mergedHasPrompted,
           sessionFailures: mergedSessionFailures,
           toolApprovals: mergedToolApprovals,
@@ -2529,6 +2553,7 @@ function connectionsReducer(
         supportsFork: mergedSupportsFork,
         messageQueueBackendDrain: mergedMessageQueueBackendDrain,
         supportsRewind: mergedSupportsRewind,
+        usageReportId: mergedUsageReportId,
         hasPrompted: mergedHasPrompted,
         // Staleness is a current-state field (like status): apply the snapshot's
         // value on the fresh path. `configStaleDismissed` is client-local and
@@ -3691,6 +3716,14 @@ function connectionsReducer(
       return next
     }
 
+    case "USAGE_LIMITS_REPORT": {
+      const conn = state.get(action.contextKey)
+      if (!conn || conn.usageReportId === action.reportId) return state
+      const next = new Map(state)
+      next.set(action.contextKey, { ...conn, usageReportId: action.reportId })
+      return next
+    }
+
     case "REMOTE_CONTROL": {
       const conn = state.get(action.contextKey)
       if (!conn) return state
@@ -3911,6 +3944,13 @@ export interface AcpActionsValue {
       conversationId?: number | null
       clientMessageId?: string | null
       rewind?: PromptRewindTarget | null
+      /** A held prompt (plan §7.3): the backend sends what it holds for this
+       *  handle; `blocks` are not sent. Never with `rewind`. */
+      promptHandle?: PromptHandle | null
+      /** Called right before the prompt goes to the backend (after the
+       *  selector changes it waits for): from then on a stop reaches its
+       *  admission. Not called when nothing is sent. */
+      onDispatch?: () => void
     }
   ): Promise<boolean>
   setMode(contextKey: string, modeId: string): Promise<void>
@@ -4287,6 +4327,13 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
   const vocabularyT = useTranslations("AgentVocabulary")
   const tChat = useTranslations("Folder.chat")
   const tFailure = useTranslations("Folder.chat.sessionFailure")
+  // Read through a ref by `respondPermission`, so its identity (and the
+  // actions bundle's) does not follow the translator's.
+  const tExtensions = useTranslations("extensions.F0")
+  const tExtensionsRef = useRef(tExtensions)
+  useEffect(() => {
+    tExtensionsRef.current = tExtensions
+  })
   const { activeFolder: folder } = useActiveFolder()
   const folderNameRef = useRef(folder?.name)
   useEffect(() => {
@@ -5833,6 +5880,13 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
           return t("backendErrors.turnFailedEmptyHook", {
             agent: agentLabel,
           })
+        // Codex wrote to a stale process handle after a session resume. The
+        // handle cannot be rebuilt on this connection, so tell the user to
+        // start a new session rather than leaving a bare "cannot continue".
+        case "terminal_process_stale":
+          return t("backendErrors.terminalProcessStale", {
+            agent: agentLabel,
+          })
         case "grok_model_switch_incompatible_agent":
           return t("backendErrors.grokModelSwitchIncompatibleAgent", {
             agent: agentLabel,
@@ -6505,6 +6559,14 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
             type: "FORK_SUPPORTED",
             contextKey,
             supported: e.supported,
+          })
+          break
+        case "usage_limits_report":
+          flushStreamingQueue(contextKey)
+          dispatch({
+            type: "USAGE_LIMITS_REPORT",
+            contextKey,
+            reportId: e.report_id,
           })
           break
         case "rewind_supported":
@@ -9017,6 +9079,8 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
         conversationId?: number | null
         clientMessageId?: string | null
         rewind?: PromptRewindTarget | null
+        promptHandle?: PromptHandle | null
+        onDispatch?: () => void
       }
     ) => {
       // Cut-off taken synchronously: only the setters already in flight.
@@ -9037,13 +9101,12 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
       }
       lastActivityRef.current.set(contextKey, Date.now())
       try {
-        await acpPrompt(
-          conn.connectionId,
-          blocks,
-          opts?.folderId ?? null,
-          opts?.conversationId ?? null,
-          opts?.clientMessageId ?? null,
-          opts?.rewind ?? null
+        // `acpPrompt`'s contract (rejections included), plus the held prompt
+        // a rerouted send carries (`heldPromptOf`) and a handle to send.
+        const send = promptSendArgs(blocks, opts)
+        opts?.onDispatch?.()
+        admittedOrThrow(
+          await acpPromptOutcome(conn.connectionId, send.blocks, send.options)
         )
       } catch (e) {
         // Same reasoning as `cancel`: the backend disowning this id proves the
@@ -9232,10 +9295,22 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
       }
       try {
         lastActivityRef.current.set(contextKey, Date.now())
+        // Resolves when the card may go: the answer took effect, or the
+        // request is already gone (answered elsewhere, withdrawn, ended).
         await acpRespondPermission(conn.connectionId, requestId, optionId)
         dispatch({ type: "PERMISSION_CLEARED", contextKey, requestId })
       } catch (e) {
         console.error("[AcpConnections] respondPermission failed:", e)
+        if (e instanceof PermissionAnswerRefusedError) {
+          // The request is still open: the card stays, and the user learns
+          // why the answer did not take.
+          notify({
+            level: "warning",
+            key: `permission-refused:${contextKey}:${requestId}`,
+            title: tExtensionsRef.current("permission.answerRefused"),
+            description: e.reason,
+          })
+        }
         throw e
       }
     },

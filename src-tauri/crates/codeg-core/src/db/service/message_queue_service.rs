@@ -426,8 +426,9 @@ async fn settle_claim(
     claim: &QueueClaim,
     state: &str,
     error: Option<&str>,
+    draft_json: Option<&str>,
 ) -> Result<(), DbError> {
-    let updated = message_queue_item::Entity::update_many()
+    let mut update = message_queue_item::Entity::update_many()
         .col_expr(
             message_queue_item::Column::DeliveryState,
             sea_orm::sea_query::Expr::value(state),
@@ -455,9 +456,14 @@ async fn settle_claim(
         .filter(message_queue_item::Column::OwnerId.eq(&claim.owner_id))
         .filter(message_queue_item::Column::ItemUid.eq(&claim.item.id))
         .filter(message_queue_item::Column::ClaimToken.eq(&claim.token))
-        .filter(message_queue_item::Column::DeliveryState.is_in([CLAIMED, SENDING]))
-        .exec(conn)
-        .await?;
+        .filter(message_queue_item::Column::DeliveryState.is_in([CLAIMED, SENDING]));
+    if let Some(draft_json) = draft_json {
+        update = update.col_expr(
+            message_queue_item::Column::DraftJson,
+            sea_orm::sea_query::Expr::value(draft_json),
+        );
+    }
+    let updated = update.exec(conn).await?;
     if updated.rows_affected != 1 {
         return Err(DbError::Conflict(
             "queue claim no longer belongs to this sender".into(),
@@ -485,7 +491,7 @@ pub async fn mark_sending(conn: &DatabaseConnection, claim: &QueueClaim) -> Resu
 }
 
 pub async fn acknowledge(conn: &DatabaseConnection, claim: &QueueClaim) -> Result<(), DbError> {
-    settle_claim(conn, claim, SUBMITTED, None).await
+    settle_claim(conn, claim, SUBMITTED, None, None).await
 }
 
 pub async fn release(
@@ -493,7 +499,7 @@ pub async fn release(
     claim: &QueueClaim,
     error: Option<&str>,
 ) -> Result<(), DbError> {
-    settle_claim(conn, claim, PENDING, error).await
+    settle_claim(conn, claim, PENDING, error, None).await
 }
 
 pub async fn fail(
@@ -501,7 +507,28 @@ pub async fn fail(
     claim: &QueueClaim,
     error: &str,
 ) -> Result<(), DbError> {
-    settle_claim(conn, claim, FAILED, Some(error)).await
+    settle_claim(conn, claim, FAILED, Some(error), None).await
+}
+
+/// Retain a rerouted admission's display and replacement handle in the same
+/// claim-token update that releases the row. Stale senders cannot overwrite it.
+pub async fn release_with_draft(
+    conn: &DatabaseConnection,
+    claim: &QueueClaim,
+    draft_json: &str,
+    error: Option<&str>,
+) -> Result<(), DbError> {
+    settle_claim(conn, claim, PENDING, error, Some(draft_json)).await
+}
+
+/// Keep the refused original editable without replaying its consumed handle.
+pub async fn fail_with_draft(
+    conn: &DatabaseConnection,
+    claim: &QueueClaim,
+    draft_json: &str,
+    error: &str,
+) -> Result<(), DbError> {
+    settle_claim(conn, claim, FAILED, Some(error), Some(draft_json)).await
 }
 
 pub async fn retry(
@@ -1058,6 +1085,38 @@ mod tests {
             .await
             .unwrap()
             .is_some());
+    }
+
+    #[tokio::test]
+    async fn rerouted_draft_replacement_is_atomic_and_requires_the_current_claim() {
+        let db = test_helpers::fresh_in_memory_db().await;
+        save(&db.conn, "42", vec![item("a", "approved"), item("b", "B")])
+            .await
+            .unwrap();
+        let claim = claim_next(&db.conn, "42", "first").await.unwrap().unwrap();
+        mark_sending(&db.conn, &claim).await.unwrap();
+        let replacement = item("a", "fresh approval").draft_json;
+        release_with_draft(&db.conn, &claim, &replacement, Some("rerouted"))
+            .await
+            .unwrap();
+        let rows = list(&db.conn, "42").await.unwrap();
+        assert_eq!(rows[0].draft_json, replacement);
+        assert_eq!(rows[0].delivery_state, None);
+        assert_eq!(rows[0].last_error.as_deref(), Some("rerouted"));
+        assert!(rows[1].draft_json.contains("B"));
+        let next = claim_next(&db.conn, "42", "second").await.unwrap().unwrap();
+        assert!(matches!(
+            fail_with_draft(&db.conn, &claim, &item("a", "stale").draft_json, "denied").await,
+            Err(DbError::Conflict(_))
+        ));
+        assert_eq!(list(&db.conn, "42").await.unwrap()[0].draft_json, replacement);
+        fail_with_draft(&db.conn, &next, &item("a", "original").draft_json, "denied")
+            .await
+            .unwrap();
+        let rows = list(&db.conn, "42").await.unwrap();
+        assert_eq!(rows[0].delivery_state.as_deref(), Some("failed"));
+        assert!(rows[0].draft_json.contains("original"));
+        assert!(claim_next(&db.conn, "42", "third").await.unwrap().is_none());
     }
 
     #[tokio::test]

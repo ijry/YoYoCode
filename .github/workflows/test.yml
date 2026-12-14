@@ -121,14 +121,16 @@ jobs:
           - mode: crates
             # Every other workspace member: the crates split out below the
             # app's middle layer (`crates/codeg-{base,protocol,db-schema,
-            # history}`) and the programs `codeg-mcp`, `codeg-cli` and
+            # history}`), the extension contract (`crates/codeg-extension`)
+            # and the programs `codeg-mcp`, `codeg-cli` and
             # `codeg-computer-helper` (`apps/`). None of them reaches the
             # Tauri runtime, so no system libraries are needed, and the
             # Windows cell runs these tests too. `codeg-history/test-utils`
             # is the parser scaffolding (`with_base_dir`) its snapshot tests
-            # use.
-            cargo_args: "--locked --workspace --exclude codeg --exclude codeg-core --exclude codeg-acp --exclude codeg-work --exclude codeg-harness --exclude codeg-personal-agent --features codeg-history/test-utils"
-            clippy_args: "--locked --workspace --exclude codeg --exclude codeg-core --exclude codeg-acp --exclude codeg-work --exclude codeg-harness --exclude codeg-personal-agent --all-targets --features codeg-history/test-utils"
+            # use; `codeg-extension/test-utils` opens the contract's doubles
+            # (`codeg_extension::testing`) to its integration tests.
+            cargo_args: "--locked --workspace --exclude codeg --exclude codeg-core --exclude codeg-acp --exclude codeg-work --exclude codeg-harness --exclude codeg-personal-agent --features codeg-history/test-utils,codeg-extension/test-utils"
+            clippy_args: "--locked --workspace --exclude codeg --exclude codeg-core --exclude codeg-acp --exclude codeg-work --exclude codeg-harness --exclude codeg-personal-agent --all-targets --features codeg-history/test-utils,codeg-extension/test-utils"
     steps:
       - uses: actions/checkout@v4
 
@@ -306,12 +308,8 @@ jobs:
           printf '<!doctype html><html><body></body></html>\n' > out/index.html
 
       - name: cargo test
-        # Windows desktop test binaries link the Tauri runtime and can fail at
-        # process load on GitHub-hosted runners before Rust tests start. Keep
-        # compile coverage here; Linux/macOS desktop and Windows server cells
-        # run the executable test suites.
         working-directory: src-tauri
-        run: cargo test ${{ matrix.cargo_args }} ${{ (matrix.os == 'windows-latest' && matrix.mode == 'desktop') && '--no-run' || '' }}
+        run: cargo test ${{ matrix.cargo_args }}
 
       - name: cargo clippy
         # Clippy on each (os, mode) cell — desktop covers tauri-only code

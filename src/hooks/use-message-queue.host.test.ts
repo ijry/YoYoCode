@@ -642,6 +642,112 @@ describe("owned queues never race the host drainer", () => {
   })
 })
 
+describe("held prompts survive durable queue synchronization", () => {
+  beforeEach(() => {
+    wire.capabilities.mockResolvedValue({ backend_drain: true })
+    let stored: {
+      id: string
+      draft_json: string
+      mode_id: string | null
+      adopt_send_time_mode: boolean
+    }[] = []
+    wire.list.mockImplementation(async () => stored)
+    wire.save.mockImplementation(
+      async (
+        _owner: string,
+        items: {
+          id: string
+          draftJson: string
+          modeId: string | null
+          adoptSendTimeMode: boolean
+        }[]
+      ) => {
+        stored = items.map((row) => ({
+          id: row.id,
+          draft_json: row.draftJson,
+          mode_id: row.modeId,
+          adopt_send_time_mode: row.adoptSendTimeMode,
+        }))
+      }
+    )
+  })
+
+  it.each(["enqueue", "requeueFront"] as const)(
+    "%s retains the handle after save, reload and reconnect",
+    async (method) => {
+      const { result, unmount } = renderHook(() => useMessageQueue("42"))
+      await waitFor(() => expect(result.current.backendDrain).toBe(true))
+      act(() =>
+        result.current[method](
+          {
+            blocks: [{ type: "text", text: "approved" }],
+            displayText: "approved",
+          },
+          null,
+          { promptHandle: "ph-approved" }
+        )
+      )
+      await waitFor(() => expect(wire.save).toHaveBeenCalledTimes(1))
+      await act(async () => wire.ready?.())
+      expect(result.current.queue[0]?.promptHandle).toBe("ph-approved")
+      unmount()
+
+      const reloaded = renderHook(() => useMessageQueue("42"))
+      await waitFor(() => expect(reloaded.result.current.queue).toHaveLength(1))
+      expect(reloaded.result.current.queue[0].promptHandle).toBe("ph-approved")
+      await act(async () => wire.ready?.())
+      expect(reloaded.result.current.queue[0].promptHandle).toBe("ph-approved")
+    }
+  )
+
+  it("persists a rerouted steer for another client and drops its handle on edit", async () => {
+    wire.list.mockResolvedValue([item("steered")])
+    const { result } = renderHook(() => useMessageQueue("42"))
+    await waitFor(() => expect(result.current.queue).toHaveLength(1))
+    wire.list.mockImplementation(async () => {
+      const rows = wire.save.mock.calls[
+        wire.save.mock.calls.length - 1
+      ]?.[1] as
+        | { id: string; draftJson: string; modeId: string | null }[]
+        | undefined
+      return (
+        rows?.map((row) => ({
+          ...item(row.id),
+          draft_json: row.draftJson,
+          mode_id: row.modeId,
+        })) ?? [item("steered")]
+      )
+    })
+    const sentDraft = result.current.queue[0].draft
+    act(() =>
+      result.current.holdItem(
+        "steered",
+        {
+          blocks: [{ type: "text", text: "approved" }],
+          displayText: "approved",
+        },
+        "ph-steered",
+        sentDraft
+      )
+    )
+    await waitFor(() => expect(wire.save).toHaveBeenCalledTimes(1))
+    const remote = renderHook(() => useMessageQueue("42"))
+    await waitFor(() => expect(remote.result.current.queue).toHaveLength(1))
+    expect(remote.result.current.queue[0].promptHandle).toBe("ph-steered")
+
+    act(() =>
+      remote.result.current.updateItem("steered", {
+        blocks: [{ type: "text", text: "edited" }],
+        displayText: "edited",
+      })
+    )
+    await waitFor(() => expect(wire.save).toHaveBeenCalledTimes(2))
+    await act(async () => wire.ready?.())
+    expect(remote.result.current.queue[0].draft.displayText).toBe("edited")
+    expect(remote.result.current.queue[0].promptHandle).toBeUndefined()
+  })
+})
+
 it("persists per-message pause and adopts it without pausing the whole queue", async () => {
   wire.capabilities.mockResolvedValue({ backend_drain: true, item_pause: true })
   wire.list.mockResolvedValue([item("a"), item("b")])

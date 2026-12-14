@@ -45,6 +45,7 @@ async fn queued_prompt_refuses_a_mode_the_agent_did_not_accept() {
                 cid,
                 Some("plan".into()),
                 "queue-a".into(),
+                None,
             )
             .await
     });
@@ -90,6 +91,7 @@ async fn mode_and_queued_send_share_the_same_prompt_admission_lock() {
                 cid,
                 Some("plan".into()),
                 "queue-a".into(),
+                None,
             )
             .await
     });
@@ -171,7 +173,7 @@ async fn a_paused_conversation_rejects_direct_send_without_changing_its_status()
     let manager = ConnectionManager::new();
     let mut commands = connection(&manager, cid).await;
     assert!(manager
-        .send_queued_prompt(&db, "queued", text("B"), folder, cid, None, "B".into())
+        .send_queued_prompt(&db, "queued", text("B"), folder, cid, None, "B".into(), None)
         .await
         .is_err());
     assert!(commands.try_recv().is_err());
@@ -221,7 +223,7 @@ async fn a_user_prompt_lifts_the_pause_while_a_drain_prompt_is_refused() {
     let mut commands = connection(&manager, cid).await;
     assert!(
         manager
-            .send_queued_prompt(&db, "queued", text("B"), folder, cid, None, "B".into())
+            .send_queued_prompt(&db, "queued", text("B"), folder, cid, None, "B".into(), None)
             .await
             .is_err(),
         "the automatic drain must not lift an error pause"
@@ -236,6 +238,7 @@ async fn a_user_prompt_lifts_the_pause_while_a_drain_prompt_is_refused() {
             Some(cid),
             None,
             Some("optimistic-c".into()),
+            crate::acp::prompt_admission::PromptSource::user(),
         )
         .await
         .unwrap();
@@ -269,7 +272,8 @@ async fn queued_prompt_never_uses_a_connection_bound_to_another_conversation() {
             folder,
             second,
             None,
-            "queue-b".into()
+            "queue-b".into(),
+            None,
         )
         .await
         .is_err());

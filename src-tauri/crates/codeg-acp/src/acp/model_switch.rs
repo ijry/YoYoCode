@@ -410,6 +410,8 @@ mod tests {
             model: None,
             completed_at: None,
             agent_message_id: None,
+            send_id: None,
+            extension_appended: Vec::new(),
         }
     }
 
@@ -537,6 +539,7 @@ mod tests {
     fn model_switch_anchor_survives_completion_and_snapshot_replay() {
         let mut state = state();
         state.apply_event(&AcpEvent::UserMessage {
+            origin: Default::default(),
             message_id: "optimistic-user".into(),
             blocks: vec![],
         });

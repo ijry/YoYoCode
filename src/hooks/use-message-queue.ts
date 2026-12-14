@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import type { PromptDraft } from "@/lib/types"
+import type { PromptDraft, PromptHandle } from "@/lib/types"
 import type {
   MessageQueueChangedPayload,
   PersistedQueueItem,
@@ -61,6 +61,28 @@ export interface QueuedMessage {
   /** RFC 3339 one-off schedule instant; absent = ordinary send-later. */
   scheduledAt?: string | null
   persistedDraftJson?: string
+  /**
+   * A prompt the backend holds for this row (plan §7.3): an extension already
+   * admitted it, and it was rerouted instead of consumed. The row shows the
+   * approved display copy (`draft`) and sends this handle in its place, so
+   * the hooks do not run on it twice. Absent on every other row.
+   */
+  promptHandle?: PromptHandle
+}
+
+/** Options for a queued row. */
+export interface QueueItemOptions {
+  adoptSendTimeMode?: boolean
+  /** See {@link QueuedMessage.promptHandle}. */
+  promptHandle?: PromptHandle | null
+}
+
+/** `item` without its held prompt: an edit makes it new content. */
+function withoutPromptHandle(item: QueuedMessage): QueuedMessage {
+  if (item.promptHandle === undefined) return item
+  const next = { ...item }
+  delete next.promptHandle
+  return next
 }
 
 export interface UseMessageQueueReturn {
@@ -84,7 +106,7 @@ export interface UseMessageQueueReturn {
   enqueue: (
     draft: PromptDraft,
     modeId: string | null,
-    opts?: { adoptSendTimeMode?: boolean }
+    opts?: QueueItemOptions
   ) => void
   /**
    * Append a message with a one-off schedule time through the host's atomic
@@ -111,14 +133,32 @@ export interface UseMessageQueueReturn {
    * Put a draft back at the FRONT of the queue. Used when an auto-flushed item
    * was dequeued, sent, and bounced (TurnBusyError): it must return to the head
    * so it retries before items that were already behind it (FIFO preserved).
+   * A bounced held prompt comes back with its handle.
    */
-  requeueFront: (draft: PromptDraft, modeId: string | null) => void
+  requeueFront: (
+    draft: PromptDraft,
+    modeId: string | null,
+    opts?: { promptHandle?: PromptHandle | null }
+  ) => void
   dequeue: () => QueuedMessage | undefined
   remove: (id: string) => void
   reorder: (items: QueuedMessage[]) => void
   /** Prioritize a still-queued item using its latest draft and mode. */
   moveToFront: (id: string) => void
+  /** Save an edit of a row. An edit drops the row's held prompt: what the
+   *  user changed is sent, and admitted, afresh. */
   updateItem: (id: string, draft: PromptDraft) => void
+  /** Turn a still-queued row into a held prompt (a queued steer the backend
+   *  admitted and rerouted): it shows `draft`, the display copy, and sends
+   *  `promptHandle`. Only while the row still holds `sentDraft`, the draft
+   *  that was steered: a row edited meanwhile keeps the edit. Leaves editing
+   *  alone. */
+  holdItem: (
+    id: string,
+    draft: PromptDraft,
+    promptHandle: PromptHandle,
+    sentDraft: PromptDraft
+  ) => void
   /**
    * The queue length, read SYNCHRONOUSLY from the authoritative ref — it
    * reflects the same-tick result of an enqueue/requeue/dequeue, before React
@@ -133,23 +173,35 @@ export interface UseMessageQueueReturn {
   retryItem: (id: string) => Promise<void>
 }
 
-function serializeDraft(draft: PromptDraft): string {
-  return JSON.stringify(draft)
+function serializeDraft(
+  draft: PromptDraft,
+  promptHandle?: PromptHandle
+): string {
+  return JSON.stringify({
+    ...draft,
+    ...(promptHandle ? { promptHandle } : {}),
+  })
 }
 
 function parseItem(item: PersistedQueueItem): QueuedMessage | null {
   try {
-    const draft = JSON.parse(item.draft_json) as PromptDraft
+    const { promptHandle, ...draft } = JSON.parse(
+      item.draft_json
+    ) as PromptDraft & {
+      promptHandle?: PromptHandle
+    }
     if (
-      !draft ||
       typeof draft.displayText !== "string" ||
-      !Array.isArray(draft.blocks)
+      !Array.isArray(draft.blocks) ||
+      (promptHandle !== undefined &&
+        (typeof promptHandle !== "string" || !promptHandle))
     ) {
       throw new Error("Invalid persisted prompt draft")
     }
     return {
       id: item.id,
       draft,
+      ...(promptHandle ? { promptHandle } : {}),
       modeId: item.mode_id,
       adoptSendTimeMode: item.adopt_send_time_mode || undefined,
       ...(item.delivery_state ? { deliveryState: item.delivery_state } : {}),
@@ -173,7 +225,7 @@ function parseItem(item: PersistedQueueItem): QueuedMessage | null {
 function toSaveItem(q: QueuedMessage): MessageQueueSaveItem {
   return {
     id: q.id,
-    draftJson: q.persistedDraftJson ?? serializeDraft(q.draft),
+    draftJson: q.persistedDraftJson ?? serializeDraft(q.draft, q.promptHandle),
     modeId: q.modeId,
     adoptSendTimeMode: q.adoptSendTimeMode ?? false,
   }
@@ -494,11 +546,7 @@ export function useMessageQueue(
   }, [ownerId, commit, persist])
 
   const enqueue = useCallback(
-    (
-      draft: PromptDraft,
-      modeId: string | null,
-      opts?: { adoptSendTimeMode?: boolean }
-    ) => {
+    (draft: PromptDraft, modeId: string | null, opts?: QueueItemOptions) => {
       const next = [
         ...queueRef.current,
         {
@@ -506,6 +554,7 @@ export function useMessageQueue(
           draft,
           modeId,
           ...(opts?.adoptSendTimeMode ? { adoptSendTimeMode: true } : {}),
+          ...(opts?.promptHandle ? { promptHandle: opts.promptHandle } : {}),
         },
       ]
       commit(next)
@@ -515,8 +564,20 @@ export function useMessageQueue(
   )
 
   const requeueFront = useCallback(
-    (draft: PromptDraft, modeId: string | null) => {
-      const next = [{ id: randomUUID(), draft, modeId }, ...queueRef.current]
+    (
+      draft: PromptDraft,
+      modeId: string | null,
+      opts?: { promptHandle?: PromptHandle | null }
+    ) => {
+      const next = [
+        {
+          id: randomUUID(),
+          draft,
+          modeId,
+          ...(opts?.promptHandle ? { promptHandle: opts.promptHandle } : {}),
+        },
+        ...queueRef.current,
+      ]
       commit(next)
       persist(next)
     },
@@ -577,12 +638,37 @@ export function useMessageQueue(
     (id: string, draft: PromptDraft) => {
       const next = queueRef.current.map((item) =>
         item.id === id
-          ? { ...item, draft, persistedDraftJson: undefined }
+          ? withoutPromptHandle({
+              ...item,
+              draft,
+              persistedDraftJson: undefined,
+            })
           : item
       )
       commit(next)
       persist(next)
       setEditingItemId(null)
+    },
+    [commit, persist]
+  )
+
+  const holdItem = useCallback(
+    (
+      id: string,
+      draft: PromptDraft,
+      promptHandle: PromptHandle,
+      sentDraft: PromptDraft
+    ) => {
+      const current = queueRef.current
+      const target = current.find((item) => item.id === id)
+      if (!target || target.draft !== sentDraft) return
+      const next = current.map((item) =>
+        item.id === id
+          ? { ...item, draft, promptHandle, persistedDraftJson: undefined }
+          : item
+      )
+      commit(next)
+      persist(next)
     },
     [commit, persist]
   )
@@ -790,6 +876,7 @@ export function useMessageQueue(
     reorder,
     moveToFront,
     updateItem,
+    holdItem,
     getQueueLength,
     editingItemId,
     startEditing,

@@ -91,6 +91,9 @@ export interface SnapshotPatch {
    *  flush stays on. */
   messageQueueBackendDrain: boolean
   supportsRewind: boolean
+  /** The usage-limits report this session's own login draws on, or `null`.
+   *  Set once per connection, so merged like the latched fields. */
+  usageReportId?: string | null
   /** Whether the running session is on stale (launch-time) config — recovered
    *  from the snapshot so a reconnect/refresh/new tile sees the banner state
    *  that the one-shot `session_config_stale` event won't replay. */
@@ -217,6 +220,7 @@ export function denormalizeSnapshot(wire: LiveSessionSnapshot): SnapshotPatch {
      *  only drainer, and two drainers would race the same head. */
     messageQueueBackendDrain: wire.message_queue_backend_drain ?? false,
     supportsRewind: wire.rewind_supported ?? false,
+    usageReportId: wire.usage_report_id ?? null,
     configStale: wire.config_stale ?? false,
     configStaleKind: wire.config_stale_kind ?? null,
     backgroundOutstanding: wire.background_outstanding ?? 0,

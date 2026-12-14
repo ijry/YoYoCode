@@ -28,6 +28,7 @@ import type {
   BackgroundOutstandingTask,
   SessionFailureRecord,
   SessionModeStateInfo,
+  PromptHandle,
   PromptInputBlock,
 } from "@/lib/types"
 import {
@@ -178,6 +179,10 @@ export interface UseConnectionReturn {
       conversationId?: number | null
       clientMessageId?: string | null
       rewind?: PromptRewindTarget | null
+      /** A held prompt's handle, sent instead of `blocks`. */
+      promptHandle?: PromptHandle | null
+      /** See `AcpActions.sendPrompt`. */
+      onDispatch?: () => void
     }
   ) => Promise<boolean>
   setMode: (modeId: string) => Promise<void>
@@ -403,6 +408,8 @@ export function useConnection(contextKey: string): UseConnectionReturn {
         conversationId?: number | null
         clientMessageId?: string | null
         rewind?: PromptRewindTarget | null
+        promptHandle?: PromptHandle | null
+        onDispatch?: () => void
       }
     ) => actions.sendPrompt(contextKey, blocks, opts),
     [actions, contextKey]

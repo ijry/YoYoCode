@@ -1,0 +1,16 @@
+Running unittests src/lib.rs (target/debug/deps/codeg_acp-1a2b3c4d5e6f7a80)
+test acp::ext_permission::tests::settles_once ... FAILED
+test acp::tests::lists_tools_for_token ... FAILED
+---- acp::tests::lists_tools_for_token stdout ----
+thread 'acp::tests::lists_tools_for_token' panicked at crates/codeg-extension/src/hooks/session.rs:15:3:
+assertion failed
+
+Running unittests src/lib.rs (target/debug/deps/codeg_lib-0f1e2d3c4b5a6978)
+test tests::fifo_marks_started ... FAILED
+test extensions::gateway::tests::denies_without_capability ... FAILED
+Running tests/install_flow.rs (target/debug/deps/install_flow-9f8e7d6c5b4a3210)
+test install_rejects_when_record_changed_since_preview ... FAILED
+Running unittests src/lib.rs (target/debug/deps/codeg_work-5566778899aabbcc)
+  process didn't exit successfully: `target/debug/deps/codeg_work-5566778899aabbcc` (signal: 6, SIGABRT: process abort signal)
+Doc-tests codeg_extension
+test src/text.rs - text::LocalizedText::resolve (line 12) ... FAILED

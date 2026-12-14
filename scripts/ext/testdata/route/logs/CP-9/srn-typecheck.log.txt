@@ -1,0 +1,1 @@
+src/main.ts(1,2): error TS2741: Property 'id' is missing.

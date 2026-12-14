@@ -8,6 +8,7 @@ import type {
   PlanApprovalAnswer,
   PromptCapabilitiesInfo,
   PromptDraft,
+  PromptHandle,
   PromptInputBlock,
   QuestionAnswer,
   SessionConfigOptionInfo,
@@ -67,6 +68,8 @@ interface ConversationShellProps {
   onFocus: () => void
   onSend: (draft: PromptDraft, modeId?: string | null) => void
   onCancel: () => void
+  /** Pass-through: see `MessageInput.isAdmitting`. */
+  admitting?: boolean
   onRespondPermission: (requestId: string, optionId: string) => void
   onAnswerQuestion: (answer: string) => void
   onAnswerAskQuestion: (
@@ -131,7 +134,13 @@ interface ConversationShellProps {
   /** Send ONE queued row immediately at the user's request (see
    *  `ChatInputProps.onQueueSendNow`). */
   onQueueSendNow?: (id: string) => Promise<void> | void
-  onEnqueue?: (draft: PromptDraft, modeId: string | null) => void
+  /** Pass-through: see `MessageInput.onEnqueue` (the third argument carries
+   *  the handle of a prompt the backend holds). */
+  onEnqueue?: (
+    draft: PromptDraft,
+    modeId: string | null,
+    opts?: { promptHandle?: PromptHandle | null }
+  ) => void
   /** One-off scheduled send (see `ChatInputProps.onEnqueueScheduled`). */
   onEnqueueScheduled?: (
     draft: PromptDraft,
@@ -182,6 +191,8 @@ interface ConversationShellProps {
    *  once the composer has taken it. */
   injectContent?: ComposerInjectContent | null
   onInjectConsumed?: () => void
+  /** Pass-through: see `MessageInput.conversationId`. */
+  conversationId?: number | null
   /** Give the chat column drag handles on its edges (`ChatWidthHandles`) and
    *  the window-edge gutter they need. Only for the conversation tab: a canvas
    *  card renders this shell inside the board's zoom transform, where the
@@ -207,6 +218,7 @@ export function ConversationShell({
   onFocus,
   onSend,
   onCancel,
+  admitting = false,
   onRespondPermission,
   onAnswerQuestion,
   onAnswerAskQuestion,
@@ -263,6 +275,7 @@ export function ConversationShell({
   topBanner,
   injectContent,
   onInjectConsumed,
+  conversationId,
   resizableWidth = false,
 }: ConversationShellProps) {
   return (
@@ -356,6 +369,7 @@ export function ConversationShell({
               onFocus={onFocus}
               onSend={onSend}
               onCancel={onCancel}
+              admitting={admitting}
               modes={modes}
               configOptions={configOptions}
               modeLoading={modeLoading}
@@ -403,6 +417,7 @@ export function ConversationShell({
               feedbackAddDisabled={feedbackAddDisabled}
               injectContent={injectContent}
               onInjectConsumed={onInjectConsumed}
+              conversationId={conversationId}
             />
           </div>
         )}

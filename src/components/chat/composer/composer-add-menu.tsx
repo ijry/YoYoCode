@@ -1,6 +1,13 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react"
 import { useTranslations } from "next-intl"
 import {
   Command,
@@ -32,6 +39,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { DropdownRadioItemContent } from "@/components/chat/dropdown-radio-item-content"
 import { rankByTextMatch } from "@/lib/fuzzy-text-match"
+import { isExtensionQuickMessage } from "@/lib/extensions/declarative-contributions"
 import { isImeCompositionKey } from "@/lib/ime-composition"
 import { cn } from "@/lib/utils"
 import { toast } from "sonner"
@@ -83,6 +91,9 @@ export interface ComposerAddMenuProps {
   onAddFeedback?: () => void
   feedbackAddDisabled?: boolean
   triggerClassName?: string
+  /** Extension attachment sources (plan §8.5), after the attach entries.
+   *  Only the conversation composer passes them. */
+  extensionItems?: ReactNode
 }
 
 /**
@@ -104,6 +115,7 @@ export function ComposerAddMenu({
   feedbackAddDisabled,
   triggerClassName,
   queueControls,
+  extensionItems = null,
 }: ComposerAddMenuProps) {
   const tq = useTranslations("Folder.chat.messageQueue")
   const [queueBusy, setQueueBusy] = useState(false)
@@ -127,6 +139,7 @@ export function ComposerAddMenu({
   }
   const shortcuts = attachOnly || disabled ? null : shortcutsProp
   const t = useTranslations("Folder.chat.messageInput")
+  const tExtensions = useTranslations("extensions.U6")
   const [slashOpen, setSlashOpen] = useState(false)
   const [slashSearch, setSlashSearch] = useState("")
   const slashInputRef = useRef<HTMLInputElement>(null)
@@ -221,6 +234,7 @@ export function ComposerAddMenu({
             </>
           )
         ) : null}
+        {attachments ? extensionItems : null}
         {shortcuts ? (
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>
@@ -253,6 +267,15 @@ export function ComposerAddMenu({
                         </span>
                       )}
                     </span>
+                    {isExtensionQuickMessage(message) ? (
+                      // Read-only, from an extension (plan deltas D50).
+                      <span
+                        className="ms-auto shrink-0 ps-2 text-2xs text-muted-foreground"
+                        title={message.extensionTitle}
+                      >
+                        {tExtensions("fromExtension")}
+                      </span>
+                    ) : null}
                   </DropdownMenuItem>
                 ))
               )}

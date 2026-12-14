@@ -1,0 +1,4 @@
+@CODEG@/src/components/extensions/frame/index.tsx
+  2:7  error  'useState' is defined but never used  @typescript-eslint/no-unused-vars
+@CODEG@/src/components/extensions/menu.tsx
+  8:2  error  Unexpected console statement  no-console

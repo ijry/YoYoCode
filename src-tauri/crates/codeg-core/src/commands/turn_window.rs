@@ -214,6 +214,8 @@ fn nav_outline_turn(turn: &MessageTurn) -> MessageTurn {
         TurnRole::System => Vec::new(),
     };
     MessageTurn {
+        send_id: None,
+        extension_appended: Vec::new(),
         id: turn.id.clone(),
         role: turn.role.clone(),
         blocks,
@@ -276,6 +278,8 @@ mod tests {
 
     fn turn(role: TurnRole, secs: i64) -> MessageTurn {
         MessageTurn {
+            send_id: None,
+            extension_appended: Vec::new(),
             id: format!("turn-{secs}"),
             role,
             blocks: vec![],

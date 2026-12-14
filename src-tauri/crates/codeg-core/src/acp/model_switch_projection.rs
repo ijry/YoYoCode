@@ -105,6 +105,8 @@ pub fn inject(turns: &mut Vec<MessageTurn>, records: &[ModelSwitchInfo]) {
                 model: None,
                 completed_at: None,
                 agent_message_id: None,
+                send_id: None,
+                extension_appended: Vec::new(),
             }),
         );
     }
@@ -151,6 +153,8 @@ mod tests {
             model: None,
             completed_at: None,
             agent_message_id: None,
+            send_id: None,
+            extension_appended: Vec::new(),
         };
         let answer = MessageTurn {
             id: "answer-1".into(),
@@ -162,6 +166,8 @@ mod tests {
             model: None,
             completed_at: None,
             agent_message_id: None,
+            send_id: None,
+            extension_appended: Vec::new(),
         };
         let user_2 = MessageTurn {
             id: "user-2".into(),
@@ -173,6 +179,8 @@ mod tests {
             model: None,
             completed_at: None,
             agent_message_id: None,
+            send_id: None,
+            extension_appended: Vec::new(),
         };
         let mut turns = vec![user_1, answer, user_2];
 

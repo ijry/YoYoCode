@@ -565,7 +565,7 @@ fn only_one_process_can_recover_and_drain_the_same_database() {
 fn parse_draft_json_reads_blocks() {
     let blocks =
         parse_draft_json(r#"{"blocks":[{"type":"text","text":"hi"}],"displayText":"hi"}"#).unwrap();
-    assert_eq!(blocks, [PromptInputBlock::Text { text: "hi".into() }]);
+    assert_eq!(blocks.blocks, [PromptInputBlock::Text { text: "hi".into() }]);
 }
 
 #[test]
@@ -583,7 +583,7 @@ fn parse_draft_json_rejects_garbage_and_empty() {
 #[test]
 fn parse_draft_json_reads_image_and_resource_link_blocks() {
     let blocks = parse_draft_json(r#"{"blocks":[{"type":"image","data":"QUJD","mime_type":"image/png","uri":"/tmp/a.png"},{"type":"resource_link","uri":"https://f/a.txt","name":"a.txt"}]}"#).unwrap();
-    assert_eq!(blocks.len(), 2);
+    assert_eq!(blocks.blocks.len(), 2);
 }
 
 #[test]

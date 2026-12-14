@@ -1,4 +1,6 @@
 fn main() {
+    embed_windows_test_manifest();
+
     // `computer::protocol::SOURCE_FINGERPRINT`: what a development codeg
     // expects of the helper it runs (see `build_support/helper_fingerprint.rs`).
     let manifest_dir = std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_default();
@@ -7,11 +9,27 @@ fn main() {
     {
         ensure_sidecar_placeholder();
         place_helper_for_development();
-        tauri_build::build();
+        // Tauri's generated resource library embeds the same Common Controls
+        // v6 manifest that `embed_windows_test_manifest` asks the linker to
+        // generate. Linking both makes CVTRES report a duplicate MANIFEST
+        // resource (CVT1100) in test builds. Keep Tauri's icon/version
+        // resources, and let the linker supply the one manifest to every target.
+        let windows = if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+            tauri_build::WindowsAttributes::new_without_app_manifest()
+        } else {
+            // `embed_windows_test_manifest` uses MSVC linker flags. Other
+            // Windows toolchains keep Tauri's resource-file manifest.
+            tauri_build::WindowsAttributes::new()
+        };
+        let attributes = tauri_build::Attributes::new().windows_attributes(windows);
+        if let Err(error) = tauri_build::try_build(attributes) {
+            panic!("tauri-build failed: {error:#}");
+        }
     }
 }
 
 include!("build_support/helper_fingerprint.rs");
+include!("build_support/windows_test_manifest.rs");
 
 /// Tauri's bundler validates that every `bundle.externalBin` path resolves
 /// to an existing file at build.rs time. The real sidecars — `yoyocode-mcp` and

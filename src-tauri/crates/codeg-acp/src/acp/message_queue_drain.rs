@@ -17,7 +17,10 @@ use tokio::time::Instant;
 
 use crate::acp::error::AcpError;
 use crate::acp::manager::ConnectionManager;
-use crate::acp::types::{AcpEvent, ConnectionStatus, EventEnvelope, PromptInputBlock};
+use crate::acp::types::{
+    AcpEvent, ConnectionStatus, EventEnvelope, PromptDisplayCopy, PromptHandle, PromptInputBlock,
+    PromptSendOutcome, UserMessageBlock,
+};
 use crate::db::service::message_queue_service::{self, QueueClaim};
 use crate::db::AppDatabase;
 use crate::web::event_bridge::{
@@ -412,8 +415,8 @@ async fn try_drain_owner(
         }
     };
     broadcast_queue(db, emitter, owner_id).await;
-    let blocks = match parse_draft_json(&claim.item.draft_json) {
-        Ok(blocks) => blocks,
+    let draft = match parse_draft_json(&claim.item.draft_json) {
+        Ok(draft) => draft,
         Err(error) => {
             if let Err(error) = message_queue_service::fail(db, &claim, &error).await {
                 tracing::error!(target: "codeg_lib::acp::message_queue_drain", %error, owner_id, "[message-queue] failed to retain the invalid draft");
@@ -477,27 +480,19 @@ async fn try_drain_owner(
         .send_queued_prompt(
             &AppDatabase { conn: db.clone() },
             &connection_id,
-            blocks,
+            draft.blocks,
             conversation.folder_id,
             cid,
             mode_id,
             format!("queue-{}", claim.item.id),
+            draft.prompt_handle,
         )
         .await;
-    match result {
-        Ok(_) => {
-            // Failure to acknowledge leaves the sending row protected. Never
-            // auto-retry a prompt already admitted by the manager.
-            if let Err(error) = message_queue_service::acknowledge(db, &claim).await {
-                tracing::error!(target: "codeg_lib::acp::message_queue_drain", %error, owner_id, "[message-queue] prompt admitted but acknowledgement failed");
-            }
-            broadcast_queue(db, emitter, owner_id).await;
-            DrainOutcome::Sent
-        }
-        Err(error) => {
-            let transient = matches!(error, AcpError::TurnInProgress);
-            release_claim(db, emitter, &claim, &error.to_string(), transient).await
-        }
+    match settle_prompt_send(db, emitter, &claim, result).await {
+        Ok(()) => DrainOutcome::Sent,
+        Err(error) => DrainOutcome::Retry {
+            transient: matches!(error, AcpError::TurnInProgress),
+        },
     }
 }
 
@@ -600,7 +595,7 @@ pub async fn send_item_now(
             .ok_or_else(|| AcpError::protocol("queue item is not sendable right now"))?;
     broadcast_queue(db, emitter, owner_id).await;
     let send = async {
-        let blocks = parse_draft_json(&claim.item.draft_json).map_err(AcpError::protocol)?;
+        let draft = parse_draft_json(&claim.item.draft_json).map_err(AcpError::protocol)?;
         let cid = claim
             .owner_id
             .parse::<i32>()
@@ -645,35 +640,97 @@ pub async fn send_item_now(
             .send_manual_queued_prompt(
                 &AppDatabase { conn: db.clone() },
                 &connection_id,
-                blocks,
+                draft.blocks,
                 conversation.folder_id,
                 cid,
                 mode_id,
                 format!("queue-{}", claim.item.id),
+                draft.prompt_handle,
             )
             .await
     }
     .await;
-    match send {
-        Ok(_) => {
-            // Failure to acknowledge leaves the sending row protected. Never
-            // auto-retry a prompt already admitted by the manager.
-            if let Err(error) = message_queue_service::acknowledge(db, &claim).await {
-                tracing::error!(target: "codeg_lib::acp::message_queue_drain", %error, owner_id, "[message-queue] send-now admitted but acknowledgement failed");
+    settle_prompt_send(db, emitter, &claim, send).await
+}
+
+async fn settle_prompt_send(
+    db: &DatabaseConnection,
+    emitter: &EventEmitter,
+    claim: &QueueClaim,
+    result: Result<PromptSendOutcome, AcpError>,
+) -> Result<(), AcpError> {
+    let error = match result {
+        Ok(PromptSendOutcome::Admitted { .. }) => {
+            // A failed acknowledgement leaves the sending row protected:
+            // never repeat a prompt the manager has already enqueued.
+            if let Err(error) = message_queue_service::acknowledge(db, claim).await {
+                tracing::error!(target: "codeg_lib::acp::message_queue_drain", %error, owner_id = %claim.owner_id, "[message-queue] prompt admitted but acknowledgement failed");
             }
-            broadcast_queue(db, emitter, owner_id).await;
-            Ok(())
+            broadcast_queue(db, emitter, &claim.owner_id).await;
+            return Ok(());
+        }
+        Ok(PromptSendOutcome::Rerouted(reroute)) => {
+            let error = AcpError::TurnInProgress;
+            let saved = match reroute.handle.as_ref() {
+                Some(handle) => {
+                    let draft = display_draft_json(&reroute.display, Some(handle));
+                    message_queue_service::release_with_draft(
+                        db, claim, &draft, Some(&error.to_string()),
+                    )
+                    .await
+                }
+                None => message_queue_service::release(db, claim, Some(&error.to_string())).await,
+            };
+            if let Err(saved_error) = saved {
+                tracing::error!(target: "codeg_lib::acp::message_queue_drain", %saved_error, owner_id = %claim.owner_id, "[message-queue] rerouted draft could not be retained");
+            }
+            error
+        }
+        Ok(PromptSendOutcome::Denied(denial)) => {
+            let error = AcpError::PromptDenied(denial.reason);
+            let saved = match denial.original {
+                Some(original) => {
+                    let draft = display_draft_json(&original, None);
+                    message_queue_service::fail_with_draft(db, claim, &draft, &error.to_string()).await
+                }
+                None => message_queue_service::fail(db, claim, &error.to_string()).await,
+            };
+            if let Err(saved_error) = saved {
+                tracing::error!(target: "codeg_lib::acp::message_queue_drain", %saved_error, owner_id = %claim.owner_id, "[message-queue] refused draft could not be retained");
+            }
+            error
         }
         Err(error) => {
-            if let Err(release_error) =
-                message_queue_service::release(db, &claim, Some(&error.to_string())).await
-            {
-                tracing::error!(target: "codeg_lib::acp::message_queue_drain", %release_error, owner_id, "[message-queue] send-now could not release claim");
+            let saved = if matches!(error, AcpError::PromptHandleRejected(_) | AcpError::PromptDenied(_)) {
+                message_queue_service::fail(db, claim, &error.to_string()).await
+            } else {
+                message_queue_service::release(db, claim, Some(&error.to_string())).await
+            };
+            if let Err(saved_error) = saved {
+                tracing::error!(target: "codeg_lib::acp::message_queue_drain", %saved_error, owner_id = %claim.owner_id, "[message-queue] failed delivery could not be retained");
             }
-            broadcast_queue(db, emitter, owner_id).await;
-            Err(error)
+            error
         }
+    };
+    broadcast_queue(db, emitter, &claim.owner_id).await;
+    Err(error)
+}
+
+fn display_draft_json(display: &PromptDisplayCopy, handle: Option<&PromptHandle>) -> String {
+    let mut blocks: Vec<_> = display.blocks.iter().map(|block| match block {
+        UserMessageBlock::Text { text } => PromptInputBlock::Text { text: text.clone() },
+        UserMessageBlock::Image { data, mime_type } => PromptInputBlock::Image {
+            data: data.clone(), mime_type: mime_type.clone(), uri: None,
+        },
+    }).collect();
+    if blocks.is_empty() {
+        blocks.push(PromptInputBlock::Text { text: display.text.clone() });
     }
+    let mut draft = serde_json::json!({ "blocks": blocks, "displayText": display.text });
+    if let Some(handle) = handle {
+        draft["promptHandle"] = serde_json::json!(handle);
+    }
+    draft.to_string()
 }
 
 async fn release_claim(
@@ -753,7 +810,8 @@ async fn spawn_connection_for_conversation(
     .await?;
     crate::commands::acp::verify_agent_installed(conversation.agent_type).await?;
     let id = manager
-        .spawn_agent(
+        .spawn_agent_for_conversation(
+            crate::acp::ext_launch::LaunchPurpose::Session,
             conversation.agent_type,
             Some(working_dir),
             conversation.external_id.clone(),
@@ -762,6 +820,8 @@ async fn spawn_connection_for_conversation(
             emitter.clone(),
             None,
             BTreeMap::new(),
+            Some(conversation.id),
+            Some(conversation.folder_id),
         )
         .await?;
     let state = manager
@@ -794,14 +854,19 @@ async fn spawn_connection_for_conversation(
 #[derive(serde::Deserialize)]
 struct PersistedDraft {
     blocks: Vec<PromptInputBlock>,
+    #[serde(default, rename = "promptHandle")]
+    prompt_handle: Option<PromptHandle>,
 }
 
-fn parse_draft_json(json: &str) -> Result<Vec<PromptInputBlock>, String> {
+fn parse_draft_json(json: &str) -> Result<PersistedDraft, String> {
     let draft: PersistedDraft = serde_json::from_str(json).map_err(|error| error.to_string())?;
     if draft.blocks.is_empty() {
         return Err("draft has no blocks".into());
     }
-    Ok(draft.blocks)
+    if draft.prompt_handle.as_ref().is_some_and(|handle| handle.as_str().is_empty()) {
+        return Err("draft has an empty prompt handle".into());
+    }
+    Ok(draft)
 }
 
 #[cfg(test)]

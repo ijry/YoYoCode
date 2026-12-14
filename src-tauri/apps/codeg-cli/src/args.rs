@@ -4,6 +4,7 @@
 //! yoyo-cli [GLOBAL] [run] [RUN OPTIONS] [PROMPT]
 //! yoyo-cli agents|assistants|status [--json]
 //! yoyo-cli open [--wait DUR] [--json]
+//! yoyo-cli extension init|validate|pack|dev|logs|emit|request|install|update|list|uninstall …
 //! ```
 //!
 //! No subcommand means `run`, so `yoyo-cli "review it"` and
@@ -102,6 +103,7 @@ impl Cli {
                     "a --standalone server ends with its command, so the command waits for what \
                      it started to end: leave out --wait",
                 ),
+                Some(Command::Extension(extension)) => extension.action.standalone_conflict(),
                 _ => None,
             };
             if let Some(why) = refused {
@@ -273,6 +275,9 @@ pub enum Command {
     Cancel(CancelArgs),
     /// The automations saved in Codeg; `automations run ID` runs one now.
     Automations(AutomationsArgs),
+    /// Extensions: write, check and pack one; load a folder for development;
+    /// install, update, list and remove them on a running Codeg.
+    Extension(crate::extension::ExtensionArgs),
 }
 
 #[derive(Args, Debug, Clone, Default)]

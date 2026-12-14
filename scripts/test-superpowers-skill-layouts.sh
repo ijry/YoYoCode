@@ -67,9 +67,10 @@ EOF
   esac
 
   local skill="$skills/executing-plans/scripts"
-  local start base
+  local start base repo_path
+  repo_path="$(git -C "$root" rev-parse --show-toplevel)"
   start="$(cd "$root" && "$skill/task-start" plan.md 1)"
-  grep -Fq "brief: $root/.superpowers/sdd/plan/task-1-brief.md" <<<"$start"
+  grep -Fq "brief: $repo_path/.superpowers/sdd/plan/task-1-brief.md" <<<"$start"
   base="$(sed -n 's/^base: //p' <<<"$start")"
   [ -n "$base" ]
 

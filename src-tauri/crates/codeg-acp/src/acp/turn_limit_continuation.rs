@@ -1150,8 +1150,17 @@ mod tests {
     ) {
         use crate::db::service::message_queue_control_service as control;
 
-        let state = control::get_state(&db.conn, owner).await.unwrap();
-        assert_eq!(state.status, "resume_requested");
+        let state = tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let state = control::get_state(&db.conn, owner).await.unwrap();
+                if state.status == "resume_requested" {
+                    return state;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the queued recovery must request continuation before it can be sent");
         let failed_attempt_id = state
             .failed_attempt_id
             .expect("the recovery must reference the failed user attempt");
@@ -1410,8 +1419,10 @@ mod tests {
                         cid,
                         None,
                         "queue-system:turn-limit-continue:42:100".into(),
+                        None,
                     )
                     .await
+                    .and_then(crate::acp::types::PromptSendOutcome::into_result)
                     .unwrap(),
                 _ => manager
                     .send_queued_prompt(
@@ -1427,8 +1438,10 @@ mod tests {
                             "queue-user-queued-work"
                         }
                         .into(),
+                        None,
                     )
                     .await
+                    .and_then(crate::acp::types::PromptSendOutcome::into_result)
                     .unwrap(),
             };
             assert!(commands.try_recv().is_ok());
@@ -1455,7 +1468,10 @@ mod tests {
             // An actual later admission replaces the policy: this is not a
             // permanent connection-wide ban on recovery after compaction.
             state.write().await.turn_in_flight = false;
-            manager.send_prompt("conn-limit", blocks()).await.unwrap();
+            manager
+                .send_prompt("conn-limit", blocks(), crate::acp::prompt_admission::PromptSource::user())
+                .await
+                .unwrap();
             assert!(!state.read().await.suppress_turn_limit_continuation);
             {
                 let current = state.read().await;

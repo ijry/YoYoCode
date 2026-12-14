@@ -707,7 +707,7 @@ fn parse_acp_event(payload: &AcpEvent, lang: Lang) -> Option<ParsedEvent> {
             "permission_request",
             message_formatter::format_permission_request(tool_call, lang),
         )),
-        AcpEvent::UserPromptSent { text_preview } => Some(ParsedEvent::im(
+        AcpEvent::UserPromptSent { text_preview, .. } => Some(ParsedEvent::im(
             "user_prompt_sent",
             message_formatter::format_user_prompt_sent(text_preview, lang),
         )),
@@ -920,6 +920,7 @@ mod permission_push_tests {
             connection_id: connection_id.into(),
             payload: AcpEvent::UserPromptSent {
                 text_preview: text.into(),
+                origin: None,
             },
         }
     }
