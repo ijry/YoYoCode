@@ -20,6 +20,8 @@
 //! conversation, reset by a successful turn, and always continue the OLD
 //! session — a rate limit can only be waited out, never compacted away.
 
+mod codex_workspace;
+
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -114,7 +116,7 @@ pub struct TurnLimitContinuationConfig {
 
 /// Shared handle read by the worker on every request, so a settings save
 /// reaches the next error without restarting a session.
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct TurnLimitContinuationRuntimeConfig {
     inner: Arc<RwLock<TurnLimitContinuationConfig>>,
 }
@@ -179,19 +181,32 @@ pub struct ContinuationRequest {
     /// its limit through both the RPC error and a terminal failure record, but
     /// a later prompt in the same conversation must be eligible again.
     pub turn_started_at_ms: u64,
+    /// Only for inferred limits: the already answered attempt (and stop epoch)
+    /// must still own the paused queue when the worker gets to it.
+    inferred: Option<InferredStop>,
     pub emitter: EventEmitter,
+}
+
+#[derive(Clone)]
+struct InferredStop {
+    failed_attempt_id: String,
+    cancel_epoch: u64,
 }
 
 /// Injected into every ACP connection so its error path can hand off to the
 /// worker without holding a `ConnectionManager` or a database handle.
 #[derive(Clone, Debug)]
 pub struct ContinuationInjection {
+    pub config: TurnLimitContinuationRuntimeConfig,
     tx: mpsc::UnboundedSender<ContinuationRequest>,
 }
 
 impl ContinuationInjection {
     pub fn new(tx: mpsc::UnboundedSender<ContinuationRequest>) -> Self {
-        Self { tx }
+        Self {
+            tx,
+            config: TurnLimitContinuationRuntimeConfig::new(),
+        }
     }
 
     /// Both rejected RPCs and AIR failures delivered in successful responses
@@ -209,6 +224,17 @@ impl ContinuationInjection {
             Some(code) if is_rate_limit_code(code) => ContinuationKind::RateLimit,
             _ => return,
         };
+        self.request(kind, state, turn_started_at_ms, emitter, None);
+    }
+
+    fn request(
+        &self,
+        kind: ContinuationKind,
+        state: &SessionState,
+        turn_started_at_ms: u64,
+        emitter: &EventEmitter,
+        inferred: Option<InferredStop>,
+    ) {
         if state.suppress_turn_limit_continuation
             || crate::acp::approval_review::blocks_automatic_continuation(
                 state.session_failures.values(),
@@ -227,6 +253,7 @@ impl ContinuationInjection {
         };
         self.try_send(ContinuationRequest {
             kind,
+            inferred,
             conversation_id,
             connection_id: state.connection_id.clone(),
             agent_type: state.agent_type,
@@ -780,6 +807,36 @@ async fn stop_retrying_turn(manager: &ConnectionManager, request: &ContinuationR
     }
 }
 
+/// Explicit provider retries can still be in flight. A normal Codex end, on
+/// the other hand, is already settling: interrupting now could cancel the
+/// user's NEXT turn. Only recover if that very failure still owns the queue.
+async fn settle_turn_limit(
+    request: &ContinuationRequest,
+    db: &AppDatabase,
+    manager: &ConnectionManager,
+    state: Option<&Arc<RwLock<SessionState>>>,
+) -> Result<bool, AcpError> {
+    if request.inferred.is_none() {
+        stop_retrying_turn(manager, request).await;
+    }
+    wait_for_turn_settlement(state, db, request.conversation_id, Duration::from_secs(10)).await?;
+    let Some(stop) = &request.inferred else {
+        return Ok(true);
+    };
+    let Some(state) = state else { return Ok(false) };
+    let control =
+        message_queue_control_service::get_state(&db.conn, &request.conversation_id.to_string())
+            .await
+            .map_err(|e| AcpError::protocol(format!("read inferred limit queue state: {e}")))?;
+    let s = state.read().await;
+    Ok(control.status == "paused"
+        && control.failed_attempt_id.as_deref() == Some(stop.failed_attempt_id.as_str())
+        && control.hold.is_none()
+        && control.active_attempt_id.is_none()
+        && !s.turn_in_flight
+        && s.admission_cancels == stop.cancel_epoch)
+}
+
 /// The compact mode: send the agent's compact command on the SAME session,
 /// wait for that turn, then queue the continuation prompt at the front of the
 /// persisted queue. This mode never creates a new session: an absent or failed
@@ -796,16 +853,9 @@ async fn handle_compact_continuation(
         .get_state(&request.connection_id)
         .await
         .ok_or(AcpError::ProcessExited)?;
-    stop_retrying_turn(manager, request).await;
-    // Settle BOTH barriers before subscribing/sending: the rejected turn's
-    // ending is not the compaction's, nor is its durable attempt reusable.
-    wait_for_turn_settlement(
-        Some(&state),
-        db,
-        request.conversation_id,
-        Duration::from_secs(10),
-    )
-    .await?;
+    if !settle_turn_limit(request, db, manager, Some(&state)).await? {
+        return Ok(());
+    }
 
     let (advertised, watermark) = {
         let s = state.read().await;
@@ -942,17 +992,10 @@ async fn handle_continuation(
     manager: &ConnectionManager,
     data_dir: &Path,
 ) -> Result<(), AcpError> {
-    stop_retrying_turn(manager, request).await;
     let state = manager.get_state(&request.connection_id).await;
-    // A source connection may have died before the request reached us. Settle
-    // its durable completion before cancel/snapshot/create.
-    wait_for_turn_settlement(
-        state.as_ref(),
-        db,
-        request.conversation_id,
-        Duration::from_secs(10),
-    )
-    .await?;
+    if !settle_turn_limit(request, db, manager, state.as_ref()).await? {
+        return Ok(());
+    }
 
     // Stop the rejected turn first. `cancel` already flips the row to
     // `Cancelled` and broadcasts the status change, so no UI is left showing
@@ -1513,6 +1556,7 @@ mod tests {
                 .await
                 .unwrap();
         let request = ContinuationRequest {
+            inferred: None,
             kind: ContinuationKind::TurnLimit,
             conversation_id: cid,
             connection_id: "conn-limit".into(),
@@ -1642,6 +1686,7 @@ mod tests {
         let mut global_rx = broadcaster.subscribe();
         let emitter = EventEmitter::test_web_only(broadcaster);
         let request = ContinuationRequest {
+            inferred: None,
             kind: ContinuationKind::TurnLimit,
             conversation_id: cid,
             connection_id: "conn-zcode".into(),
@@ -2131,6 +2176,7 @@ mod tests {
         let mut queued_ids = Vec::new();
         for ms in 1_u64..=3 {
             tx.send(ContinuationRequest {
+                inferred: None,
                 kind: ContinuationKind::StreamDisconnect,
                 conversation_id: cid,
                 connection_id: "conn-stream".into(),
@@ -2272,6 +2318,7 @@ mod tests {
         let mut queued_ids = Vec::new();
         for ms in 1_u64..=3 {
             tx.send(ContinuationRequest {
+                inferred: None,
                 kind: ContinuationKind::RateLimit,
                 conversation_id: cid,
                 connection_id: "conn-rate".into(),

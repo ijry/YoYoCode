@@ -366,9 +366,8 @@ pub fn install_turn_limit_continuation(
     use crate::acp::turn_limit_continuation::ContinuationInjection;
 
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-    manager.install_turn_limit_continuation(ContinuationInjection::new(tx));
-    (
-        crate::acp::turn_limit_continuation::TurnLimitContinuationRuntimeConfig::new(),
-        rx,
-    )
+    let injection = ContinuationInjection::new(tx);
+    let config = injection.config.clone();
+    manager.install_turn_limit_continuation(injection);
+    (config, rx)
 }

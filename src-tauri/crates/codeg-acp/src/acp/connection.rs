@@ -11260,6 +11260,9 @@ async fn run_connection(
                 // agents could ship it someday).
                 s.native_steering = native_steering;
                 s.codex_user_input_shape = codex_user_input_shape;
+                if agent_type == AgentType::Codex {
+                    s.codex_parser = Some(crate::parsers::codex::CodexParser::for_env(&mcp_env));
+                }
                 s.agent_info = init_resp
                     .agent_info
                     .as_ref()
@@ -18154,6 +18157,7 @@ async fn run_conversation_loop(
                 // claude-agent-acp answers a `/remote-control` prompt itself;
                 // its reply says whether Remote Control is on.
                 cb_state.claude_remote_control = remote_control_command(agent_type, &prompt_blocks);
+                let cancel_epoch = state.read().await.admission_cancels;
                 let turn_started_at_ms = crate::acp_transcript::now_epoch_ms();
                 // A sender that must be able to prove later whether this went
                 // out records "about to write it" now; refused, the request is
@@ -18967,6 +18971,17 @@ async fn run_conversation_loop(
                             if let Some(injection) = continuation_injection {
                                 let s = state.read().await;
                                 injection.try_send_for_failures(&s, turn_started_at_ms, emitter);
+                                drop(s);
+                                if agent_type == AgentType::Codex
+                                    && matches!(response.stop_reason, StopReason::EndTurn)
+                                    && terminal_failure.is_none()
+                                    && probe.hook_stop.is_none()
+                                    && probe.dropped == 0
+                                {
+                                    injection.recover_workspace_stop(
+                                        state, &sid.0, turn_started_at_ms, cancel_epoch, emitter,
+                                    ).await;
+                                }
                             }
                             // Antigravity runs `/compact` without a word on the
                             // update channel; only its trajectory says the turn
@@ -56091,6 +56106,14 @@ mod tests {
         }
 
         async fn start_for(script: GrokScript, agent_type: AgentType) -> Self {
+            Self::start_with_continuation(script, agent_type, None).await
+        }
+
+        async fn start_with_continuation(
+            script: GrokScript,
+            agent_type: AgentType,
+            continuation: Option<crate::acp::turn_limit_continuation::ContinuationInjection>,
+        ) -> Self {
             use agent_client_protocol::schema::v1::{
                 ForkSessionRequest, ForkSessionResponse, PromptResponse,
             };
@@ -56257,7 +56280,7 @@ mod tests {
                             &[],
                             &ledger,
                             Some(&injection),
-                            None,
+                            continuation.as_ref(),
                             &stderr_tail,
                         )
                         .await?;
@@ -56370,6 +56393,112 @@ mod tests {
             let _ = tokio::time::timeout(std::time::Duration::from_secs(5), self.client).await;
             self.agent.abort();
         }
+    }
+
+    #[tokio::test]
+    async fn codex_workspace_stop_hands_a_normal_end_to_recovery_before_queue_completion() {
+        use crate::acp::turn_limit_continuation::{
+            ContinuationInjection, ContinuationKind, TurnLimitContinuationConfig,
+            TurnLimitContinuationMode,
+        };
+        use crate::db::service::message_queue_control_service::QueueTurnAttempt;
+        use serde_json::json;
+        use std::io::Write;
+
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let injection = ContinuationInjection::new(tx);
+        injection
+            .config
+            .set(TurnLimitContinuationConfig {
+                mode: TurnLimitContinuationMode::Compact,
+                ..Default::default()
+            })
+            .await;
+        let mut codex = GrokLoop::start_with_continuation(
+            GrokScript {
+                in_turn: vec![
+                    grok_chunk("agent_message_chunk", "检查还没完成。当前暂时无法", None),
+                    grok_chunk("agent_message_chunk", "继续操作工作区，尚未发布。", None),
+                ],
+                hold_response: true,
+                ..Default::default()
+            },
+            AgentType::Codex,
+            Some(injection),
+        )
+        .await;
+        {
+            let mut s = codex.state.write().await;
+            s.codex_parser = Some(crate::parsers::codex::CodexParser::with_base_dir(
+                dir.path().into(),
+            ));
+            s.external_id = Some("s1".into());
+            s.conversation_id = Some(42);
+            s.folder_id = Some(7);
+            s.queue_attempt = Some(QueueTurnAttempt {
+                id: "attempt".into(),
+                owner_id: "42".into(),
+                recovery_of: None,
+                pause_lifted: false,
+            });
+        }
+        codex.prompt("run checks").await;
+        codex
+            .until(
+                "last chunk",
+                |e| matches!(e, AcpEvent::ContentDelta {text, ..} if text.contains("尚未发布")),
+            )
+            .await;
+        assert!(rx.try_recv().is_err(), "never retry while still streaming");
+        let path = dir.path().join("rollout-2026-12-15T09-03-09-s1.jsonl");
+        let mut log = std::fs::File::create(path).unwrap();
+        let mut row = |kind, payload: serde_json::Value| {
+            writeln!(
+                log,
+                "{}",
+                json!({"timestamp": chrono::Utc::now(), "type":kind, "payload":payload})
+            )
+            .unwrap();
+        };
+        row(
+            "event_msg",
+            json!({"type":"task_started", "turn_id":"current"}),
+        );
+        for n in 0..101 {
+            row(
+                "token_usage_record",
+                json!({"thread_id":"s1", "turn_id":"current", "response_id":format!("r{n}")}),
+            );
+        }
+        row(
+            "event_msg",
+            json!({"type":"task_complete", "turn_id":"current",
+            "last_agent_message":"检查还没完成。当前暂时无法继续操作工作区，尚未发布。"}),
+        );
+        codex.release_response();
+        let end = codex.after_turn_end().await;
+        let request = rx
+            .try_recv()
+            .expect("the normal end hid a model turn limit");
+        assert_eq!(request.kind, ContinuationKind::TurnLimit);
+        assert_eq!(request.conversation_id, 42);
+        assert!(rx.try_recv().is_err());
+        assert!(codex.seen[..end].iter().any(
+            |event| matches!(event, AcpEvent::SessionFailure {record} if record.severity == "error")
+        ));
+        let state = codex.state.read().await;
+        let completion = state.queue_completions.values().next().unwrap();
+        assert!(
+            !completion.success,
+            "a queued follow-up must not overtake recovery"
+        );
+        assert_eq!(
+            state.last_assistant_text.as_deref(),
+            Some("检查还没完成。当前暂时无法继续操作工作区，尚未发布。")
+        );
+        drop(state);
+        codex.shutdown().await;
     }
 
     fn turn_completes(seen: &[AcpEvent]) -> Vec<(usize, String)> {

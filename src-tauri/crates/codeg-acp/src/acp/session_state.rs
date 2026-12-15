@@ -724,6 +724,8 @@ pub struct SessionState {
     /// running adapter reported 1.5.1 or later at initialize
     /// (`connection.rs::antigravity_skip_cancels_turn`). Backend-only.
     pub antigravity_skip_cancels_turn: bool,
+    /// Read native usage for this launch only, including any CODEX_HOME override.
+    pub(crate) codex_parser: Option<crate::parsers::codex::CodexParser>,
     /// Configured Gemini home for this launch's trajectory (backend only).
     pub antigravity_sessions_dir: Option<std::path::PathBuf>,
     /// A transiently unreadable task DB at the foreground boundary. Passive
@@ -1258,6 +1260,7 @@ impl SessionState {
             antigravity_answered_interactions: BTreeSet::new(),
             antigravity_interactions: agent_type == AgentType::Antigravity,
             antigravity_skip_cancels_turn: false,
+            codex_parser: None,
             antigravity_sessions_dir: None,
             antigravity_reconcile_at: None,
             native_steering: None,

@@ -23,12 +23,13 @@ use crate::parsers::{
     AgentParser, ParseError,
 };
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CodexText {
     Display,
     Fork,
 }
 
+#[derive(Clone, Debug)]
 pub struct CodexParser {
     base_dir: PathBuf,
     text: CodexText,
@@ -429,6 +430,95 @@ impl CodexParser {
             })
             .max_by(|(a, _), (b, _)| a.cmp(b))
             .map(|(_, path)| path)
+    }
+
+    /// Distinct model responses since the last compaction and the final answer
+    /// of the just-finished prompt. For corroborating a live stop, not billing:
+    /// never inherit a parent's history or count token_count retry snapshots.
+    /// A missing boundary, stale turn, incomplete write or error is no evidence.
+    pub fn completed_turn_responses(
+        &self,
+        thread_id: &str,
+        since_ms: u64,
+    ) -> Option<(usize, String)> {
+        use std::io::{Read, Seek, SeekFrom};
+
+        // Avoid materializing tool outputs, images and compaction histories.
+        #[derive(serde::Deserialize)]
+        struct Row<'a> {
+            timestamp: &'a str,
+            #[serde(rename = "type")]
+            kind: &'a str,
+            #[serde(borrow)]
+            payload: Fields<'a>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Fields<'a> {
+            #[serde(rename = "type")]
+            kind: Option<&'a str>,
+            thread_id: Option<&'a str>,
+            turn_id: Option<&'a str>,
+            response_id: Option<&'a str>,
+            last_agent_message: Option<String>,
+            error: Option<serde::de::IgnoredAny>,
+        }
+
+        const MAX_SCAN: u64 = 32 * 1024 * 1024;
+        let mut file = fs::File::open(self.find_current_rollout(thread_id)?).ok()?;
+        let size = file.metadata().ok()?.len();
+        let start = size.saturating_sub(MAX_SCAN);
+        file.seek(SeekFrom::Start(start)).ok()?;
+        let mut reader = BufReader::new(file.take(size - start));
+        let mut whole_window = start == 0;
+        if !whole_window {
+            reader.skip_until(b'\n').ok()?;
+        }
+        let mut responses = HashSet::new();
+        let mut current = None;
+        let mut answer = None;
+        let mut line = Vec::new();
+        while reader.read_until(b'\n', &mut line).ok()? != 0 {
+            let row: Row<'_> = serde_json::from_slice(&line).ok()?;
+            let p = row.payload;
+            match (row.kind, p.kind) {
+                ("compacted" | "session_meta", _) => {
+                    whole_window = true;
+                    responses.clear();
+                    current = None;
+                    answer = None;
+                }
+                ("token_usage_record", _) if p.thread_id == Some(thread_id) => {
+                    responses.insert(p.response_id.filter(|id| !id.is_empty())?.to_owned());
+                    answer = None;
+                }
+                ("event_msg", Some("task_started")) => {
+                    let ts = DateTime::parse_from_rfc3339(row.timestamp)
+                        .ok()?
+                        .timestamp_millis();
+                    current = (u64::try_from(ts).ok()? >= since_ms)
+                        .then(|| p.turn_id.map(str::to_owned))
+                        .flatten();
+                    answer = None;
+                }
+                ("event_msg", Some("turn_aborted" | "thread_rolled_back")) => {
+                    current = None;
+                    answer = None;
+                }
+                ("event_msg", Some("task_complete")) => {
+                    answer = if current.is_some()
+                        && current.take().as_deref() == p.turn_id
+                        && p.error.is_none()
+                    {
+                        p.last_agent_message
+                    } else {
+                        None
+                    };
+                }
+                _ => {}
+            }
+            line.clear();
+        }
+        whole_window.then_some((responses.len(), answer?))
     }
 
     /// Fold what this thread's sub-agents spent into its turns.
@@ -8717,6 +8807,58 @@ mod tests {
         let dir = sessions_dir.join("2026").join("09").join("21");
         fs::create_dir_all(&dir).expect("create rollout dir");
         fs::write(dir.join(file_name), format!("{}\n", lines.join("\n"))).expect("write rollout");
+    }
+
+    #[test]
+    fn completed_turn_responses_counts_distinct_native_responses_in_the_latest_window() {
+        use serde_json::json;
+        let dir = tempfile::tempdir().unwrap();
+        let parser = CodexParser::with_base_dir(dir.path().to_owned());
+        let file = "rollout-2026-09-21T12-00-00-main.jsonl";
+        let row = |kind: &str, payload| record("2026-09-21T12:00:00Z", kind, payload).to_string();
+        let usage = |thread: &str, turn: &str, id: &str| {
+            row(
+                "token_usage_record",
+                json!({
+                    "thread_id": thread, "turn_id": turn, "response_id": id,
+                }),
+            )
+        };
+        let event = |payload| row("event_msg", payload);
+        let mut lines = vec![
+            usage("main", "old", "pre-compact"),
+            row("compacted", json!({"replacement_history": []})),
+            usage("main", "earlier", "first"),
+            usage("child", "child-turn", "not-ours"),
+            event(json!({"type":"task_started", "turn_id":"current"})),
+            usage("main", "current", "second"),
+            usage("main", "current", "second"),
+            event(json!({"type":"token_count"})),
+        ];
+        write_rollout(dir.path(), file, &lines);
+        assert_eq!(parser.completed_turn_responses("main", 0), None);
+        lines.push(event(json!({"type":"task_complete", "turn_id":"current",
+            "last_agent_message":"answer"})));
+        write_rollout(dir.path(), file, &lines);
+        assert_eq!(
+            parser.completed_turn_responses("main", 0),
+            Some((2, "answer".into()))
+        );
+        assert_eq!(parser.completed_turn_responses("main", u64::MAX), None);
+        assert_eq!(parser.completed_turn_responses("other", 0), None);
+
+        for tail in [
+            "not JSON".to_string(),
+            event(json!({"type":"task_started", "turn_id":"next"})),
+            event(json!({"type":"turn_aborted", "turn_id":"current"})),
+            event(json!({"type":"task_complete", "turn_id":"current", "error": {"message":"502"}})),
+            event(json!({"type":"task_complete", "turn_id":"wrong", "last_agent_message":"stale"})),
+        ] {
+            lines.push(tail);
+            write_rollout(dir.path(), file, &lines);
+            assert_eq!(parser.completed_turn_responses("main", 0), None);
+            lines.pop();
+        }
     }
 
     /// Every revert adds a rollout, and a revert inside the previous revert's
