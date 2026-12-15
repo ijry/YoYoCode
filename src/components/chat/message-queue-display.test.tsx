@@ -359,6 +359,28 @@ describe("MessageQueueDisplay click-to-insert", () => {
     ).toBeDisabled()
   })
 
+  it("does not label an inherited error pause as a manual stop", () => {
+    const view = renderDisplay({
+      queueControl: queueState({ hold: "continuation_error" }),
+      onReleaseHold: vi.fn(),
+      onSendNow: vi.fn(),
+    })
+    expect(screen.queryByText(TQ.heldNotice)).toBeNull()
+    expect(screen.getByText(TQ.manualPauseNotice)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: TQ.resumeQueue })).toBeEnabled()
+
+    view.rerenderDisplay({
+      queueControl: queueState({
+        hold: "continuation_error",
+        status: "paused",
+        failed_attempt_id: "local-failure",
+      }),
+    })
+    expect(screen.queryByText(TQ.manualPauseNotice)).toBeNull()
+    expect(screen.getByText(TQ.unfinishedTitle)).toBeInTheDocument()
+    expect(screen.getAllByTitle(TQ.sendNowResume)).toHaveLength(2)
+  })
+
   it("shows the held notice with a release button and per-row send buttons", async () => {
     const onReleaseHold = vi.fn(async () => {})
     const onSendNow = vi.fn(async () => {})

@@ -12,6 +12,12 @@
 - host capability `pause_recovery:true`；新 `message_queue_state` API与`message-queue://state`广播revision防旧响应降级。旧host无该能力不启新入口。
 - migration `m20261106_000002_message_queue_pause`；restart未结算attempt变paused，原external_id/cwd续连，无可靠结果时不盲目自动继续。
 
+## 在新会话中继续时的暂停
+
+- 旧会话保留 `manual_pause`，避免两份队列重复派发。用户主动暂停也沿用 `manual_pause`，不会因发送普通消息或 `/compact` 成功而解除。
+- 新会话从报错或恢复中的队列继承 `continuation_error`，不复制旧轮次 ID。首次续接成功不自动发送旧任务。新会话发生错误后，用户直发消息（含 `/compact`）或选择继续，待该轮成功才解除扣留；压缩期间和失败时都不会抢发已排队的「继续」。
+- 旧版本已经保存为 `manual_pause` 的记录无法区分来源。按保守策略，即使该 HOLD 原本由报错继承而来，成功发送普通消息或 `/compact` 也不会自动解除；需要在目标会话输入框「+ → 队列控制 → 恢复自动发送」明确操作一次。不要同时恢复两份相同队列。
+
 ## 验证
 
 SQLite暂停/恢复6例、SessionState结果捕获4例、manager+bus+lifecycle+drainer A失败→B不发→继续→success→B闭环已跑；UI空队列提示/恢复禁按钮已跑；App Jest与Web编译成功，准确数量以实际测试日志为准；全部状态保存/继续均宿主控制。

@@ -142,16 +142,15 @@ pub(crate) async fn copy_for_continuation_on(
     }
     use super::message_queue_control_service as control;
     let source = control::get_state(txn, source_owner).await?;
-    // Error/recovery pauses cannot carry their old failed-attempt credentials.
-    // Preserve their safety as a manual pause instead. An ordinary open queue
-    // gets a stop barrier until the initial continuation prompt succeeds, so
-    // the drainer cannot race that prompt (even before a connection exists).
-    let hold =
-        if source.status != "open" || source.hold.as_deref() == Some(control::HOLD_MANUAL_PAUSE) {
-            control::HOLD_MANUAL_PAUSE
-        } else {
-            control::HOLD_MANUAL_STOP
-        };
+    // The source's failed attempt cannot be resumed here. Protect copied work
+    // across the initial prompt without turning an error into a permanent user
+    // pause. A second handoff must not lose that distinction either.
+    let hold = match source.hold.as_deref() {
+        Some(control::HOLD_MANUAL_PAUSE) => control::HOLD_MANUAL_PAUSE,
+        Some(control::HOLD_CONTINUATION_ERROR) => control::HOLD_CONTINUATION_ERROR,
+        _ if source.status != "open" => control::HOLD_CONTINUATION_ERROR,
+        _ => control::HOLD_MANUAL_STOP,
+    };
     txn.execute_raw(Statement::from_sql_and_values(
         DbBackend::Sqlite,
         "INSERT INTO message_queue_state (owner_id,status,hold,revision,updated_at) VALUES (?,'open',?,1,?)",

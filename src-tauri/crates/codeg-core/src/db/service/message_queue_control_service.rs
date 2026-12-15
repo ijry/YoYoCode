@@ -16,10 +16,8 @@ pub struct MessageQueueState {
     pub active_attempt_id: Option<String>,
     pub failed_attempt_id: Option<String>,
     pub error: Option<String>,
-    /// Why automatic delivery is held, independently of error recovery.
-    /// `"manual_stop"` clears after a successful turn or explicit release;
-    /// `"manual_pause"` survives every turn until the user explicitly resumes.
-    /// `None` = no manual delivery hold.
+    /// Why automatic delivery is held, in addition to the current turn status.
+    /// See `HOLD_MANUAL_STOP`, `HOLD_MANUAL_PAUSE` and `HOLD_CONTINUATION_ERROR`.
     pub hold: Option<String>,
     pub revision: i64,
 }
@@ -29,6 +27,9 @@ pub const HOLD_MANUAL_STOP: &str = "manual_stop";
 /// The user explicitly paused automatic queue delivery. Unlike manual_stop,
 /// this hold survives successful explicit sends until released.
 pub const HOLD_MANUAL_PAUSE: &str = "manual_pause";
+/// An error pause copied from another conversation. The initial handoff is
+/// not a recovery of that error, but a successful local recovery clears it.
+pub(super) const HOLD_CONTINUATION_ERROR: &str = "continuation_error";
 
 /// 队首消息算不算一条「继续」指令（报错自动放行的判定，见 `complete_attempt`）。
 ///
@@ -291,9 +292,16 @@ pub async fn complete_attempt(
         ],
     ))
     .await?;
-    // Explicit manual pause survives every turn outcome. A user-stop hold
-    // still clears on success; a user cancellation with pending rows sets it.
-    let hold = if state.hold.as_deref() == Some(HOLD_MANUAL_PAUSE) {
+    // A copied queue starts without the source's attempt IDs. A failed ID here
+    // therefore belongs to THIS session. Admission keeps it until settlement:
+    // a successful recovery (including /compact) can now release the inherited
+    // pause, but never an explicit pause or the old session's duplicate guard.
+    let keep_pause = match state.hold.as_deref() {
+        Some(HOLD_MANUAL_PAUSE) => true,
+        Some(HOLD_CONTINUATION_ERROR) => !completion.success || state.failed_attempt_id.is_none(),
+        _ => false,
+    };
+    let hold = if keep_pause {
         state.hold.clone()
     } else if completion.success {
         None
@@ -318,10 +326,10 @@ pub async fn complete_attempt(
     // 时不落 paused：那条队列消息就是用户的恢复决定 —— 和「继续未完成任务」按钮
     // 表达的是同一个意图，只是用的是自己的话。保持 open 让 drainer 把它发出去；
     // 它出队后如果再次报错，队首就是普通消息，队列照旧停下来等人。
-    // 显式手动暂停优先于队首「继续」指令，不能由报错自动清除。
+    // 手动暂停和从旧会话继承的暂停都不能被预排的「继续」自动清除。
     let auto_resumed = !open
         && !approval_blocked
-        && hold.as_deref() != Some(HOLD_MANUAL_PAUSE)
+        && !keep_pause
         && result_status == "failed"
         && next_pending_is_continue(&txn, &completion.owner_id)
             .await
@@ -408,7 +416,7 @@ pub async fn pause_queue(
     Ok(result)
 }
 
-/// Lift a user-stop or manual-pause hold. Error recovery remains independent.
+/// Lift a delivery hold. A local error pause still requires recovery.
 /// CAS on `hold IS NOT NULL` refuses racing releases; the caller wakes the drain.
 pub async fn release_hold(
     conn: &DatabaseConnection,

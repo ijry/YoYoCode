@@ -8219,7 +8219,9 @@ export interface MessageQueueState {
    * composer send goes straight to the session instead of joining the tail.
    * The next turn that completes successfully clears `"manual_stop"`.
    * `"manual_pause"` persists until explicit resume, even after a successful
-   * direct or single-row send. `null` = no manual delivery hold.
+   * direct or single-row send. `"continuation_error"` protects the copied
+   * queue until a failure in this session is recovered or the user resumes.
+   * `null` = no delivery hold.
    */
   hold: string | null
   revision: number

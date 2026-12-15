@@ -603,7 +603,13 @@ export function MessageQueueDisplay({
           >
             <X className="h-3 w-3" />
           </button>
-          <p className="pr-5">{t("heldNotice")}</p>
+          <p className="pr-5">
+            {t(
+              holdKey === "continuation_error"
+                ? "manualPauseNotice"
+                : "heldNotice"
+            )}
+          </p>
           {onReleaseHold && (
             <button
               type="button"
