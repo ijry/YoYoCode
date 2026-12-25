@@ -294,10 +294,21 @@ fn has_session_turn_limit_advice(text: &str) -> bool {
             .and_then(|(_, rest)| rest.split_once(suffix))
             .is_some_and(|(count, _)| count.parse::<u64>().is_ok_and(|count| count > 0))
     };
-    text.contains("/compact")
+    (text.contains("/compact")
         && text.contains("/new")
         && (has_turn_count("This conversation has reached ", " model turns.")
-            || has_turn_count("当前会话模型已回复 ", " 轮，达到上限。"))
+            || has_turn_count("当前会话模型已回复 ", " 轮，达到上限。")))
+        // Some relays surface the model-turn limit with a plain "start a new
+        // session" instruction and no /compact advice at all, e.g.
+        // "当前会话已达 100 轮上限，请新开会话继续（前面已完成对话不受影响）".
+        || (has_turn_count("当前会话已达 ", " 轮上限") && text.contains("新开会话"))
+}
+
+/// A provider error *type* that gateways sometimes put into `error.code` while
+/// leaving the actionable detail in `error.message`. It is not a specific
+/// error code and must not shadow an explicit turn-limit advice in the message.
+fn is_generic_provider_error_type(code: &str) -> bool {
+    matches!(code, "invalid_request_error" | "server_error" | "api_error")
 }
 
 fn agent_error_code_in_value(value: &Value, remaining: usize) -> Option<String> {
@@ -330,6 +341,20 @@ fn agent_error_code_in_value(value: &Value, remaining: usize) -> Option<String> 
     }
     if let Some(code) = error.get("code").and_then(Value::as_str) {
         if !code.is_empty() {
+            // Gateways sometimes put a generic provider error *type* here
+            // (`invalid_request_error`) while the real turn-limit signal is in
+            // `error.message`. Do not let that generic value shadow the advice.
+            if is_generic_provider_error_type(code)
+                && [error.get("message"), error.get("data"), error.get("details")]
+                    .into_iter()
+                    .flatten()
+                    .any(|carrier| {
+                        agent_error_code_in_value(carrier, remaining - 1).as_deref()
+                            == Some("session_turn_limit_exceeded")
+                    })
+            {
+                return Some("session_turn_limit_exceeded".to_string());
+            }
             return Some(
                 if is_rate_limit_code(code) {
                     RATE_LIMIT_EXCEEDED_CODE
@@ -925,6 +950,43 @@ mod tests {
         // A code inside the appended JSON still wins over the text advice.
         let with_code = format!("{RELAY}: {{\"error\":{{\"code\":\"custom_code\"}}}}");
         assert_eq!(agent_error_code(&with_code).as_deref(), Some("custom_code"));
+    }
+
+    /// Some relays report the model-turn limit with a plain "start a new
+    /// session" instruction (no `/compact` advice) and put the generic provider
+    /// error type `invalid_request_error` in `error.code`. Both the code and
+    /// the advice must not hide the limit from the recovery worker.
+    #[test]
+    fn generic_invalid_request_error_does_not_hide_new_session_turn_limit_advice() {
+        const ADVICE: &str = "当前会话已达 100 轮上限，请新开会话继续（前面已完成对话不受影响）";
+        let body = json!({
+            "error": {
+                "code": "invalid_request_error",
+                "message": ADVICE,
+                "type": "invalid_request_error",
+            }
+        })
+        .to_string();
+        for text in [
+            ADVICE.to_string(),
+            body.clone(),
+            format!("semantic_response_transient 失败消息：{body}"),
+            format!("ACP protocol error: {body}: {{\"requestId\":\"test\"}}"),
+            json!({"message": body}).to_string(),
+        ] {
+            assert_eq!(
+                agent_error_code(&text).as_deref(),
+                Some("session_turn_limit_exceeded"),
+                "{text:?}"
+            );
+        }
+        // A specific code still wins over the new-session advice.
+        let with_code = json!({"error": {"code": "custom_code", "message": ADVICE}}).to_string();
+        assert_eq!(agent_error_code(&with_code).as_deref(), Some("custom_code"));
+        // Unrelated invalid_request_error without limit advice stays generic.
+        let unrelated = json!({"error": {"code": "invalid_request_error", "message": "bad param"}})
+            .to_string();
+        assert_eq!(agent_error_code(&unrelated).as_deref(), Some("invalid_request_error"));
     }
 
     #[test]
