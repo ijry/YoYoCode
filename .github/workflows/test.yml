@@ -80,12 +80,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, macos-latest, windows-latest]
+        os: [ubuntu-22.04, macos-15-intel, windows-latest]
         mode: [desktop, server, crates]
         # macOS runs no server cell; the server is covered by the Linux and
         # Windows cells.
         exclude:
-          - os: macos-latest
+          - os: macos-15-intel
             mode: server
         include:
           - mode: desktop
@@ -255,7 +255,7 @@ jobs:
             librsvg2-dev
 
       - name: Setup macOS FFmpeg media environment
-        if: matrix.os == 'macos-latest' && (matrix.mode == 'desktop' || matrix.mode == 'server')
+        if: matrix.os == 'macos-15-intel' && (matrix.mode == 'desktop' || matrix.mode == 'server')
         uses: mamba-org/setup-micromamba@v3
         with:
           environment-name: codeg-media
@@ -289,7 +289,7 @@ jobs:
           if (-not ($filters -match '\bsubtitles\b')) { throw "FFmpeg subtitles filter is unavailable" }
 
       - name: Verify macOS FFmpeg media tools
-        if: matrix.os == 'macos-latest' && (matrix.mode == 'desktop' || matrix.mode == 'server')
+        if: matrix.os == 'macos-15-intel' && (matrix.mode == 'desktop' || matrix.mode == 'server')
         shell: bash -leo pipefail {0}
         run: |
           ffmpeg -version
