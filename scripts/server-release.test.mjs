@@ -373,7 +373,7 @@ test("macOS release builds each architecture in its own Intel runner job", () =>
     "aarch64-apple-darwin",
     "x86_64-apple-darwin",
   ])
-  for (const entry of appleEntries) assert.equal(entry.runner, "macos-15-intel")
+  for (const entry of appleEntries) assert.equal(entry.runner, "macos-26-intel")
   const toolchain = desktop.steps.find(
     (entry) => entry.name === "Install Rust stable"
   )
