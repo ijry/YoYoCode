@@ -37824,6 +37824,27 @@ mod tests {
     }
 
     #[test]
+    fn codex_context_limit_reaches_recovery_on_the_first_retry_banner() {
+        use serde_json::json;
+        let message = "unexpected status 502 Bad Gateway: 当前会话上下文已接近 250K 上限，请直接新开一个会话继续";
+        for meta in [
+            json!({"codex": {"error": {"message": message, "willRetry": true}}}),
+            json!({"jetbrains": {"air": {"version": 1, "sessionFailure": {
+                "id": "turn:retry", "revision": 1, "severity": "warning", "details": message
+            }}}}),
+        ] {
+            let update = serde_json::from_value(json!({
+                "sessionUpdate": "session_info_update", "_meta": meta,
+            }))
+            .unwrap();
+            assert_eq!(
+                retry_banner_error_code(AgentType::Codex, &update).as_deref(),
+                Some(crate::acp::turn_limit_continuation::TURN_LIMIT_EXCEEDED_CODE)
+            );
+        }
+    }
+
+    #[test]
     fn codex_retry_indicator_extracts_message_and_object_http_status() {
         // codex-acp #289: object-variant `codexErrorInfo` carries an inner
         // `httpStatusCode`; the message + status are surfaced.

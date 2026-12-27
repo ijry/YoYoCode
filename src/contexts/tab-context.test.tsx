@@ -767,6 +767,204 @@ describe("TabProvider cross-client sync", () => {
     await act(async () => {})
   }
 
+  function continuationHandler() {
+    const call = subscribeMock.mock.calls.find(
+      ([channel]) => channel === "turn-limit-continuation://new-session"
+    )
+    expect(call).toBeDefined()
+    return call![1] as (event: {
+      sourceConversationId: number
+      targetConversationId: number
+      targetFolderId: number
+    }) => void
+  }
+
+  const continuation = {
+    sourceConversationId: 1,
+    targetConversationId: 2,
+    targetFolderId: 1,
+  }
+
+  it("replaces the only tab on successful continuation and persists only its successor", async () => {
+    listOpenedTabsMock.mockResolvedValue({
+      items: [tabItem(1, 1, true)],
+      version: 3,
+    })
+    await renderHydrated()
+    const receive = continuationHandler()
+    act(() => {
+      conversationChangedHandler?.({
+        kind: "status",
+        id: 1,
+        status: "completed",
+      })
+    })
+    expect(latestContext?.activeTabId).toBe("conv-1-codex-1")
+    act(() => receive(continuation))
+    expect(latestContext?.tabs).toMatchObject([
+      { id: "conv-1-codex-2", title: "Second", isPinned: true },
+    ])
+    expect(latestContext?.activeTabId).toBe("conv-1-codex-2")
+    expect(activateConversationPaneMock).not.toHaveBeenCalled()
+    expect(latestContext?.consumeRemoteActivation()).toBe(true)
+    const beforeReplay = latestContext?.tabs
+    act(() => receive(continuation))
+    expect(latestContext?.tabs).toBe(beforeReplay)
+    await waitFor(() => expect(saveOpenedTabsMock).toHaveBeenCalledTimes(1))
+    expect(saveOpenedTabsMock).toHaveBeenCalledWith(
+      [{ ...tabItem(1, 2, true), id: 0 }],
+      3,
+      expect.any(String)
+    )
+  })
+
+  it("replaces even a bound draft by conversation ID without reusing its runtime or working directory", async () => {
+    await renderHydrated()
+    const draft = latestContext!.activeTabId!
+    act(() =>
+      latestContext!.bindConversationTab(
+        draft,
+        1,
+        "codex",
+        "First",
+        -7,
+        1,
+        "/repo"
+      )
+    )
+    const receive = continuationHandler()
+    act(() =>
+      receive({ ...continuation, targetConversationId: 3, targetFolderId: 2 })
+    )
+    const tabs = useTabStore.getState().tabs
+    expect(tabs).toHaveLength(1)
+    expect(tabs[0]).toMatchObject({
+      id: "conv-2-codex-3",
+      folderId: 2,
+      conversationId: 3,
+    })
+    expect(tabs[0].runtimeConversationId).toBeUndefined()
+    expect(tabs[0].workingDir).toBeUndefined()
+  })
+
+  it("keeps the split, position and preview state without stealing focus from another tab", async () => {
+    listOpenedTabsMock.mockResolvedValue({
+      items: [{ ...tabItem(1, 1), is_pinned: false }, tabItem(2, 3, true)],
+      version: 1,
+    })
+    await renderHydrated()
+    const receive = continuationHandler()
+    act(() => {
+      useTabStore.getState().splitTab("conv-1-codex-1", "right", { move: true })
+      latestContext!.switchTab("conv-2-codex-3")
+    })
+    const group = useTabStore.getState().groupOf["conv-1-codex-1"]
+    act(() => receive(continuation))
+    const st = useTabStore.getState()
+    expect(st.activeTabId).toBe("conv-2-codex-3")
+    expect(st.tabs.map((tab) => tab.conversationId)).toEqual([2, 3])
+    expect(st.tabs[0].isPinned).toBe(false)
+    expect(st.groupOf["conv-1-codex-2"]).toBe(group)
+    expect(st.groupSelection[group]).toBe("conv-1-codex-2")
+    expect(selectIsSplit(st)).toBe(true)
+  })
+
+  it("keeps an already open target and ignores an absent source or invalid continuation", async () => {
+    listOpenedTabsMock.mockResolvedValue({
+      items: [tabItem(1, 1, true), tabItem(1, 2)],
+      version: 1,
+    })
+    await renderHydrated()
+    const receive = continuationHandler()
+    act(() => {
+      latestContext!.setTabRuntimeConversationId("conv-1-codex-2", -4)
+      receive({ ...continuation, sourceConversationId: 3 })
+      receive({ ...continuation, targetConversationId: 1 })
+      receive({ ...continuation, targetFolderId: 0 })
+    })
+    expect(latestContext?.activeTabId).toBe("conv-1-codex-1")
+    expect(latestContext?.tabs).toHaveLength(2)
+    act(() => receive(continuation))
+    expect(latestContext?.tabs).toMatchObject([
+      { id: "conv-1-codex-2", runtimeConversationId: -4 },
+    ])
+    expect(latestContext?.activeTabId).toBe("conv-1-codex-2")
+  })
+
+  it("applies a continuation that arrived while the initial tab snapshot was loading", async () => {
+    let finish!: (snapshot: { items: OpenedTab[]; version: number }) => void
+    listOpenedTabsMock.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve
+      })
+    )
+    renderTabs()
+    const receive = continuationHandler()
+    act(() => receive(continuation))
+    await act(async () => finish({ items: [tabItem(1, 1, true)], version: 1 }))
+    expect(latestContext?.activeTabId).toBe("conv-1-codex-2")
+  })
+
+  it("keeps a continuation until the first successful snapshot after a failed initial read", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    let finish!: (snapshot: { items: OpenedTab[]; version: number }) => void
+    listOpenedTabsMock
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockReturnValue(
+        new Promise((resolve) => {
+          finish = resolve
+        })
+      )
+    try {
+      renderTabs()
+      const receive = continuationHandler()
+      act(() => receive(continuation))
+      await act(async () => {})
+      expect(useTabStore.getState().tabsHydrated).toBe(true)
+      await act(async () =>
+        finish({ items: [tabItem(1, 1, true)], version: 1 })
+      )
+      expect(latestContext?.tabs.map((tab) => tab.conversationId)).toContain(2)
+      expect(
+        latestContext?.tabs.map((tab) => tab.conversationId)
+      ).not.toContain(1)
+    } finally {
+      error.mockRestore()
+    }
+  })
+
+  it("keeps a restored chat in the global scope when its new hidden folder arrives", async () => {
+    const chat = { ...defaultFoldersMock[0], id: 7, kind: "chat" as const }
+    const allFolders = [...defaultFoldersMock, chat]
+    useAppWorkspaceStore.setState({
+      allFolders,
+      fetchFolders: async () => {
+        useAppWorkspaceStore.setState({
+          allFolders: [...allFolders, { ...chat, id: 9 }],
+        })
+      },
+    })
+    listOpenedTabsMock.mockResolvedValue({
+      items: [tabItem(7, 42, true)],
+      version: 1,
+    })
+    await renderHydrated()
+    act(() => useFolderTabsStore.getState().setEnabled(true))
+    const receive = continuationHandler()
+    await act(async () => {
+      receive({
+        sourceConversationId: 42,
+        targetConversationId: 84,
+        targetFolderId: 9,
+      })
+    })
+    expect(useFolderTabsStore.getState().scope).toBe("global")
+    expect(latestContext?.activeTabId).toBe("conv-9-codex-84")
+    expect(latestContext?.tabs).toMatchObject([
+      { folderId: 9, conversationId: 84 },
+    ])
+  })
+
   it("applies a remote snapshot, adding a conversation tab", async () => {
     await renderHydrated()
     expect(tabsChangedHandler).not.toBeNull()

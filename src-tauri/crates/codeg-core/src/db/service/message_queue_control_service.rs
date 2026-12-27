@@ -29,7 +29,7 @@ pub const HOLD_MANUAL_STOP: &str = "manual_stop";
 pub const HOLD_MANUAL_PAUSE: &str = "manual_pause";
 /// An error pause copied from another conversation. The initial handoff is
 /// not a recovery of that error, but a successful local recovery clears it.
-pub(super) const HOLD_CONTINUATION_ERROR: &str = "continuation_error";
+pub const HOLD_CONTINUATION_ERROR: &str = "continuation_error";
 
 /// 队首消息算不算一条「继续」指令（报错自动放行的判定，见 `complete_attempt`）。
 ///

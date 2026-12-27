@@ -288,6 +288,14 @@ fn is_rate_limit_error_text(text: &str) -> bool {
 }
 
 fn has_session_turn_limit_advice(text: &str) -> bool {
+    // Some relays refuse a turn at a context-size threshold instead of a
+    // turn count. Require the explicit handoff, not a context warning alone.
+    static CONTEXT_HANDOFF: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r"当前会话上下文已接近 *[1-9][0-9]*[Kk] *上限[，,] *请(?:直接)?新开(?:一个)?会话继续",
+        )
+        .expect("valid context limit advice pattern")
+    });
     // Match the provider's specific limit advice, never /compact alone.
     let has_turn_count = |prefix: &str, suffix: &str| {
         text.split_once(prefix)
@@ -302,6 +310,7 @@ fn has_session_turn_limit_advice(text: &str) -> bool {
         // session" instruction and no /compact advice at all, e.g.
         // "当前会话已达 100 轮上限，请新开会话继续（前面已完成对话不受影响）".
         || (has_turn_count("当前会话已达 ", " 轮上限") && text.contains("新开会话"))
+        || CONTEXT_HANDOFF.is_match(text)
 }
 
 /// A provider error *type* that gateways sometimes put into `error.code` while
@@ -987,6 +996,40 @@ mod tests {
         let unrelated = json!({"error": {"code": "invalid_request_error", "message": "bad param"}})
             .to_string();
         assert_eq!(agent_error_code(&unrelated).as_deref(), Some("invalid_request_error"));
+    }
+
+    #[test]
+    fn context_limit_with_explicit_new_session_advice_reaches_turn_limit_recovery() {
+        const ADVICE: &str = "当前会话上下文已接近 250K 上限，请直接新开一个会话继续（此前已完成的轮次会自动保留计入通过率）";
+        let relay = format!(
+            "unexpected status 502 Bad Gateway: All route credentials failed for codex: pirten: {ADVICE}, url: http://127.0.0.1:29527/v1/responses"
+        );
+        for text in [
+            ADVICE.to_string(),
+            relay.clone(),
+            format!(r#"{relay}: {{"codexErrorInfo":"other","turnId":"t"}}"#),
+            json!({"error": {"code": "invalid_request_error", "message": relay}}).to_string(),
+            "当前会话上下文已接近 128K 上限，请新开会话继续".to_string(),
+        ] {
+            assert_eq!(
+                agent_error_code(&text).as_deref(),
+                Some("session_turn_limit_exceeded"),
+                "{text}"
+            );
+        }
+        for unrelated in [
+            "当前会话上下文已接近 250K 上限，请压缩上下文后继续".to_string(),
+            "当前会话上下文已接近 0K 上限，请直接新开一个会话继续".to_string(),
+            "unexpected status 502 Bad Gateway: tls handshake eof".to_string(),
+            json!({"toolResult": ADVICE}).to_string(),
+        ] {
+            assert_eq!(agent_error_code(&unrelated), None, "{unrelated}");
+        }
+        let specific = json!({"error": {"code": "custom_code", "message": ADVICE}});
+        assert_eq!(
+            agent_error_code(&specific.to_string()).as_deref(),
+            Some("custom_code")
+        );
     }
 
     #[test]

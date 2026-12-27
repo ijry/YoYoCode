@@ -43,9 +43,10 @@ use crate::db::AppDatabase;
 use crate::models::agent::AgentType;
 use crate::models::ConversationSelection;
 use crate::web::event_bridge::{
-    emit_event, ConversationChange, EventEmitter, MessageQueueChange, TurnLimitRecoveryOutcome,
-    TurnLimitRecoveryReport, CONVERSATION_CHANGED_EVENT, MESSAGE_QUEUE_CHANGED_EVENT,
-    MESSAGE_QUEUE_STATE_EVENT, TURN_LIMIT_CONTINUATION_RECOVERY_EVENT,
+    emit_event, ConversationChange, EventEmitter, MessageQueueChange, TurnLimitNewSession,
+    TurnLimitRecoveryOutcome, TurnLimitRecoveryReport, CONVERSATION_CHANGED_EVENT,
+    MESSAGE_QUEUE_CHANGED_EVENT, MESSAGE_QUEUE_STATE_EVENT,
+    TURN_LIMIT_CONTINUATION_NEW_SESSION_EVENT, TURN_LIMIT_CONTINUATION_RECOVERY_EVENT,
 };
 
 /// The provider code this module reacts to.
@@ -462,6 +463,7 @@ async fn handle_budgeted_continuation(
         state.as_ref(),
         db,
         request.conversation_id,
+        RecoveryTarget::InPlace,
         Duration::from_secs(10),
     )
     .await
@@ -533,6 +535,26 @@ async fn handle_budgeted_continuation(
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+enum RecoveryTarget {
+    InPlace,
+    NewSession,
+}
+
+impl RecoveryTarget {
+    fn blocking_hold(self, hold: Option<&str>) -> Option<&str> {
+        // A new session copies the inherited error hold without draining the
+        // queue. In-place recovery needs the queue itself. Stop, manual pause
+        // (including an old handoff's duplicate guard) and unknown holds block both.
+        match (self, hold) {
+            (Self::NewSession, Some(message_queue_control_service::HOLD_CONTINUATION_ERROR)) => {
+                None
+            }
+            _ => hold,
+        }
+    }
+}
+
 /// `TurnComplete` releases the in-memory gate before the lifecycle subscriber
 /// persists its queue completion. Both barriers must settle before recovery:
 /// sending after only the first one races admission's active-attempt check;
@@ -541,9 +563,10 @@ async fn wait_for_turn_settlement(
     state: Option<&Arc<RwLock<SessionState>>>,
     db: &AppDatabase,
     conversation_id: i32,
+    target: RecoveryTarget,
     timeout: Duration,
 ) -> Result<(), AcpError> {
-    wait_for_turn_settlement_with_delay(state, db, conversation_id, timeout, || {
+    wait_for_turn_settlement_with_delay(state, db, conversation_id, target, timeout, || {
         tokio::time::sleep(Duration::from_millis(25))
     })
     .await
@@ -553,6 +576,7 @@ async fn wait_for_turn_settlement_with_delay<F>(
     state: Option<&Arc<RwLock<SessionState>>>,
     db: &AppDatabase,
     conversation_id: i32,
+    target: RecoveryTarget,
     timeout: Duration,
     mut poll_delay: impl FnMut() -> F,
 ) -> Result<(), AcpError>
@@ -584,8 +608,10 @@ where
                 .map_err(|e| AcpError::protocol(format!("read recovery queue state: {e}")))?;
             // Waiting must not overrule a Stop/Pause or take over a recovery
             // already requested by the user while this worker was suspended.
-            if control.hold.is_some() {
-                return Err(AcpError::protocol("automatic recovery blocked by a manual queue hold"));
+            if let Some(hold) = target.blocking_hold(control.hold.as_deref()) {
+                return Err(AcpError::protocol(format!(
+                    "automatic recovery blocked by queue hold: {hold}"
+                )));
             }
             if control.active_attempt_id.is_none() {
                 // Until completion commits, error can still describe the
@@ -815,11 +841,19 @@ async fn settle_turn_limit(
     db: &AppDatabase,
     manager: &ConnectionManager,
     state: Option<&Arc<RwLock<SessionState>>>,
+    target: RecoveryTarget,
 ) -> Result<bool, AcpError> {
     if request.inferred.is_none() {
         stop_retrying_turn(manager, request).await;
     }
-    wait_for_turn_settlement(state, db, request.conversation_id, Duration::from_secs(10)).await?;
+    wait_for_turn_settlement(
+        state,
+        db,
+        request.conversation_id,
+        target,
+        Duration::from_secs(10),
+    )
+    .await?;
     let Some(stop) = &request.inferred else {
         return Ok(true);
     };
@@ -831,7 +865,7 @@ async fn settle_turn_limit(
     let s = state.read().await;
     Ok(control.status == "paused"
         && control.failed_attempt_id.as_deref() == Some(stop.failed_attempt_id.as_str())
-        && control.hold.is_none()
+        && target.blocking_hold(control.hold.as_deref()).is_none()
         && control.active_attempt_id.is_none()
         && !s.turn_in_flight
         && s.admission_cancels == stop.cancel_epoch)
@@ -853,7 +887,7 @@ async fn handle_compact_continuation(
         .get_state(&request.connection_id)
         .await
         .ok_or(AcpError::ProcessExited)?;
-    if !settle_turn_limit(request, db, manager, Some(&state)).await? {
+    if !settle_turn_limit(request, db, manager, Some(&state), RecoveryTarget::InPlace).await? {
         return Ok(());
     }
 
@@ -993,7 +1027,15 @@ async fn handle_continuation(
     data_dir: &Path,
 ) -> Result<(), AcpError> {
     let state = manager.get_state(&request.connection_id).await;
-    if !settle_turn_limit(request, db, manager, state.as_ref()).await? {
+    if !settle_turn_limit(
+        request,
+        db,
+        manager,
+        state.as_ref(),
+        RecoveryTarget::NewSession,
+    )
+    .await?
+    {
         return Ok(());
     }
 
@@ -1132,6 +1174,8 @@ async fn handle_continuation(
             new_id,
         )
         .await?;
+    // Creation alone is not success: the agent may fail to start or refuse the prompt.
+    emit_new_session_continuation(&request.emitter, request.conversation_id, new_id, folder_id);
     tracing::info!(target: "codeg_lib::acp::turn_limit_continuation",
         "[turn-limit-continuation] conversation {} -> {} ({})",
         request.conversation_id,
@@ -1139,6 +1183,23 @@ async fn handle_continuation(
         spawned.connection_id
     );
     Ok(())
+}
+
+fn emit_new_session_continuation(
+    emitter: &EventEmitter,
+    source_conversation_id: i32,
+    target_conversation_id: i32,
+    target_folder_id: i32,
+) {
+    emit_event(
+        emitter,
+        TURN_LIMIT_CONTINUATION_NEW_SESSION_EVENT,
+        TurnLimitNewSession {
+            source_conversation_id,
+            target_conversation_id,
+            target_folder_id,
+        },
+    );
 }
 
 #[cfg(test)]
@@ -1722,6 +1783,7 @@ mod tests {
             let event = global_rx
                 .try_recv()
                 .expect("degraded outcome must be announced");
+            assert_ne!(event.channel, TURN_LIMIT_CONTINUATION_NEW_SESSION_EVENT);
             if event.channel == TURN_LIMIT_CONTINUATION_RECOVERY_EVENT {
                 break event;
             }
@@ -1729,6 +1791,9 @@ mod tests {
         let payload = &*event.payload;
         assert_eq!(payload["conversationId"], cid);
         assert_eq!(payload["outcome"], "compaction_unavailable");
+        while let Ok(event) = global_rx.try_recv() {
+            assert_ne!(event.channel, TURN_LIMIT_CONTINUATION_NEW_SESSION_EVENT);
+        }
     }
 
     #[tokio::test]
@@ -1770,7 +1835,12 @@ mod tests {
         let waiting = tokio::sync::Notify::new();
         let resume = tokio::sync::Notify::new();
         let wait = wait_for_turn_settlement_with_delay(
-            Some(state), db, 42, Duration::from_secs(5), || async {
+            Some(state),
+            db,
+            42,
+            RecoveryTarget::NewSession,
+            Duration::from_secs(5),
+            || async {
                 waiting.notify_one();
                 resume.notified().await;
             },
@@ -1809,9 +1879,15 @@ mod tests {
             .await
             .unwrap();
         let before = control::get_state(&db.conn, "42").await.unwrap();
-        let error = wait_for_turn_settlement(Some(&state), &db, 42, Duration::from_millis(40))
-            .await
-            .unwrap_err();
+        let error = wait_for_turn_settlement(
+            Some(&state),
+            &db,
+            42,
+            RecoveryTarget::NewSession,
+            Duration::from_millis(40),
+        )
+        .await
+        .unwrap_err();
         assert!(error.to_string().contains("durable queue attempt"));
         let after = control::get_state(&db.conn, "42").await.unwrap();
         assert_eq!(after.active_attempt_id.as_deref(), Some(active.id.as_str()));
@@ -1821,7 +1897,7 @@ mod tests {
     #[tokio::test]
     async fn settlement_rechecks_manual_pause_and_approval_denial_while_waiting() {
         use crate::db::service::message_queue_control_service as control;
-        for (pause, reason) in [(true, "manual queue hold"), (false, "approval denial")] {
+        for (pause, reason) in [(true, "manual_pause"), (false, "approval denial")] {
             let db = crate::db::test_helpers::fresh_in_memory_db().await;
             let state = Arc::new(RwLock::new(failed_state()));
             let active = control::begin_attempt(&db.conn, "42", "conn-limit", "user", "{}", None)
@@ -1878,12 +1954,100 @@ mod tests {
             .await
             .unwrap();
         let before = control::get_state(&db.conn, "42").await.unwrap();
-        wait_for_turn_settlement(Some(&state), &db, 42, Duration::from_secs(1))
-            .await
-            .expect_err("the manual recovery already owns admission");
+        wait_for_turn_settlement(
+            Some(&state),
+            &db,
+            42,
+            RecoveryTarget::NewSession,
+            Duration::from_secs(1),
+        )
+        .await
+        .expect_err("the manual recovery already owns admission");
         let after = control::get_state(&db.conn, "42").await.unwrap();
         assert_eq!(after.status, "resume_requested");
         assert_eq!(after.revision, before.revision);
+    }
+
+    #[test]
+    fn manual_and_unknown_holds_block_both_recovery_targets() {
+        use crate::db::service::message_queue_control_service as control;
+
+        for target in [RecoveryTarget::InPlace, RecoveryTarget::NewSession] {
+            for hold in [
+                control::HOLD_MANUAL_PAUSE,
+                control::HOLD_MANUAL_STOP,
+                "unknown",
+            ] {
+                assert_eq!(target.blocking_hold(Some(hold)), Some(hold));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn inherited_error_allows_another_new_session_without_releasing_the_queue() {
+        use crate::db::service::message_queue_control_service as control;
+        use crate::db::test_helpers;
+
+        let db = test_helpers::fresh_in_memory_db().await;
+        let folder = test_helpers::seed_folder(&db, "/tmp/repeated-handoff").await;
+        let first = test_helpers::seed_conversation(&db, folder, AgentType::Codex).await;
+        fail_manual_follow_up(&db, &first.to_string(), "first", "previous failure").await;
+        let current = conversation_service::create_continuation(
+            &db.conn,
+            first,
+            folder,
+            AgentType::Codex,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        let owner = current.id.to_string();
+        let mut state = failed_state();
+        state.conversation_id = Some(current.id);
+        state.folder_id = Some(folder);
+        let mut record = failure_record();
+        record.title = "unexpected status 502 Bad Gateway".into();
+        record.details = Some("当前会话上下文已接近 250K 上限，请直接新开一个会话继续".into());
+        fail_manual_follow_up(
+            &db,
+            &owner,
+            "conn-limit",
+            record.details.as_deref().unwrap(),
+        )
+        .await;
+        state.session_failures.insert(record.id.clone(), record);
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        ContinuationInjection::new(tx).try_send_for_failures(&state, 100, &EventEmitter::Noop);
+        let request = rx.try_recv().unwrap();
+        assert_eq!(request.kind, ContinuationKind::TurnLimit);
+        let before = control::get_state(&db.conn, &owner).await.unwrap();
+        assert_eq!(before.hold.as_deref(), Some("continuation_error"));
+
+        let manager = ConnectionManager::new();
+        let state = Arc::new(RwLock::new(state));
+        settle_turn_limit(
+            &request,
+            &db,
+            &manager,
+            Some(&state),
+            RecoveryTarget::InPlace,
+        )
+        .await
+        .expect_err("in-place retries must not use a held queue");
+        assert!(settle_turn_limit(
+            &request,
+            &db,
+            &manager,
+            Some(&state),
+            RecoveryTarget::NewSession
+        )
+        .await
+        .expect("an inherited error is not a manual pause"));
+        let after = control::get_state(&db.conn, &owner).await.unwrap();
+        assert_eq!(after.revision, before.revision);
+        assert_eq!(after.hold, before.hold);
+        assert!(!control::can_drain(&db.conn, &owner).await.unwrap());
     }
 
     #[tokio::test]
@@ -1893,9 +2057,15 @@ mod tests {
         let state = Arc::new(RwLock::new(failed_state()));
         state.write().await.status = ConnectionStatus::Disconnected;
         for source in [Some(&state), None] {
-            wait_for_turn_settlement(source, &db, 42, Duration::from_secs(1))
-                .await
-                .expect("a settled lost process must still allow a fresh-session fallback");
+            wait_for_turn_settlement(
+                source,
+                &db,
+                42,
+                RecoveryTarget::NewSession,
+                Duration::from_secs(1),
+            )
+            .await
+            .expect("a settled lost process must still allow a fresh-session fallback");
         }
         let active = control::begin_attempt(&db.conn, "42", "conn-limit", "user", "{}", None)
             .await
@@ -1915,9 +2085,15 @@ mod tests {
         .await
         .unwrap();
         for source in [Some(&state), None] {
-            wait_for_turn_settlement(source, &db, 42, Duration::from_secs(1))
-                .await
-                .expect_err("a durable approval denial blocks recovery even without live state");
+            wait_for_turn_settlement(
+                source,
+                &db,
+                42,
+                RecoveryTarget::NewSession,
+                Duration::from_secs(1),
+            )
+            .await
+            .expect_err("a durable approval denial blocks recovery even without live state");
         }
     }
 
@@ -2386,5 +2562,22 @@ mod tests {
             }
         }
         assert!(saw_cap, "the cap must be announced");
+    }
+
+    #[test]
+    fn new_session_continuation_event_carries_source_and_target() {
+        let broadcaster = Arc::new(crate::web::event_bridge::WebEventBroadcaster::new());
+        let mut events = broadcaster.subscribe();
+        let emitter = EventEmitter::test_web_only(broadcaster);
+
+        emit_new_session_continuation(&emitter, 42, 84, 9);
+
+        let event = events
+            .try_recv()
+            .expect("new-session event must be emitted");
+        assert_eq!(event.channel, "turn-limit-continuation://new-session");
+        assert_eq!(event.payload["sourceConversationId"], 42);
+        assert_eq!(event.payload["targetConversationId"], 84);
+        assert_eq!(event.payload["targetFolderId"], 9);
     }
 }
