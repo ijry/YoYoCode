@@ -33,7 +33,7 @@ include!("build_support/windows_test_manifest.rs");
 
 /// Tauri's bundler validates that every `bundle.externalBin` path resolves
 /// to an existing file at build.rs time. The real sidecars — `yoyocode-mcp` and
-/// `codeg-computer-helper` — are produced by `pnpm tauri:prepare-sidecars`
+/// `yoyocode-computer-helper` — are produced by `pnpm tauri:prepare-sidecars`
 /// (invoked from `beforeBuildCommand` / `beforeDevCommand` and the CI release
 /// matrix) — but plain `cargo check --features tauri-runtime` doesn't go
 /// through that path, so without a backstop every contributor would hit
@@ -65,7 +65,7 @@ fn ensure_sidecar_placeholder() {
     };
     let dir = PathBuf::from("binaries");
 
-    for name in ["yoyocode-mcp", "codeg-computer-helper", "yoyo-cli"] {
+    for name in ["yoyocode-mcp", "yoyocode-computer-helper", "yoyo-cli"] {
         let path = dir.join(format!("{name}-{triple}{ext}"));
 
         println!("cargo:rerun-if-changed={}", path.display());
@@ -112,7 +112,7 @@ fn place_helper_for_development() {
     if !triple.contains("apple-darwin") {
         return;
     }
-    let staged = PathBuf::from(format!("binaries/codeg-computer-helper-{triple}"));
+    let staged = PathBuf::from(format!("binaries/yoyocode-computer-helper-{triple}"));
     // `OUT_DIR` is `target/[<triple>/]<profile>/build/<pkg>-<hash>/out`, or
     // `…/build/<pkg>/<hash>/out` in Cargo's newer build-dir layout: the
     // profile directory is the parent of the nearest `build`, which is how
@@ -125,10 +125,10 @@ fn place_helper_for_development() {
     else {
         return;
     };
-    let placed = profile_dir.join("codeg-computer-helper");
+    let placed = profile_dir.join("yoyocode-computer-helper");
     // Through a new file renamed into place: a helper still running from the
     // old one keeps its own, where writing over it would kill it.
-    let incoming = profile_dir.join("codeg-computer-helper.incoming");
+    let incoming = profile_dir.join("yoyocode-computer-helper.incoming");
     if let Err(e) =
         std::fs::copy(&staged, &incoming).and_then(|_| std::fs::rename(&incoming, &placed))
     {

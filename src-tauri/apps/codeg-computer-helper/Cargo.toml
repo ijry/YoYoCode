@@ -13,7 +13,7 @@ path = "src/lib.rs"
 # The helper binary: needs the executor. Built by `prepare-sidecars` with
 # `-p codeg-computer-helper`.
 [[bin]]
-name = "codeg-computer-helper"
+name = "yoyocode-computer-helper"
 path = "src/main.rs"
 required-features = ["exec"]
 

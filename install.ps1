@@ -17,7 +17,7 @@ $Artifact = "yoyocode-server-windows-x64"
 
 # Where the server goes when no -InstallDir is given. Not
 # $env:LOCALAPPDATA\codeg: the codeg desktop app installs itself there for
-# one user, and it ships yoyocode-mcp.exe, codeg-computer-helper.exe and web\
+# one user, and it ships yoyocode-mcp.exe, yoyocode-computer-helper.exe and web\
 # of its own, which each installer would replace with its own. Earlier
 # versions of this script installed the server there all the same. A server
 # they left there stays — unless the desktop app is there too: then it moves
@@ -53,7 +53,7 @@ function Test-DesktopBinDir([string]$Dir) {
     }
 }
 if (Test-Path -LiteralPath (Join-Path $InstallDir "codeg.exe") -PathType Leaf) {
-    Write-Error "$InstallDir holds the codeg desktop app, whose yoyocode-mcp.exe, codeg-computer-helper.exe, yoyo-cli.exe and web\ the server's would replace. Install yoyocode-server in a folder of its own (by default $DefaultDir)."
+    Write-Error "$InstallDir holds the codeg desktop app, whose yoyocode-mcp.exe, yoyocode-computer-helper.exe, yoyo-cli.exe and web\ the server's would replace. Install yoyocode-server in a folder of its own (by default $DefaultDir)."
     exit 1
 }
 if (Test-DesktopBinDir $InstallDir) {
@@ -266,7 +266,7 @@ if ($PathConflicts.Count -gt 0) {
 # target .exe is currently running (the OS holds an exclusive write
 # lock on executable images), and Remove-Item fails the same way. Stop
 # what runs from the files this script replaces or removes — and only
-# that: the desktop app runs a yoyocode-mcp.exe and a codeg-computer-helper.exe
+# that: the desktop app runs a yoyocode-mcp.exe and a yoyocode-computer-helper.exe
 # of its own, from its own folder. A process whose path cannot be read
 # (another user's, an elevated one) is left alone; Stop-Process could not
 # stop it either.
@@ -274,7 +274,7 @@ if ($PathConflicts.Count -gt 0) {
 $Changing = @(
     (Join-Path $InstallDir "yoyocode-server.exe"),
     (Join-Path $InstallDir "yoyocode-mcp.exe"),
-    (Join-Path $InstallDir "codeg-computer-helper.exe")
+    (Join-Path $InstallDir "yoyocode-computer-helper.exe")
 )
 if ($Cleanup) {
     # A yoyo-cli is never stopped for this: a run in progress is the user's.
@@ -327,12 +327,12 @@ if ($ServerProcesses) {
     Write-Host "yoyocode-server stopped."
 }
 
-# codeg-computer-helper.exe exits with the yoyocode-server that started it, but
+# yoyocode-computer-helper.exe exits with the yoyocode-server that started it, but
 # not necessarily before the copy below; it holds its file the same way.
 # Stopped with the cua-driver it runs (`taskkill /T`).
-$HelperProcesses = Get-RunningFrom "codeg-computer-helper"
+$HelperProcesses = Get-RunningFrom "yoyocode-computer-helper"
 if ($HelperProcesses) {
-    Write-Host "Stopping running codeg-computer-helper process(es)..."
+    Write-Host "Stopping running yoyocode-computer-helper process(es)..."
     foreach ($p in $HelperProcesses) {
         try { & taskkill.exe /F /T /PID $p.Id 2>$null | Out-Null } catch {}
     }
@@ -440,12 +440,12 @@ try {
 # stays removed: a newer CLI would talk to an older server.
 Get-ChildItem -LiteralPath $InstallDir -Filter "yoyo-cli.exe.old-*" -ErrorAction SilentlyContinue |
     ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
-# codeg-computer-helper.exe: computer use, which yoyocode-server offers only when
+# yoyocode-computer-helper.exe: computer use, which yoyocode-server offers only when
 # started with CODEG_COMPUTER_USE=1 in a desktop session. Installed when the
 # release ships it (older ones do not).
-$HelperSrc = Join-Path $ArtifactDir "codeg-computer-helper.exe"
+$HelperSrc = Join-Path $ArtifactDir "yoyocode-computer-helper.exe"
 if (Test-Path $HelperSrc) {
-    Copy-Item $HelperSrc -Destination (Join-Path $InstallDir "codeg-computer-helper.exe") -Force
+    Copy-Item $HelperSrc -Destination (Join-Path $InstallDir "yoyocode-computer-helper.exe") -Force
 }
 
 # Re-canonicalize destination now that the file exists. Pre-install canon may
@@ -528,7 +528,7 @@ if ($CliStatus -eq "installed" -and $DesktopShadows.Count -gt 0) {
 #
 # The server an earlier version of this script installed in $MoveFrom, the
 # desktop app's folder, now lives in $InstallDir. Of what is left there only
-# yoyocode-server.exe is the server's: yoyocode-mcp.exe, codeg-computer-helper.exe
+# yoyocode-server.exe is the server's: yoyocode-mcp.exe, yoyocode-computer-helper.exe
 # and web\ are the desktop app's. The folder went on the user PATH for the
 # server, and comes off it.
 

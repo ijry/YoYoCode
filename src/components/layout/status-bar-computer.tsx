@@ -19,7 +19,7 @@
  * for when codeg is out of sight.
  *
  * The permission rows name the helper, never codeg: on macOS the grants belong
- * to `codeg-computer-helper`, and one given to codeg would be given to every
+ * to `yoyocode-computer-helper`, and one given to codeg would be given to every
  * agent's shell. If codeg itself holds one, a line says so — nothing is
  * refused over it: the agents' shells have that permission whatever computer
  * use does. The rows are asked afresh when the popover opens and whenever

@@ -4671,7 +4671,7 @@
         "cancel": "Annuler",
         "textPlaceholder": "Saisir une légende",
         "failed": "Échec de la capture",
-        "permissionDenied": "L’autorisation d’enregistrer l’écran est requise. Accordez l’accès à codeg-computer-helper dans Réglages Système, puis prenez une nouvelle capture d’écran.",
+        "permissionDenied": "L’autorisation d’enregistrer l’écran est requise. Accordez l’accès à yoyocode-computer-helper dans Réglages Système, puis prenez une nouvelle capture d’écran.",
         "requestPermission": "Ouvrir les autorisations"
       }
     },
@@ -6037,7 +6037,7 @@
     "computer": {
       "label": "Voir et utiliser les fenêtres du bureau",
       "short": "Lister les apps et fenêtres ; lire celles que vous partagez, agir sur celles que vous autorisez.",
-      "hint": "Permet à un agent de lister les applications et fenêtres de votre bureau, de lire les fenêtres que vous lui partagez — une capture, son contenu, si elle affiche ce qui est attendu — et de cliquer, taper et appuyer sur des touches dans celles que vous partagez pour agir. Rien n'est lisible tant que vous ne partagez pas une fenêtre depuis le panneau Utilisation de l'ordinateur de la barre d'état, et on ne peut agir sur aucune sans votre accord en plus ; le partage prend fin quand la fenêtre se ferme, après un moment sans utilisation ou quand vous l'arrêtez, et Arrêter les agents dans ce panneau les arrête tous d'un coup. Les saisies arrivent à la fenêtre en arrière-plan ; pour une action qui ne passe pas en arrière-plan, un agent peut mettre la fenêtre au premier plan, ce que vous pouvez désactiver dans les réglages d'Utilisation de l'ordinateur. Application de bureau uniquement ; sous macOS, des autorisations doivent être accordées à codeg-computer-helper. Aperçu."
+      "hint": "Permet à un agent de lister les applications et fenêtres de votre bureau, de lire les fenêtres que vous lui partagez — une capture, son contenu, si elle affiche ce qui est attendu — et de cliquer, taper et appuyer sur des touches dans celles que vous partagez pour agir. Rien n'est lisible tant que vous ne partagez pas une fenêtre depuis le panneau Utilisation de l'ordinateur de la barre d'état, et on ne peut agir sur aucune sans votre accord en plus ; le partage prend fin quand la fenêtre se ferme, après un moment sans utilisation ou quand vous l'arrêtez, et Arrêter les agents dans ce panneau les arrête tous d'un coup. Les saisies arrivent à la fenêtre en arrière-plan ; pour une action qui ne passe pas en arrière-plan, un agent peut mettre la fenêtre au premier plan, ce que vous pouvez désactiver dans les réglages d'Utilisation de l'ordinateur. Application de bureau uniquement ; sous macOS, des autorisations doivent être accordées à yoyocode-computer-helper. Aperçu."
     },
     "automations": {
       "label": "Créer des automatisations",
@@ -6249,9 +6249,9 @@
       "screenRecording": "Enregistrement de l'écran",
       "granted": "Accordé",
       "request": "Autoriser…",
-      "why": "Activez codeg-computer-helper dans Réglages Système, et non codeg. L'Enregistrement de l'écran lui permet de voir les fenêtres ; l'Accessibilité, de les lire et d'agir dessus.",
-      "devRebuild": "Chaque recompilation de l'assistant annule son autorisation précédente : retirez d'abord l'ancien codeg-computer-helper de la liste, puis autorisez-le à nouveau.",
-      "notListed": "Si codeg-computer-helper n'apparaît pas dans la liste, faites-le glisser depuis le Finder :",
+      "why": "Activez yoyocode-computer-helper dans Réglages Système, et non codeg. L'Enregistrement de l'écran lui permet de voir les fenêtres ; l'Accessibilité, de les lire et d'agir dessus.",
+      "devRebuild": "Chaque recompilation de l'assistant annule son autorisation précédente : retirez d'abord l'ancien yoyocode-computer-helper de la liste, puis autorisez-le à nouveau.",
+      "notListed": "Si yoyocode-computer-helper n'apparaît pas dans la liste, faites-le glisser depuis le Finder :",
       "reveal": "Afficher dans le Finder"
     },
     "shared": {
@@ -6304,7 +6304,7 @@
       "loading": "Chargement des fenêtres…",
       "refresh": "Actualiser",
       "empty": "Aucune fenêtre trouvée. S'il devrait y en avoir, vérifiez les autorisations dans le panneau Utilisation de l'ordinateur.",
-      "noScreenRecording": "codeg-computer-helper n'a pas encore l'Enregistrement de l'écran : les titres et les images des fenêtres ne peuvent pas s'afficher, et les agents ne peuvent pas lire les fenêtres.",
+      "noScreenRecording": "yoyocode-computer-helper n'a pas encore l'Enregistrement de l'écran : les titres et les images des fenêtres ne peuvent pas s'afficher, et les agents ne peuvent pas lire les fenêtres.",
       "unnamedApp": "App inconnue",
       "untitled": "Fenêtre sans titre",
       "minimized": "Réduite",
@@ -6369,7 +6369,7 @@
       },
       "permissions": {
         "title": "Autorisations",
-        "description": "macOS les demande pour codeg-computer-helper. Accordez-en une dans Réglages Système puis revenez : l'affichage se met à jour tout seul.",
+        "description": "macOS les demande pour yoyocode-computer-helper. Accordez-en une dans Réglages Système puis revenez : l'affichage se met à jour tout seul.",
         "off": "Activez l'utilisation de l'ordinateur pour vérifier et accorder les autorisations.",
         "accessibilityHint": "Lire le contenu des fenêtres et agir dessus.",
         "screenRecordingHint": "Faire des captures et lire les titres des fenêtres."
@@ -6450,7 +6450,7 @@
         "label": "Proposer l'écran entier",
         "hint": "Avec cette option, le sélecteur de partage propose l'écran entier : les agents en voient une seule image et peuvent cliquer n'importe où, et toutes les fenêtres que vous pouvez partager l'accompagnent, ainsi que les raccourcis propres au bureau. Les fenêtres de codeg et la liste des exclusions restent masquées. La désactiver met fin au partage de l'écran."
       },
-      "boundary": "Sous macOS, les autorisations vont à codeg-computer-helper, que seul codeg peut utiliser : le shell des agents ne le peut pas. Windows et Linux n'ont pas cette séparation : là, ces réglages décident de ce que les agents obtiennent via codeg, pas de ce que les programmes de votre ordinateur peuvent faire.",
+      "boundary": "Sous macOS, les autorisations vont à yoyocode-computer-helper, que seul codeg peut utiliser : le shell des agents ne le peut pas. Windows et Linux n'ont pas cette séparation : là, ces réglages décident de ce que les agents obtiennent via codeg, pas de ce que les programmes de votre ordinateur peuvent faire.",
       "save": "Enregistrer",
       "saving": "Enregistrement…",
       "saved": "Réglages d'utilisation de l'ordinateur enregistrés",

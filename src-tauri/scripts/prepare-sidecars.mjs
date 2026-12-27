@@ -12,13 +12,13 @@
 //      `src-tauri/binaries/<bin>-<triple>{.exe}` so Tauri's externalBin
 //      bundler picks it up under its bare name at install time.
 //   4. For a macOS target, also wraps the helper in an app of its own,
-//      `src-tauri/binaries/codeg-computer-helper.app`, which the bundle
-//      carries as `Contents/Helpers/codeg-computer-helper.app` (see
+//      `src-tauri/binaries/yoyocode-computer-helper.app`, which the bundle
+//      carries as `Contents/Helpers/yoyocode-computer-helper.app` (see
 //      `tauri.macos.conf.json`). macOS charges an executable's permissions to
 //      the app bundle it sits in: a helper beside codeg in `Contents/MacOS/`
 //      would hold codeg's — every agent's shell's — and none of its own.
 //
-// `codeg-computer-helper` takes its trust anchors from the environment at
+// `yoyocode-computer-helper` takes its trust anchors from the environment at
 // compile time (`CODEG_COMPUTER_PEER_REQUIREMENT`): the release workflow sets
 // it for the macOS builds, and a local build without it is a development
 // helper that says so. Nothing here sets or defaults it.
@@ -60,11 +60,11 @@ const BINARIES_DIR = join(SRC_TAURI, "binaries")
 // (On macOS the helper is bundled as an app instead; see `stageHelperApp`.)
 const SIDECARS = [
   { package: "codeg-mcp", binary: "yoyocode-mcp" },
-  { package: "codeg-computer-helper", binary: "codeg-computer-helper" },
+  { package: "codeg-computer-helper", binary: "yoyocode-computer-helper" },
   { package: "codeg-cli", binary: "yoyo-cli" },
 ]
 const BIN_NAMES = SIDECARS.map(({ binary }) => binary)
-const HELPER = "codeg-computer-helper"
+const HELPER = "yoyocode-computer-helper"
 const HELPER_APP = join(BINARIES_DIR, `${HELPER}.app`)
 
 function log(msg) {
@@ -126,7 +126,7 @@ function resolveCargoTargetDirectory() {
   }
 }
 
-// The helper as an app: its Info.plist (identifier `app.codeg.computer-helper`,
+// The helper as an app: its Info.plist (identifier `net.lingyun.yoyocode.computer-helper`,
 // no Dock icon), its executable, codeg's icon. Sealed ad hoc, so a bundle
 // signed around it accepts it; release.yml signs it again with the Developer
 // ID before `tauri build`.

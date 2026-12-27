@@ -98,7 +98,7 @@ pub(super) fn backend_error(error: BackendError) -> AppCommandError {
     let detail = error.to_string();
     match error {
         BackendError::PermissionMissing(OsPermission::ScreenRecording) => AppCommandError::permission_denied(
-            "Allow Screen Recording for codeg-computer-helper in System Settings, then retry the screenshot",
+            "Allow Screen Recording for yoyocode-computer-helper in System Settings, then retry the screenshot",
         ).with_detail(detail),
         BackendError::PermissionMissing(_) => AppCommandError::permission_denied(
             "The screenshot helper is missing an operating-system permission",

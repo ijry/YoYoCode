@@ -259,7 +259,7 @@ pub fn blocked_note(target_id: &str, why: &str) -> String {
 
 pub fn permission_missing_note(permission: &str) -> String {
     format!(
-        "codeg-computer-helper has not been granted {permission} by macOS. Ask the user to grant \
+        "yoyocode-computer-helper has not been granted {permission} by macOS. Ask the user to grant \
          it: in codeg's status bar they open Computer use and follow the permission guide \
          (System Settings → Privacy & Security → {permission}). Only they can, and retrying will \
          not help until they have."

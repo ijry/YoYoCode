@@ -87,7 +87,7 @@ PLUS 指本仓库相对上游 [spacering-net/codeg](https://github.com/spacering
 - 本仓库内全部 `https://docs.codeg.app` 链接（14 文件 / 415 处匹配，含 10 个 README 徽章）统一替换为 `https://ijry.github.io/yoyocode-docs`，路径与锚点原样保留。冲突面：README×11、`src-tauri/src/acp/registry.rs`、`src-tauri/src/web/handlers/files.rs`、`about-settings.tsx`、`acp-agent-settings.test.tsx`；上游动这些文件时需手动合并。
 - 「关于」页把「文档」按钮从上游分组移回本仓库分组（`UPSTREAM_DOCUMENTATION` → `DOCUMENTATION`），上游分组只留 `spacering-net/codeg` 仓库链接与致谢；10 语言 `openDocumentation` 恢复中性文案。
 - 页面部署在 Pages 子路径，VitePress 需要 `base: '/yoyocode-docs/'`：`sitemap.hostname` 必须含 base（VitePress 不会二次补），raw HTML 里的根路径 **链接** 要手工加前缀、**public 图片** 必须保留 `/images/` 交给 Vite 补前缀（手写前缀会被当模块导入而构建失败）。
-- 品牌替换会让英文自动标题 slug 从 `codeg` 变 `yoyocode`，中文文档用 `{#slug}` 固定旧名 → 必须同步 8 个 slug 及全部站内锚点，否则 `check-anchors.py` / `check-parity.py` 会失败。`codeg-server`、`CODEG_*`、`.yoyocode`（旧 `~/.codeg` 自动迁移）、`codeg://`、`codeg-computer-helper` 等技术标识保留。（`codeg://` 的保留状态已于 2026-11-22 修订，见下文「URL scheme 迁移到 yoyocode://」。）
+- 品牌替换会让英文自动标题 slug 从 `codeg` 变 `yoyocode`，中文文档用 `{#slug}` 固定旧名 → 必须同步 8 个 slug 及全部站内锚点，否则 `check-anchors.py` / `check-parity.py` 会失败。`codeg-server`、`CODEG_*`、`.yoyocode`（旧 `~/.codeg` 自动迁移）、`codeg://` 等技术标识保留。（`codeg://` 的保留状态已于 2026-11-22 修订，见下文「URL scheme 迁移到 yoyocode://」。）
 
 ### Web 公网访问与 MCode 配置（v0.42.0-plus.4）
 
@@ -177,7 +177,7 @@ Tauri 的 `app_data_dir()` 直接从 `identifier` 推导，换掉它就等于换
 Rust 里凡是硬编码数据目录名的地方统一走 `paths::BUNDLE_IDENTIFIER`
 （`net.lingyun.yoyocode`）；`paths::LEGACY_BUNDLE_IDENTIFIER`（`app.codeg`）只作只读
 回退，让 CLI / helper 仍能找到上游版或旧构建写的数据。`tauri.conf.json` 的基线
-identifier、helper 的签名 id 与测试专用 identifier 保持 `app.codeg` 不动。
+identifier 与测试专用 identifier 保持 `app.codeg` 不动（helper 的签名 id 已于 2026-12-28 改为 `net.lingyun.yoyocode.computer-helper`，见下文）。
 
 ### 为什么必须换掉 updater 的源与公钥
 
@@ -306,7 +306,7 @@ manifest 里没有任何 identifier / app 身份字段，兼容门禁只有两�
   `reference-uri.ts` 五个解析正则与 `EMBEDDED_URI_PREFIX`、`suggestion/adapters.ts` 四个模板串、
   `rehype-allow-codeg.ts` sanitize 白名单（`codeg` 与 `yoyocode` 都放行）、markdown 链接/adapter/粘贴白名单等散落前缀判断、
   `attachment-files.ts` 引用去重改 scheme 无关比较。
-- 依旧**保留**：`CODEG_*` 环境变量、`.yoyocode` 数据目录（旧 `~/.codeg` 自动迁移）、`codeg-computer-helper`、产品名命名
+- 依旧**保留**：`CODEG_*` 环境变量、`.yoyocode` 数据目录（旧 `~/.codeg` 自动迁移）、产品名命名
   （`parseCodegReferenceUri`、`rehype-allow-codeg.ts` 文件名、CSS 类、`codeg:*` 存储 key）等兼容标识；
   历史归档原文不动。
 
@@ -362,8 +362,8 @@ manifest 里没有任何 identifier / app 身份字段，兼容门禁只有两�
 - 备份归档内 DB 路径改为 `db/yoyocode.db`，老 `db/codeg.db` 仍可导入
   （`restore.rs::normalize_staged_db_name()` + `archive::validate_manifest` 双认）。
 - 硬编码数据目录名统一走 `paths::{BUNDLE_IDENTIFIER, LEGACY_BUNDLE_IDENTIFIER}`；
-  `app.codeg` 保留为只读回退。helper 签名 id / plist、基线 identifier 与测试专用
-  identifier 不动。
+  `app.codeg` 保留为只读回退。helper 签名 id / plist 已随 2026-12-28 的 helper 改名更新，
+  基线 identifier 与测试专用 identifier 不动。
 - 冲突面：`db/mod.rs`、`commands/backup/{core,source,archive,restore}.rs`、
   `srn/web/tests.rs`、`paths.rs`、`git_credential.rs`、`acp/{binary_cache,connection}.rs`、
   `cli/connect.rs`、`computer/{agent,local,targets}.rs`、`computer/helper/driver_proc.rs`、
@@ -385,3 +385,12 @@ manifest 里没有任何 identifier / app 身份字段，兼容门禁只有两�
 - 刻意不跟随 `YOYOCODE_HOME` / 数据目录的跨实例共享路径（`mcp_engine/agents.rs::real_codeg_dir()`、`process.rs::user_npm_prefix()`）同样做新名优先 + 老目录回退。
 - 备份系统里的 `.codeg-*` 前缀（临时目录/快照/manifest）是跨版本契约，保持不动；历史发布文档原文不动。
 - 冲突面：`paths.rs`、`preferences.rs`、`process.rs`、`commands/mcp_engine/agents.rs` 及约 50 处注释/测试夹具；上游同步时保留品牌差异。
+
+
+### macOS 电脑操作 helper 前缀改为 yoyocode（2026-12-28）
+
+- 将电脑操作 / 录屏权限 helper 的用户可见名称与签名身份统一到 `yoyocode`：可执行文件 `codeg-computer-helper` → `yoyocode-computer-helper`（Windows 为 `.exe`），macOS app `codeg-computer-helper.app` → `yoyocode-computer-helper.app`，`CFBundleName` / `CFBundleDisplayName` 同步更新，`CFBundleIdentifier` 与签名标识 `app.codeg.computer-helper` → `net.lingyun.yoyocode.computer-helper`。
+- 构建/发布链路同步：`prepare-sidecars.mjs`、`build.rs`、`tauri.conf.json`、`tauri.macos.conf.json`、`macos/yoyocode-computer-helper.plist`、`release.yml`、安装脚本、NSIS 钩子、更新器测试与 `server-release.test.mjs`。Cargo 包名仍为 `codeg-computer-helper`（与 `codeg-mcp` / `codeg-cli` 的包名约定一致），仅 `[[bin]]` 改名。
+- **实现注意**：`HELPER_SIGNING_ID` 是 `CFBundleIdentifier`（`net.lingyun.yoyocode.computer-helper`），同时也是 `launch_req::signed_by` 的 `signing-identifier`；不要把 `HELPER_SIGNING_ID` 改成可执行文件名 `yoyocode-computer-helper`（上游 `signed_by` 的测试向量用裸 `identifier` 只是测试夹具，真实签名身份来自 Info.plist 的 bundle identifier）。
+- 运行时错误、系统设置文案（i18n×10）、设置页注释和截图权限说明全部改为 `yoyocode-computer-helper`；启动校验、Info.plist、sidecar 暂存与发布门禁互相断言新名称。
+- **升级影响**：macOS TCC 授权按 helper 的签名身份记录，旧版 `codeg-computer-helper` 的屏幕录制 / 辅助功能授权不会自动继承；升级后需在系统设置中为 `yoyocode-computer-helper` 重新授权（旧条目可手动移除）。ad-hoc 签名本身每次更新也会重签，因此这是预期行为。

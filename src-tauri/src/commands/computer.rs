@@ -2478,7 +2478,7 @@ pub async fn computer_open_permission_settings(
         .map_err(|e| AppCommandError::configuration_invalid(e.to_string()))
 }
 
-/// Show codeg-computer-helper in the Finder — for dragging it into System
+/// Show yoyocode-computer-helper in the Finder — for dragging it into System
 /// Settings' list by hand, should it not be listed there after a request.
 #[cfg(feature = "tauri-runtime")]
 #[tauri::command]

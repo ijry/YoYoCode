@@ -98,7 +98,7 @@ pub async fn computer_open_permission_settings(
     Ok(Json(()))
 }
 
-/// Show codeg-computer-helper where the person at this machine can drag it
+/// Show yoyocode-computer-helper where the person at this machine can drag it
 /// into System Settings' list by hand.
 pub async fn computer_reveal_helper(
     Extension(state): Extension<Arc<AppState>>,

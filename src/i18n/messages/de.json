@@ -4671,7 +4671,7 @@
         "cancel": "Abbrechen",
         "textPlaceholder": "Beschriftung eingeben",
         "failed": "Screenshot fehlgeschlagen",
-        "permissionDenied": "Die Berechtigung zur Bildschirmaufnahme ist erforderlich. Erlaube codeg-computer-helper den Zugriff in den Systemeinstellungen und erstelle dann erneut einen Screenshot.",
+        "permissionDenied": "Die Berechtigung zur Bildschirmaufnahme ist erforderlich. Erlaube yoyocode-computer-helper den Zugriff in den Systemeinstellungen und erstelle dann erneut einen Screenshot.",
         "requestPermission": "Zu den Berechtigungen"
       }
     },
@@ -6037,7 +6037,7 @@
     "computer": {
       "label": "Fenster des Desktops sehen und bedienen",
       "short": "Apps und Fenster auflisten; freigegebene lesen, erlaubte bedienen.",
-      "hint": "Lässt einen Agenten die Anwendungen und Fenster auf deinem Desktop auflisten, die Fenster lesen, die du für ihn freigibst – ein Bildschirmfoto, den Inhalt, ob es zeigt, was erwartet wird –, und in denen klicken, tippen und Tasten drücken, die du zum Handeln freigibst. Nichts ist lesbar, bis du im Bereich „Computernutzung“ in der Statusleiste ein Fenster freigibst, und in keinem Fenster wird gehandelt, wenn du das nicht auch erlaubst; die Freigabe endet, wenn das Fenster geschlossen wird, nach einer Weile ohne Nutzung oder wenn du sie beendest, und „Agenten anhalten“ in diesem Bereich hält alle auf einmal an. Eingaben erreichen das Fenster im Hintergrund; für eine Aktion, die im Hintergrund nicht ankommt, darf ein Agent das Fenster nach vorn holen – das lässt sich in den Einstellungen zur Computernutzung abschalten. Nur in der Desktop-App; unter macOS sind Berechtigungen für codeg-computer-helper nötig. Vorschau."
+      "hint": "Lässt einen Agenten die Anwendungen und Fenster auf deinem Desktop auflisten, die Fenster lesen, die du für ihn freigibst – ein Bildschirmfoto, den Inhalt, ob es zeigt, was erwartet wird –, und in denen klicken, tippen und Tasten drücken, die du zum Handeln freigibst. Nichts ist lesbar, bis du im Bereich „Computernutzung“ in der Statusleiste ein Fenster freigibst, und in keinem Fenster wird gehandelt, wenn du das nicht auch erlaubst; die Freigabe endet, wenn das Fenster geschlossen wird, nach einer Weile ohne Nutzung oder wenn du sie beendest, und „Agenten anhalten“ in diesem Bereich hält alle auf einmal an. Eingaben erreichen das Fenster im Hintergrund; für eine Aktion, die im Hintergrund nicht ankommt, darf ein Agent das Fenster nach vorn holen – das lässt sich in den Einstellungen zur Computernutzung abschalten. Nur in der Desktop-App; unter macOS sind Berechtigungen für yoyocode-computer-helper nötig. Vorschau."
     },
     "automations": {
       "label": "Automatisierungen erstellen",
@@ -6249,9 +6249,9 @@
       "screenRecording": "Bildschirmaufnahme",
       "granted": "Erteilt",
       "request": "Erteilen…",
-      "why": "Aktiviere codeg-computer-helper in den Systemeinstellungen – nicht codeg. Bildschirmaufnahme lässt ihn Fenster sehen, Bedienungshilfen lassen ihn sie lesen und darin handeln.",
-      "devRebuild": "Jeder Neubau des Helfers macht seine alte Berechtigung ungültig: Entferne zuerst den alten codeg-computer-helper aus der Liste und erteile sie dann erneut.",
-      "notListed": "Fehlt codeg-computer-helper in der Liste, zieh ihn aus dem Finder hinein:",
+      "why": "Aktiviere yoyocode-computer-helper in den Systemeinstellungen – nicht codeg. Bildschirmaufnahme lässt ihn Fenster sehen, Bedienungshilfen lassen ihn sie lesen und darin handeln.",
+      "devRebuild": "Jeder Neubau des Helfers macht seine alte Berechtigung ungültig: Entferne zuerst den alten yoyocode-computer-helper aus der Liste und erteile sie dann erneut.",
+      "notListed": "Fehlt yoyocode-computer-helper in der Liste, zieh ihn aus dem Finder hinein:",
       "reveal": "Im Finder zeigen"
     },
     "shared": {
@@ -6304,7 +6304,7 @@
       "loading": "Fenster werden geladen …",
       "refresh": "Aktualisieren",
       "empty": "Keine Fenster gefunden. Wenn es welche geben sollte, prüfe die Berechtigungen im Bereich Computernutzung.",
-      "noScreenRecording": "codeg-computer-helper hat noch keine Bildschirmaufnahme: Fenstertitel und -bilder können nicht angezeigt werden, und Agenten können keine Fenster lesen.",
+      "noScreenRecording": "yoyocode-computer-helper hat noch keine Bildschirmaufnahme: Fenstertitel und -bilder können nicht angezeigt werden, und Agenten können keine Fenster lesen.",
       "unnamedApp": "Unbekannte App",
       "untitled": "Fenster ohne Titel",
       "minimized": "Minimiert",
@@ -6369,7 +6369,7 @@
       },
       "permissions": {
         "title": "Berechtigungen",
-        "description": "macOS verlangt sie für codeg-computer-helper. Erteile sie in den Systemeinstellungen und kehre zurück – die Anzeige aktualisiert sich von selbst.",
+        "description": "macOS verlangt sie für yoyocode-computer-helper. Erteile sie in den Systemeinstellungen und kehre zurück – die Anzeige aktualisiert sich von selbst.",
         "off": "Schalte die Computernutzung ein, um Berechtigungen zu prüfen und zu erteilen.",
         "accessibilityHint": "Fensterinhalte lesen und darin handeln.",
         "screenRecordingHint": "Bildschirmfotos machen und Fenstertitel lesen."
@@ -6450,7 +6450,7 @@
         "label": "Ganzen Bildschirm anbieten",
         "hint": "Ist dies aktiv, bietet die Freigabeauswahl den ganzen Bildschirm an: Agenten sehen ein Bild des gesamten Bildschirms und können überall darauf klicken, und alle Fenster, die du freigeben kannst, gehen mit, ebenso die Tastenkürzel des Desktops selbst. codegs Fenster und die Sperrliste bleiben übermalt. Ausschalten beendet die Freigabe des Bildschirms."
       },
-      "boundary": "Unter macOS gehen die Berechtigungen an codeg-computer-helper, den nur codeg nutzen kann – die Shells der Agenten können es nicht. Windows und Linux haben keine solche Trennung: Dort legen diese Einstellungen fest, was Agenten über codeg bekommen, nicht was Programme auf deinem Rechner tun können.",
+      "boundary": "Unter macOS gehen die Berechtigungen an yoyocode-computer-helper, den nur codeg nutzen kann – die Shells der Agenten können es nicht. Windows und Linux haben keine solche Trennung: Dort legen diese Einstellungen fest, was Agenten über codeg bekommen, nicht was Programme auf deinem Rechner tun können.",
       "save": "Speichern",
       "saving": "Wird gespeichert …",
       "saved": "Einstellungen zur Computernutzung gespeichert",

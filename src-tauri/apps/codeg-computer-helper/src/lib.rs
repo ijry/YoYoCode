@@ -1,4 +1,4 @@
-//! `codeg-computer-helper`: the executor behind codeg's `computer_*` tools,
+//! `yoyocode-computer-helper`: the executor behind codeg's `computer_*` tools,
 //! and the parts of computer use that codeg shares with it.
 //!
 //! The modules at the top are linked into codeg too (it re-exports them at

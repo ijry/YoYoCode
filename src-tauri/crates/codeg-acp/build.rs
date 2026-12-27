@@ -3,7 +3,7 @@ fn main() {
 
     // `computer::protocol::SOURCE_FINGERPRINT` (`CODEG_COMPUTER_SOURCE`), which
     // a development codeg compares with the one compiled into
-    // `codeg-computer-helper`: the same computation over the same sources as
+    // `yoyocode-computer-helper`: the same computation over the same sources as
     // the helper's build script and the root package's (see
     // `build_support/helper_fingerprint.rs`). The workspace root is two levels
     // up from this package.

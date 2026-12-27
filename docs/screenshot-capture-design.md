@@ -83,7 +83,7 @@
   - `screenshot_take_cropped(capture_id) -> CroppedPayload`：编辑器拉取裁剪图（base64 PNG + 物理宽高），成功即从帧仓库释放该条目
   - `screenshot_cancel_selection(capture_id)`：清帧仓库、关覆盖窗、恢复主窗
 - 裁剪/缩放纯函数（入参校验、坐标换算）拆出可测模块，风格同 `browser/capture.rs`
-- 不走 `codeg-computer-helper` sidecar：截图是核心聊天功能，不与可选的计算机使用特性耦合；Windows 无权限问题，macOS 由系统弹 TCC 授权
+- 不走 `yoyocode-computer-helper` sidecar：截图是核心聊天功能，不与可选的计算机使用特性耦合；Windows 无权限问题，macOS 由系统弹 TCC 授权
 
 ### 前端
 

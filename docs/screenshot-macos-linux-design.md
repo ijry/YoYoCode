@@ -69,7 +69,7 @@ v0.42.0-plus.3 发布的截图功能仅 Windows 可用：macOS 撞仓库安全�
 ## 评审定案（builder check 后，均为实现决策）
 
 1. **能力位语义**：`capture` 反映"点击后能否完成"的编译期+运行期复合事实——Windows/macOS 恒 `true`（macOS 首次点击的 driver 下载是延迟而非不可用，菜单项有现成 busy 态展示下载过程）；Linux 按 `XDG_SESSION_TYPE` 运行期判定，Wayland 会话 → `capture:false, reason:"wayland"` → 按钮隐藏（不重新引入"点击才报错"）。
-2. **TCC 恢复不依赖 Computer Use 开关**：composer 报 `PermissionMissing` 时，前端 toast 附「去授权」动作，直接调新建的轻量命令触发 `codeg-computer-helper --request-permission screen-recording`（该机制本就不读开关，`LocalBackend::request_permission` 的开关门只挡 agent 路径）。i18n 文案按此写。
+2. **TCC 恢复不依赖 Computer Use 开关**：composer 报 `PermissionMissing` 时，前端 toast 附「去授权」动作，直接调新建的轻量命令触发 `yoyocode-computer-helper --request-permission screen-recording`（该机制本就不读开关，`LocalBackend::request_permission` 的开关门只挡 agent 路径）。i18n 文案按此写。
 3. **会话架构：总是专用会话，不复用 ComputerService 连接**。复用不可行——helper 会 `fetch_max` 停止计数并拒绝 `stop < stopped` 的请求，composer 会话发 `stop:0` 在用户第一次于 Computer 面板点停止后即永久 `Stopped`。专用会话 stop 恒 0，代价是短生命周期双进程（驱动并发安全，空闲超时回收）。
 4. **新 op 保留 `state.require(ScreenRecording)` 前置检查**：首用失败必须返回结构化 `PermissionMissing`（整个首次 UX 依赖它），而不是 driver 的泛化错误。
 

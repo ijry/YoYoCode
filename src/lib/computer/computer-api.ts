@@ -195,7 +195,7 @@ export async function computerOpenPermissionSettings(
   })
 }
 
-/** Show codeg-computer-helper in the Finder, to drag into System Settings. */
+/** Show yoyocode-computer-helper in the Finder, to drag into System Settings. */
 export async function computerRevealHelper(): Promise<void> {
   return getTransport().call("computer_reveal_helper", {})
 }

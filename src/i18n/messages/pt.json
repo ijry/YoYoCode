@@ -4671,7 +4671,7 @@
         "cancel": "Cancelar",
         "textPlaceholder": "Digite uma etiqueta",
         "failed": "Falha na captura",
-        "permissionDenied": "É necessária permissão para gravar a tela. Conceda acesso ao codeg-computer-helper nos Ajustes do Sistema e faça a captura novamente.",
+        "permissionDenied": "É necessária permissão para gravar a tela. Conceda acesso ao yoyocode-computer-helper nos Ajustes do Sistema e faça a captura novamente.",
         "requestPermission": "Ir para permissões"
       }
     },
@@ -6037,7 +6037,7 @@
     "computer": {
       "label": "Ver e usar as janelas da área de trabalho",
       "short": "Listar apps e janelas; ler as que você compartilhar e agir nas que permitir.",
-      "hint": "Permite que um agente liste os aplicativos e janelas da sua área de trabalho, leia as janelas que você compartilhar com ele — uma captura, o conteúdo, se mostra o que se espera — e clique, digite e pressione teclas nas que você compartilhar para agir. Nada fica legível até você compartilhar uma janela no painel Uso do computador da barra de status, e em nenhuma é possível agir sem que você também permita; o compartilhamento termina quando a janela fecha, depois de um tempo sem uso ou quando você o interrompe, e Parar agentes nesse painel para todos de uma vez. A entrada chega à janela em segundo plano; para uma ação que não chega em segundo plano, um agente pode trazer a janela para a frente, o que você pode desativar nas configurações de Uso do computador. Apenas no app para desktop; no macOS, exige permissões concedidas ao codeg-computer-helper. Prévia."
+      "hint": "Permite que um agente liste os aplicativos e janelas da sua área de trabalho, leia as janelas que você compartilhar com ele — uma captura, o conteúdo, se mostra o que se espera — e clique, digite e pressione teclas nas que você compartilhar para agir. Nada fica legível até você compartilhar uma janela no painel Uso do computador da barra de status, e em nenhuma é possível agir sem que você também permita; o compartilhamento termina quando a janela fecha, depois de um tempo sem uso ou quando você o interrompe, e Parar agentes nesse painel para todos de uma vez. A entrada chega à janela em segundo plano; para uma ação que não chega em segundo plano, um agente pode trazer a janela para a frente, o que você pode desativar nas configurações de Uso do computador. Apenas no app para desktop; no macOS, exige permissões concedidas ao yoyocode-computer-helper. Prévia."
     },
     "automations": {
       "label": "Criar automações",
@@ -6249,9 +6249,9 @@
       "screenRecording": "Gravação de Tela",
       "granted": "Concedida",
       "request": "Conceder…",
-      "why": "Ative o codeg-computer-helper nos Ajustes do Sistema, não o codeg. A Gravação de Tela permite que ele veja as janelas; a Acessibilidade, que as leia e aja nelas.",
-      "devRebuild": "Cada recompilação do auxiliar anula a permissão anterior: remova primeiro o codeg-computer-helper antigo da lista e conceda de novo.",
-      "notListed": "Se o codeg-computer-helper não estiver na lista, arraste-o do Finder:",
+      "why": "Ative o yoyocode-computer-helper nos Ajustes do Sistema, não o codeg. A Gravação de Tela permite que ele veja as janelas; a Acessibilidade, que as leia e aja nelas.",
+      "devRebuild": "Cada recompilação do auxiliar anula a permissão anterior: remova primeiro o yoyocode-computer-helper antigo da lista e conceda de novo.",
+      "notListed": "Se o yoyocode-computer-helper não estiver na lista, arraste-o do Finder:",
       "reveal": "Mostrar no Finder"
     },
     "shared": {
@@ -6304,7 +6304,7 @@
       "loading": "Carregando janelas…",
       "refresh": "Atualizar",
       "empty": "Nenhuma janela encontrada. Se deveria haver alguma, verifique as permissões no painel Uso do computador.",
-      "noScreenRecording": "O codeg-computer-helper ainda não tem Gravação de Tela: os títulos e as imagens das janelas não podem ser mostrados, e os agentes não conseguem ler as janelas.",
+      "noScreenRecording": "O yoyocode-computer-helper ainda não tem Gravação de Tela: os títulos e as imagens das janelas não podem ser mostrados, e os agentes não conseguem ler as janelas.",
       "unnamedApp": "App desconhecido",
       "untitled": "Janela sem título",
       "minimized": "Minimizada",
@@ -6369,7 +6369,7 @@
       },
       "permissions": {
         "title": "Permissões",
-        "description": "O macOS pede estas permissões para o codeg-computer-helper. Conceda uma nos Ajustes do Sistema e volte: isto se atualiza sozinho.",
+        "description": "O macOS pede estas permissões para o yoyocode-computer-helper. Conceda uma nos Ajustes do Sistema e volte: isto se atualiza sozinho.",
         "off": "Ligue o uso do computador para verificar e conceder permissões.",
         "accessibilityHint": "Ler o conteúdo das janelas e agir nelas.",
         "screenRecordingHint": "Fazer capturas e ler os títulos das janelas."
@@ -6450,7 +6450,7 @@
         "label": "Oferecer a tela inteira",
         "hint": "Com isto ativado, o seletor de compartilhamento oferece a tela inteira: os agentes veem uma única imagem dela e podem clicar em qualquer ponto, e todas as janelas que você pode compartilhar vão junto, além dos atalhos próprios da área de trabalho. As janelas do codeg e a lista de nunca compartilhar continuam cobertas. Desativar encerra o compartilhamento da tela."
       },
-      "boundary": "No macOS, as permissões vão para o codeg-computer-helper, que só o codeg pode usar, então o shell dos agentes não pode. O Windows e o Linux não têm essa separação: lá, estes ajustes decidem o que os agentes recebem pelo codeg, não o que os programas do seu computador podem fazer.",
+      "boundary": "No macOS, as permissões vão para o yoyocode-computer-helper, que só o codeg pode usar, então o shell dos agentes não pode. O Windows e o Linux não têm essa separação: lá, estes ajustes decidem o que os agentes recebem pelo codeg, não o que os programas do seu computador podem fazer.",
       "save": "Salvar",
       "saving": "Salvando…",
       "saved": "Ajustes de uso do computador salvos",

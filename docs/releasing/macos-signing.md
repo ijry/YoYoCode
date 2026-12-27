@@ -129,7 +129,7 @@ for the updater. These entries need `APPLE_CERTIFICATE`,
 `APPLE_CERTIFICATE_PASSWORD`, `KEYCHAIN_PASSWORD` and `APPLE_TEAM_ID`, and fail
 when one is missing.
 
-`codeg-computer-helper` stays ad-hoc signed in the server archive. A helper that
+`yoyocode-computer-helper` stays ad-hoc signed in the server archive. A helper that
 carries a Team ID refuses to start unless codeg's designated requirement was
 compiled into it, and the server build pins none.
 

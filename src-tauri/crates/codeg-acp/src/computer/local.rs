@@ -62,7 +62,7 @@ pub const HELPER_TEAM_ID: Option<&str> = option_env!("CODEG_COMPUTER_TEAM_ID");
 
 /// The helper's signing identifier (its designated requirement names it too):
 /// on macOS, the bundle identifier of the helper app.
-pub const HELPER_SIGNING_ID: &str = "app.codeg.computer-helper";
+pub const HELPER_SIGNING_ID: &str = "net.lingyun.yoyocode.computer-helper";
 
 /// The helper's own app inside codeg's on macOS, in `Contents/Helpers/`. macOS
 /// charges an executable's permissions to the app bundle it sits in, so a
@@ -71,7 +71,7 @@ pub const HELPER_SIGNING_ID: &str = "app.codeg.computer-helper";
 /// principal of its own for Accessibility; for Screen Recording only once it
 /// is out of codeg's bundle, which is why codeg runs a copy of this app
 /// (`helper_app`).
-pub const HELPER_APP: &str = "codeg-computer-helper.app";
+pub const HELPER_APP: &str = "yoyocode-computer-helper.app";
 
 // A release build pins both or neither: a requirement checked after launch
 // without the launch requirement would let a wrapper run first.
@@ -93,7 +93,7 @@ const READY_TIMEOUT: Duration = Duration::from_secs(15);
 /// codeg lives on another disk — until the person answers it.
 const NOT_STARTED: &str = if cfg!(target_os = "macos") {
     "the helper did not start in time — if macOS is asking about \
-     codeg-computer-helper, answer it and try again"
+     yoyocode-computer-helper, answer it and try again"
 } else {
     "the helper did not start in time"
 };
@@ -131,9 +131,9 @@ const MAX_ASK_OUTPUT: u64 = 256;
 
 pub fn helper_file_name() -> &'static str {
     if cfg!(windows) {
-        "codeg-computer-helper.exe"
+        "yoyocode-computer-helper.exe"
     } else {
-        "codeg-computer-helper"
+        "yoyocode-computer-helper"
     }
 }
 
@@ -1496,7 +1496,7 @@ mod tests {
     /// one blocks in dyld on a "removable volume" consent prompt):
     ///
     /// ```text
-    /// CODEG_TEST_HELPER=/tmp/codeg-computer-helper \
+    /// CODEG_TEST_HELPER=/tmp/yoyocode-computer-helper \
     /// CODEG_TEST_DRIVER=/tmp/cua-driver \
     ///   cargo test --features test-utils --lib computer::local -- --ignored
     /// ```
@@ -1650,7 +1650,7 @@ mod tests {
     /// it names a file, and otherwise looks only beside the executable.
     #[test]
     fn the_helper_is_looked_for_beside_codeg() {
-        assert!(helper_file_name().starts_with("codeg-computer-helper"));
+        assert!(helper_file_name().starts_with("yoyocode-computer-helper"));
         let dir = tempfile::tempdir().unwrap();
         let fake = dir.path().join(helper_file_name());
         std::fs::write(&fake, b"").unwrap();
@@ -1765,10 +1765,12 @@ mod tests {
     /// must agree with what codeg looks for and launches.
     #[test]
     fn the_helper_ships_as_codeg_looks_for_it() {
+        assert_eq!(HELPER_SIGNING_ID, "net.lingyun.yoyocode.computer-helper");
+        assert_eq!(HELPER_APP, "yoyocode-computer-helper.app");
         // `src-tauri/`, two levels up from this package.
         let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
         let plist =
-            std::fs::read_to_string(root.join("macos/codeg-computer-helper.plist")).unwrap();
+            std::fs::read_to_string(root.join("macos/yoyocode-computer-helper.plist")).unwrap();
         let value = |key: &str| -> Option<String> {
             let rest = plist
                 .split(&format!("<key>{key}</key>"))
@@ -1790,12 +1792,12 @@ mod tests {
         );
         assert_eq!(
             value("CFBundleExecutable").as_deref(),
-            Some("codeg-computer-helper")
+            Some("yoyocode-computer-helper")
         );
         // The name System Settings lists it by, as the settings page names it.
         assert_eq!(
             value("CFBundleName").as_deref(),
-            Some("codeg-computer-helper")
+            Some("yoyocode-computer-helper")
         );
         assert_eq!(value("CFBundlePackageType").as_deref(), Some("APPL"));
         // No Dock icon for a process that never shows a window.
@@ -1815,13 +1817,13 @@ mod tests {
         let mac = config("tauri.macos.conf.json");
         assert!(sidecars(&mac)
             .iter()
-            .all(|b| !b.contains("codeg-computer-helper")));
+            .all(|b| !b.contains("yoyocode-computer-helper")));
         assert_eq!(
             mac["bundle"]["macOS"]["files"][format!("Helpers/{HELPER_APP}")].as_str(),
             Some(format!("binaries/{HELPER_APP}").as_str())
         );
         let base = config("tauri.conf.json");
-        assert!(sidecars(&base).contains(&"binaries/codeg-computer-helper".to_string()));
+        assert!(sidecars(&base).contains(&"binaries/yoyocode-computer-helper".to_string()));
 
         // The copy `tauri build` would compile stays out of every bundle: the
         // CLI bundles the binary targets of codeg's own package, and the
@@ -1834,7 +1836,7 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .all(|b| b["name"].as_str() != Some("codeg-computer-helper")));
+            .all(|b| b["name"].as_str() != Some("yoyocode-computer-helper")));
         let helper: toml::Table =
             std::fs::read_to_string(root.join("apps/codeg-computer-helper/Cargo.toml"))
                 .unwrap()
@@ -1844,6 +1846,6 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .any(|b| b["name"].as_str() == Some("codeg-computer-helper")));
+            .any(|b| b["name"].as_str() == Some("yoyocode-computer-helper")));
     }
 }

@@ -455,7 +455,7 @@ jobs:
             exit 1
           fi
 
-      # Computer use on macOS: codeg and codeg-computer-helper each check the
+      # Computer use on macOS: codeg and yoyocode-computer-helper each check the
       # other's code signature at run time, against a designated requirement
       # compiled into the binary (never read from the bundle, which the user
       # can write to), and codeg launches the helper under a launch
@@ -480,19 +480,19 @@ jobs:
             exit 1
           fi
           anchor="anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = \"${APPLE_TEAM_ID}\""
-          echo "CODEG_COMPUTER_PEER_REQUIREMENT=identifier \"app.codeg\" and ${anchor}" >> "$GITHUB_ENV"
-          echo "CODEG_COMPUTER_HELPER_REQUIREMENT=identifier \"app.codeg.computer-helper\" and ${anchor}" >> "$GITHUB_ENV"
+          echo "CODEG_COMPUTER_PEER_REQUIREMENT=identifier \"net.lingyun.yoyocode\" and ${anchor}" >> "$GITHUB_ENV"
+          echo "CODEG_COMPUTER_HELPER_REQUIREMENT=identifier \"net.lingyun.yoyocode.computer-helper\" and ${anchor}" >> "$GITHUB_ENV"
           echo "CODEG_COMPUTER_TEAM_ID=${APPLE_TEAM_ID}" >> "$GITHUB_ENV"
 
       # Build the sidecars — the `yoyocode-mcp` companion, the
-      # `codeg-computer-helper` computer-use executor and the `yoyo-cli`
+      # `yoyocode-computer-helper` computer-use executor and the `yoyo-cli`
       # command-line client — for the matrix target
       # and stage them at `src-tauri/binaries/<bin>-<triple>{.exe}`.
       # `tauri-action` bundles the command-line sidecars next to the main
       # executable, where the runtime finds them via current_exe. macOS signs
       # them separately below so the main app alone receives Audio Input.
-      # The macOS helper is staged as `src-tauri/binaries/codeg-computer-helper.app`
-      # and bundled as `Contents/Helpers/codeg-computer-helper.app`
+      # The macOS helper is staged as `src-tauri/binaries/yoyocode-computer-helper.app`
+      # and bundled as `Contents/Helpers/yoyocode-computer-helper.app`
       # (`tauri.macos.conf.json`), since macOS charges an executable's
       # permissions to the app bundle it sits in. The Linux arm64 cross env
       # vars set above also apply to this cargo invocation.
@@ -517,7 +517,7 @@ jobs:
           case "${{ matrix.target }}" in
             *windows*) ext=".exe" ;;
           esac
-          for bin in yoyocode-mcp codeg-computer-helper yoyo-cli; do
+          for bin in yoyocode-mcp yoyocode-computer-helper yoyo-cli; do
             file="src-tauri/binaries/${bin}-${{ matrix.target }}${ext}"
             if [ ! -s "$file" ]; then
               echo "FATAL: sidecar $file missing or empty after prepare-sidecars"
@@ -527,7 +527,7 @@ jobs:
           done
           case "${{ matrix.target }}" in
             *apple-darwin*)
-              helper="src-tauri/binaries/codeg-computer-helper.app/Contents/MacOS/codeg-computer-helper"
+              helper="src-tauri/binaries/yoyocode-computer-helper.app/Contents/MacOS/yoyocode-computer-helper"
               if [ ! -s "$helper" ]; then
                 echo "FATAL: helper app executable $helper missing or empty after prepare-sidecars"
                 exit 1
@@ -645,7 +645,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          helper_app="src-tauri/binaries/codeg-computer-helper.app"
+          helper_app="src-tauri/binaries/yoyocode-computer-helper.app"
           codesign --force --options runtime --timestamp \
             --sign "$APPLE_SIGNING_IDENTITY" "$helper_app"
           codesign --verify --strict -R="${CODEG_COMPUTER_HELPER_REQUIREMENT}" "$helper_app"
@@ -869,10 +869,10 @@ jobs:
       # `runtime` flag prove neither of the things that matter here, so each is
       # checked on the bundle that was just built and signed:
       #   * the helper is an app of its own, `Contents/Helpers/
-      #     codeg-computer-helper.app`, and no bare copy of it is in
+      #     yoyocode-computer-helper.app`, and no bare copy of it is in
       #     `Contents/MacOS/`: macOS charges an executable's permissions to the
       #     app bundle it sits in, so a helper there would hold codeg's;
-      #   * codeg, yoyocode-mcp, yoyo-cli and codeg-computer-helper carry NO
+      #   * codeg, yoyocode-mcp, yoyo-cli and yoyocode-computer-helper carry NO
       #     entitlements —
       #     in particular none that let another process load code into them
       #     (library-validation / dyld / get-task-allow exemptions), and codeg
@@ -907,9 +907,9 @@ jobs:
             exit 1
           fi
           codesign --verify --strict --deep "$app"
-          helper_app="$app/Contents/Helpers/codeg-computer-helper.app"
-          if [ -e "$app/Contents/MacOS/codeg-computer-helper" ]; then
-            echo "FATAL: codeg-computer-helper is in Contents/MacOS, where macOS charges it to codeg"
+          helper_app="$app/Contents/Helpers/yoyocode-computer-helper.app"
+          if [ -e "$app/Contents/MacOS/yoyocode-computer-helper" ]; then
+            echo "FATAL: yoyocode-computer-helper is in Contents/MacOS, where macOS charges it to codeg"
             exit 1
           fi
           if [ ! -d "$helper_app" ]; then
@@ -947,7 +947,7 @@ jobs:
               hits="$(printf '%s\n' "$hits" | grep -vx '_CGEventTapCreate' || true)"
             fi
             if [ -n "$hits" ]; then
-              echo "FATAL: $bin references APIs only codeg-computer-helper may use:"
+              echo "FATAL: $bin references APIs only yoyocode-computer-helper may use:"
               echo "$hits"
               exit 1
             fi
@@ -1022,8 +1022,8 @@ jobs:
                     "com.apple.security.device.audio-input": true,
                   })
                 '
-            helper_app="$app/Contents/Helpers/codeg-computer-helper.app"
-            if [ -e "$app/Contents/MacOS/codeg-computer-helper" ]; then
+            helper_app="$app/Contents/Helpers/yoyocode-computer-helper.app"
+            if [ -e "$app/Contents/MacOS/yoyocode-computer-helper" ]; then
               echo "FATAL: helper must not sit in Contents/MacOS"
               exit 1
             fi
@@ -1035,7 +1035,7 @@ jobs:
               echo "FATAL: yoyocode-server must not be in the desktop bundle"
               exit 1
             fi
-            helper_archs="$(lipo -archs "$helper_app/Contents/MacOS/codeg-computer-helper")"
+            helper_archs="$(lipo -archs "$helper_app/Contents/MacOS/yoyocode-computer-helper")"
             if [ "$helper_archs" != "$want_arch" ]; then
               echo "FATAL: $gate_target helper must contain only $want_arch code, got: $helper_archs"
               exit 1
@@ -1060,7 +1060,7 @@ jobs:
                 hits="$(printf '%s\n' "$hits" | grep -vx '_CGEventTapCreate' || true)"
               fi
               if [ -n "$hits" ]; then
-                echo "FATAL: $bin references APIs only codeg-computer-helper may use:"
+                echo "FATAL: $bin references APIs only yoyocode-computer-helper may use:"
                 echo "$hits"
                 exit 1
               fi
@@ -1283,7 +1283,7 @@ jobs:
         # are workspace packages of their own (`apps/`), built in one cargo
         # invocation for the same `--target`, so they share the cross-compile
         # env (Linux arm64); none of them depends on the server's package.
-        # `codeg-computer-helper` serves computer use, which the server
+        # `yoyocode-computer-helper` serves computer use, which the server
         # offers only when started with CODEG_COMPUTER_USE=1 in a desktop
         # session; it ships beside the server, where the server looks for it.
         # `yoyo-cli` is the command-line client (`yoyo-cli run …`), for CI
@@ -1404,7 +1404,7 @@ jobs:
       # the server — DYLD_* variables, a library it did not ship — and a
       # signature without a secure timestamp stops validating once the
       # certificate expires. Then each is checked against the requirement
-      # macOS records for it. codeg-computer-helper stays ad-hoc: a helper
+      # macOS records for it. yoyocode-computer-helper stays ad-hoc: a helper
       # carrying a Team ID refuses to start unless codeg's designated
       # requirement was compiled into it (apps/codeg-computer-helper/src/
       # helper/mod.rs), and this
@@ -1482,9 +1482,9 @@ jobs:
           mkdir -p dist/${{ matrix.artifact }}
           cp src-tauri/target/${{ matrix.target }}/release/yoyocode-server dist/${{ matrix.artifact }}/
           cp src-tauri/target/${{ matrix.target }}/release/yoyocode-mcp dist/${{ matrix.artifact }}/
-          cp src-tauri/target/${{ matrix.target }}/release/codeg-computer-helper dist/${{ matrix.artifact }}/
+          cp src-tauri/target/${{ matrix.target }}/release/yoyocode-computer-helper dist/${{ matrix.artifact }}/
           cp src-tauri/target/${{ matrix.target }}/release/yoyo-cli dist/${{ matrix.artifact }}/
-          chmod +x dist/${{ matrix.artifact }}/yoyocode-server dist/${{ matrix.artifact }}/yoyocode-mcp dist/${{ matrix.artifact }}/codeg-computer-helper dist/${{ matrix.artifact }}/yoyo-cli
+          chmod +x dist/${{ matrix.artifact }}/yoyocode-server dist/${{ matrix.artifact }}/yoyocode-mcp dist/${{ matrix.artifact }}/yoyocode-computer-helper dist/${{ matrix.artifact }}/yoyo-cli
           cp -r out dist/${{ matrix.artifact }}/web
           tar czf "dist/${{ matrix.artifact }}.tar.gz" -C dist "${{ matrix.artifact }}"
 
@@ -1495,7 +1495,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist/${{ matrix.artifact }}
           Copy-Item src-tauri/target/${{ matrix.target }}/release/yoyocode-server.exe dist/${{ matrix.artifact }}/
           Copy-Item src-tauri/target/${{ matrix.target }}/release/yoyocode-mcp.exe dist/${{ matrix.artifact }}/
-          Copy-Item src-tauri/target/${{ matrix.target }}/release/codeg-computer-helper.exe dist/${{ matrix.artifact }}/
+          Copy-Item src-tauri/target/${{ matrix.target }}/release/yoyocode-computer-helper.exe dist/${{ matrix.artifact }}/
           Copy-Item src-tauri/target/${{ matrix.target }}/release/yoyo-cli.exe dist/${{ matrix.artifact }}/
           Copy-Item -Recurse out dist/${{ matrix.artifact }}/web
           Compress-Archive -Path "dist/${{ matrix.artifact }}" -DestinationPath "dist/${{ matrix.artifact }}.zip"
@@ -1508,7 +1508,7 @@ jobs:
           set -euo pipefail
           test -x "dist/${{ matrix.artifact }}/yoyocode-server"
           test -x "dist/${{ matrix.artifact }}/yoyocode-mcp"
-          test -x "dist/${{ matrix.artifact }}/codeg-computer-helper"
+          test -x "dist/${{ matrix.artifact }}/yoyocode-computer-helper"
           test -x "dist/${{ matrix.artifact }}/yoyo-cli"
           # `yoyocode-mcp --help` exits 0 without flags and prints the usage
           # line. Only run it for native targets; cross-compiled arm64
@@ -1536,8 +1536,8 @@ jobs:
           if (-not (Test-Path "dist/${{ matrix.artifact }}/yoyocode-mcp.exe")) {
             throw "yoyocode-mcp.exe missing from packaged artifact"
           }
-          if (-not (Test-Path "dist/${{ matrix.artifact }}/codeg-computer-helper.exe")) {
-            throw "codeg-computer-helper.exe missing from packaged artifact"
+          if (-not (Test-Path "dist/${{ matrix.artifact }}/yoyocode-computer-helper.exe")) {
+            throw "yoyocode-computer-helper.exe missing from packaged artifact"
           }
           if (-not (Test-Path "dist/${{ matrix.artifact }}/yoyo-cli.exe")) {
             throw "yoyo-cli.exe missing from packaged artifact"

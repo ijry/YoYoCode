@@ -416,7 +416,7 @@ test("macOS release stages sidecars at their configured bundle source paths", (t
     const dir = scratch(t)
     const bins = join(dir, "src-tauri/binaries")
     mkdirSync(bins, { recursive: true })
-    for (const name of ["yoyocode-mcp", "codeg-computer-helper", "yoyo-cli"]) {
+    for (const name of ["yoyocode-mcp", "yoyocode-computer-helper", "yoyo-cli"]) {
       writeFileSync(join(bins, `${name}-${target}`), `${target}:${name}`)
     }
     // Only replace the unavailable macOS signing/inspection binaries and the
@@ -489,7 +489,7 @@ test("CI packages one asset with a matching root and unchanged executables", (t)
   const bins = [
     "yoyocode-server",
     "yoyocode-mcp",
-    "codeg-computer-helper",
+    "yoyocode-computer-helper",
     "yoyo-cli",
   ]
   const binDir = join(dir, "src-tauri/target", matrix.target, "release")
@@ -532,7 +532,7 @@ test(
     for (const bin of [
       "yoyocode-server",
       "yoyocode-mcp",
-      "codeg-computer-helper",
+      "yoyocode-computer-helper",
       "yoyo-cli",
     ]) {
       writeFileSync(join(binDir, `${bin}.exe`), "fixture")
@@ -551,7 +551,7 @@ test(
       `$ErrorActionPreference = 'Stop'\n${script}\n
     $name = 'yoyocode-server-windows-x64'
     Expand-Archive -Path "dist/$name.zip" -DestinationPath "check/$name"
-    foreach ($leaf in @('yoyocode-server.exe', 'yoyocode-mcp.exe', 'codeg-computer-helper.exe', 'yoyo-cli.exe', 'web/index.html')) {
+    foreach ($leaf in @('yoyocode-server.exe', 'yoyocode-mcp.exe', 'yoyocode-computer-helper.exe', 'yoyo-cli.exe', 'web/index.html')) {
       if (-not (Test-Path "check/$name/$name/$leaf")) { throw "Missing $name/$leaf" }
     }
   `

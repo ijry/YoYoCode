@@ -125,7 +125,7 @@ jobs:
             # app's middle layer (`crates/codeg-{base,protocol,db-schema,
             # history}`), the extension contract (`crates/codeg-extension`)
             # and the programs `codeg-mcp`, `codeg-cli` and
-            # `codeg-computer-helper` (`apps/`). None of them reaches the
+            # `yoyocode-computer-helper` (`apps/`). None of them reaches the
             # Tauri runtime, so no system libraries are needed, and the
             # Windows cell runs these tests too. `codeg-history/test-utils`
             # is the parser scaffolding (`with_base_dir`) its snapshot tests

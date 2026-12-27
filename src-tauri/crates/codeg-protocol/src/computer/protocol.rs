@@ -1,4 +1,4 @@
-//! Frames between codeg and `codeg-computer-helper`.
+//! Frames between codeg and `yoyocode-computer-helper`.
 //!
 //! One private channel per helper: the socketpair codeg created and handed to
 //! the helper as its stdin/stdout on macOS, plain pipes elsewhere. Frames are
@@ -260,7 +260,7 @@ pub struct ComposerCaptureChunk {
 }
 
 /// The argument that starts the helper for one permission request instead
-/// of serving codeg: `codeg-computer-helper --request-permission
+/// of serving codeg: `yoyocode-computer-helper --request-permission
 /// accessibility`. codeg starts it as it starts the helper — its own TCC
 /// principal — so the request names the helper; and a fresh process each
 /// time, because macOS takes a request from each process once. It asks for
@@ -903,7 +903,7 @@ impl HelperError {
         };
         Self {
             code: HelperErrorCode::PermissionMissing,
-            message: format!("codeg-computer-helper has not been granted {what}"),
+            message: format!("yoyocode-computer-helper has not been granted {what}"),
             permission: Some(permission),
         }
     }

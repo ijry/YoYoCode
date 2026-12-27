@@ -1,5 +1,5 @@
 //! Download → verify → extract → atomic swap of the server bundle
-//! (`yoyocode-server` + `yoyocode-mcp` + `web/`, and `codeg-computer-helper` and
+//! (`yoyocode-server` + `yoyocode-mcp` + `web/`, and `yoyocode-computer-helper` and
 //! `yoyo-cli` where the release ships them).
 //!
 //! The running worker performs the swap, keeping a `.bak` of each artifact,
@@ -2023,7 +2023,7 @@ mod tests {
         Targets {
             server_bin,
             mcp_bin: bindir.join("yoyocode-mcp"),
-            helper_bin: bindir.join("codeg-computer-helper"),
+            helper_bin: bindir.join("yoyocode-computer-helper"),
             cli_bin: bindir.join("yoyo-cli"),
             web_dir,
         }
@@ -2195,7 +2195,7 @@ mod tests {
         (
             dir.join("yoyocode-server"),
             dir.join("yoyocode-mcp"),
-            dir.join("codeg-computer-helper"),
+            dir.join("yoyocode-computer-helper"),
             dir.join("yoyo-cli"),
             dir.join("web"),
         )
@@ -2892,7 +2892,7 @@ mod tests {
             .collect();
         assert_eq!(signed, ["yoyocode-server", "yoyocode-mcp", "yoyo-cli"]);
         assert!(
-            !script.contains("codeg-computer-helper"),
+            !script.contains("yoyocode-computer-helper"),
             "the helper refuses to start with a Team ID and no peer requirement"
         );
 

@@ -31,7 +31,7 @@
     },
     "externalBin": [
       "binaries/yoyocode-mcp",
-      "binaries/codeg-computer-helper",
+      "binaries/yoyocode-computer-helper",
       "binaries/yoyo-cli"
     ],
     "windows": {

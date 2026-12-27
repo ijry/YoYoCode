@@ -9,7 +9,7 @@ macOS 的多显示器截图、悬停选窗、就地标注、剪贴板复制、PN
 - macOS 14+：helper 动态加载系统 ScreenCaptureKit，使用 SCScreenshotManager。
 - 较旧 macOS：helper 使用 CoreGraphics 兼容路径；具体系统版本需验证。
 - 不要求开启 Computer Use，不下载 cua-driver；不增加智能体 MCP 工具。
-- 屏幕录制权限属于 `codeg-computer-helper`。主程序及 CLI 不应链接捕获 API。
+- 屏幕录制权限属于 `yoyocode-computer-helper`。主程序及 CLI 不应链接捕获 API。
 - 受保护内容可能无法捕获，HDR 会归一化为 8 位 sRGB；各显示器按序冻结，并非原子桌面快照。
 
 ## 已执行的验证（当前 Windows 开发机）
@@ -62,7 +62,7 @@ pnpm tauri build --bundles dmg --config "$local_config"
 
 ```bash
 cargo check
-cargo check --no-default-features --features computer-helper --bin codeg-computer-helper
+cargo check -p codeg-computer-helper --bin yoyocode-computer-helper
 cargo test --no-default-features --features server-bin --lib composer_capture
 cargo test --no-default-features --features server-bin --lib composer_helper
 cargo test --no-default-features --features server-bin --lib computer::protocol

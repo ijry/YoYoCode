@@ -9,7 +9,7 @@
 ;
 ;     Error opening file for writing: ...\codeg\yoyocode-mcp.exe
 ;
-; codeg-computer-helper.exe, the computer-use helper, is codeg's own child
+; yoyocode-computer-helper.exe, the computer-use helper, is codeg's own child
 ; and exits when codeg does — but not necessarily before the updater starts
 ; writing, and a running one holds its file just the same. The cua-driver it
 ; runs goes with it (the driver lives in the user's cache, not here, but is
@@ -135,10 +135,10 @@
   ${EndIf}
 !macroend
 
-; Ends the yoyocode-mcp and codeg-computer-helper processes running from
+; Ends the yoyocode-mcp and yoyocode-computer-helper processes running from
 ; $INSTDIR, and the processes they started.
 !macro CODEG_STOP_SIDECARS
-  DetailPrint "Stopping yoyocode-mcp and codeg-computer-helper processes running from $INSTDIR..."
+  DetailPrint "Stopping yoyocode-mcp and yoyocode-computer-helper processes running from $INSTDIR..."
   System::Call 'kernel32::GetCurrentProcessId() i .r4'
   System::Call 'kernel32::CreateToolhelp32Snapshot(i ${CODEG_TH32CS_SNAPPROCESS}, i 0) p .r0'
   ${If} $0 P<> -1
@@ -148,7 +148,7 @@
       ${DoWhile} $2 <> 0
         System::Call '*$1(i, i, i .r3, p, i, i, i, i, i, &w260 .r5)'
         ${If} $5 == "yoyocode-mcp.exe"
-        ${OrIf} $5 == "codeg-computer-helper.exe"
+        ${OrIf} $5 == "yoyocode-computer-helper.exe"
           System::Call 'kernel32::OpenProcess(i ${CODEG_PROCESS_STOP_ACCESS}, i 0, i r3) p .r6'
           ${If} $6 P<> 0
             System::Call 'kernel32::QueryFullProcessImageNameW(p r6, i 0, w .r7, *i ${NSIS_MAX_STRLEN}) i .r9'
@@ -205,7 +205,7 @@
     Delete "$INSTDIR\${MAINBINARYNAME}.exe.*.old"
   ${EndIf}
   Delete "$INSTDIR\yoyocode-mcp.exe.*.old"
-  Delete "$INSTDIR\codeg-computer-helper.exe.*.old"
+  Delete "$INSTDIR\yoyocode-computer-helper.exe.*.old"
   Delete "$INSTDIR\yoyo-cli.exe.*.old"
   Delete "$INSTDIR\bin\yoyo-cli.exe.*.old"
 !macroend
@@ -355,7 +355,7 @@ FunctionEnd
   ${EndIf}
   ${If} $R9 = 1
     !insertmacro CODEG_MOVE_ASIDE_IF_IN_USE "yoyocode-mcp.exe"
-    !insertmacro CODEG_MOVE_ASIDE_IF_IN_USE "codeg-computer-helper.exe"
+    !insertmacro CODEG_MOVE_ASIDE_IF_IN_USE "yoyocode-computer-helper.exe"
     !insertmacro CODEG_MOVE_ASIDE_IF_IN_USE "yoyo-cli.exe"
   ${EndIf}
   ${If} $UpdateMode = 1

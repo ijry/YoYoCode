@@ -1,4 +1,4 @@
-//! Frames between codeg and `codeg-computer-helper`: [`codeg_protocol::computer::protocol`],
+//! Frames between codeg and `yoyocode-computer-helper`: [`codeg_protocol::computer::protocol`],
 //! re-exported, plus this crate's own source fingerprint.
 
 pub use codeg_protocol::computer::protocol::*;

@@ -5,7 +5,7 @@
     "macOS": {
       "infoPlist": "Info.plist",
       "files": {
-        "Helpers/codeg-computer-helper.app": "binaries/codeg-computer-helper.app"
+        "Helpers/yoyocode-computer-helper.app": "binaries/yoyocode-computer-helper.app"
       }
     }
   }

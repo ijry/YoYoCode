@@ -172,7 +172,7 @@ The local fixture verified a front window hover preview, click-to-select, drag-t
 
 ## macOS helper implementation
 
-The main desktop binary must not link ScreenCaptureKit, CoreGraphics capture or accessibility capture symbols. The existing release symbol gate is intentional and must remain strict. All macOS capture APIs live in the `codeg-computer-helper` binary.
+The main desktop binary must not link ScreenCaptureKit, CoreGraphics capture or accessibility capture symbols. The existing release symbol gate is intentional and must remain strict. All macOS capture APIs live in the `yoyocode-computer-helper` binary.
 
 The helper uses a dedicated authenticated connection per capture. It launches through the existing helper runner, sends the capture request, and reaps/cancels the helper with RAII. It must not switch Computer Use drivers, download a driver, or request a Computer Use grant.
 
@@ -189,7 +189,7 @@ Current limits are 32 displays, 64,000,000 pixels per display, 256 MiB total PNG
 
 On macOS 14 and newer, dynamically load ScreenCaptureKit and use the modern screenshot manager path. On older supported systems use the CoreGraphics compatibility path. A modern API error must not silently fall back to the old API. Normalize output to opaque 8-bit sRGB; protected content, HDR fidelity and window-server restrictions remain platform limits.
 
-Permission preflight runs in a fresh helper. A request-permission command launches the existing explicit permission helper. A successful request does not prove that permission was granted; the next manual capture starts a fresh helper and reports the real result. The permission belongs to `codeg-computer-helper`, not the main app or CLI.
+Permission preflight runs in a fresh helper. A request-permission command launches the existing explicit permission helper. A successful request does not prove that permission was granted; the next manual capture starts a fresh helper and reports the real result. The permission belongs to `yoyocode-computer-helper`, not the main app or CLI.
 
 ## Clipboard and WebKit timing
 
@@ -243,7 +243,7 @@ For macOS, a real Mac is required for complete acceptance. Build the main app an
 
 Local-only packaging must not publish or push tags. Use an external temporary Tauri config with product name `YoYoCode`, identifier `net.lingyun.yoyocode`, updater artifacts disabled and an ad-hoc signing identity where the platform permits it. Do not read or print signing private keys.
 
-The sidecar preparation script expects release binaries under `src-tauri/target/<triple>/release`. If a custom Cargo target directory is used, it must still produce that exact layout before running sidecar preparation. The binary names are `yoyocode-mcp`, `codeg-computer-helper` and `yoyo-cli`.
+The sidecar preparation script expects release binaries under `src-tauri/target/<triple>/release`. If a custom Cargo target directory is used, it must still produce that exact layout before running sidecar preparation. The binary names are `yoyocode-mcp`, `yoyocode-computer-helper` and `yoyo-cli`.
 
 Build sidecars separately before `tauri dev` or `tauri build`; the development command can otherwise wait for the frontend while sidecar compilation is still running. Do not run two Tauri builds against the same target directory, and stop the development app before replacing locked binaries.
 

@@ -125,7 +125,7 @@ fn every_sidecar_is_a_workspace_package_of_its_own() {
         .iter()
         .map(|b| b["name"].as_str().unwrap())
         .collect();
-    for (sidecar, binary) in [("codeg-mcp", "yoyocode-mcp"), ("codeg-computer-helper", "codeg-computer-helper"), ("codeg-cli", "yoyo-cli")] {
+    for (sidecar, binary) in [("codeg-mcp", "yoyocode-mcp"), ("codeg-computer-helper", "yoyocode-computer-helper"), ("codeg-cli", "yoyo-cli")] {
         assert!(
             !root_bins.contains(&binary),
             "`{sidecar}` is a binary target of codeg again: {root_bins:?}"
@@ -147,7 +147,7 @@ fn every_sidecar_is_a_workspace_package_of_its_own() {
 fn codeg_cli_is_a_sidecar_everywhere_the_desktop_build_looks() {
     let read = |file: &str| std::fs::read_to_string(root().join(file)).unwrap();
     let prepare = read("scripts/prepare-sidecars.mjs");
-    for (package, binary) in [("codeg-mcp", "yoyocode-mcp"), ("codeg-computer-helper", "codeg-computer-helper"), ("codeg-cli", "yoyo-cli")] {
+    for (package, binary) in [("codeg-mcp", "yoyocode-mcp"), ("codeg-computer-helper", "yoyocode-computer-helper"), ("codeg-cli", "yoyo-cli")] {
         assert!(prepare.contains(&format!("package: \"{package}\"")), "missing package {package}");
         assert!(prepare.contains(&format!("binary: \"{binary}\"")), "missing binary {binary}");
     }

@@ -1,4 +1,4 @@
-//! `codeg-computer-helper`: the executor behind codeg's `computer_*` tools.
+//! `yoyocode-computer-helper`: the executor behind codeg's `computer_*` tools.
 //!
 //! Everything it does lives in `codeg_computer_helper::helper`; this file holds
 //! only the one thing that must not be linked into codeg itself — the calls
@@ -27,7 +27,7 @@ fn main() {
 fn request_permission(name: Option<&str>) -> i32 {
     let Some(permission) = name.and_then(OsPermission::from_arg) else {
         eprintln!(
-            "usage: codeg-computer-helper {REQUEST_PERMISSION_ARG} accessibility|screen-recording"
+            "usage: yoyocode-computer-helper {REQUEST_PERMISSION_ARG} accessibility|screen-recording"
         );
         return EXIT_FAILED;
     };
