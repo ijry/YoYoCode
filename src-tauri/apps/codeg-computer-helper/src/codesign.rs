@@ -391,18 +391,27 @@ fn hex(bytes: &[u8]) -> String {
 mod tests {
     use super::*;
 
-    /// The test binary is running, so the kernel knows its cdhash and status,
-    /// and its own signature can be read (ad-hoc, linker-signed: no Team ID).
+    /// A signed process is described alike by the kernel (`csops`) and by
+    /// Security.framework. Use a system process: rustc test binaries on Intel
+    /// macOS 26 can be unsigned, for which the kernel has no cdhash at all.
     #[test]
-    fn the_kernel_describes_this_process() {
-        let me = std::process::id();
-        let cdhash = running_cdhash(me).expect("a running process has a cdhash");
+    fn the_kernel_describes_a_signed_process() {
+        let mut child = std::process::Command::new("/bin/sleep")
+            .arg("30")
+            .spawn()
+            .expect("spawn a signed system process");
+        let pid = child.id();
+        let cdhash = running_cdhash(pid).expect("a signed running process has a cdhash");
         assert_eq!(cdhash.len(), 40);
-        let status = running_status(me).expect("and a status");
+        let status = running_status(pid).expect("and a status");
         assert_ne!(status & CS_VALID, 0);
 
-        let info = self_info().expect("its own signature");
+        let code = copy_guest(Guest::ChildPid(pid)).expect("the child is a code guest");
+        let info = signing_info(&code).expect("its signature");
         assert_eq!(info.cdhash.as_deref(), Some(cdhash.as_str()));
+
+        let _ = child.kill();
+        let _ = child.wait();
     }
 
     /// A requirement this process cannot meet is refused with the framework's
