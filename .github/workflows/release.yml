@@ -217,15 +217,15 @@ jobs:
           # ID 证书后，恢复下方被门禁的四个签名步骤并走上游流程。
           # 两个架构拆成两个并行 job（plus.9 之前是单 job 串行 arm64→x64，
           # macOS job 独占 4h18m，其余 job 都在 1h 内完成）。每个 job 各自
-          # checkout、各自 stage 本架构的 sidecar，互不污染。runner 仍沿用
-          # macos-15-intel：x64 原生、arm64 用 Apple clang 交叉（clang 是
-          # universal 二进制），不碰 macos-latest，避免 plus.4 出现过的 ARM
-          # runner 池排队 15 分钟被取消（零步骤、无 runner_name）的问题。
+          # checkout、各自 stage 本架构的 sidecar，互不污染。runner 改用
+          # macos-26-intel：x64 原生、arm64 用 Apple clang 交叉（clang 是
+          # universal 二进制），不碰 macos-latest（ARM）或 macos-15-intel：
+          # 两个池都出现过排队 15 分钟被取消（零步骤、无 runner_name）的问题。
           - name: "macOS arm64 (cross)"
-            runner: "macos-15-intel"
+            runner: "macos-26-intel"
             target: "aarch64-apple-darwin"
           - name: "macOS x64"
-            runner: "macos-15-intel"
+            runner: "macos-26-intel"
             target: "x86_64-apple-darwin"
           - name: "Linux x64"
             runner: "ubuntu-22.04"
