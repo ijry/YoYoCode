@@ -685,6 +685,17 @@ export type ConversationChange =
 
 export const CONVERSATION_CHANGED_EVENT = "conversation://changed"
 
+/** The backend has successfully sent the first prompt to the successor.
+ * A continued chat gets its own hidden folder. Mirrors Rust `TurnLimitNewSession`. */
+export interface TurnLimitNewSession {
+  sourceConversationId: number
+  targetConversationId: number
+  targetFolderId: number
+}
+
+export const TURN_LIMIT_CONTINUATION_NEW_SESSION_EVENT =
+  "turn-limit-continuation://new-session"
+
 /** Why `moveConversations` left a conversation where it was. Mirrors the Rust
  *  `MoveSkipReason`. */
 export type MoveSkipReason =

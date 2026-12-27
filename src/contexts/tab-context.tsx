@@ -25,8 +25,10 @@ import {
 import {
   CONVERSATION_CHANGED_EVENT,
   TABS_CHANGED_EVENT,
+  TURN_LIMIT_CONTINUATION_NEW_SESSION_EVENT,
   type ConversationChange,
   type TabsChanged,
+  type TurnLimitNewSession,
 } from "@/lib/types"
 
 export type { OpenedDraftTarget, TabItem }
@@ -173,6 +175,22 @@ export function TabProvider({ children }: TabProviderProps) {
       disposed = true
       unlisten?.()
       offReconnect?.()
+    }
+  }, [])
+
+  // A completed status alone does not mean a successor was successfully started.
+  useEffect(() => {
+    let disposed = false
+    const subscription = subscribe<TurnLimitNewSession>(
+      TURN_LIMIT_CONTINUATION_NEW_SESSION_EVENT,
+      (event) => {
+        if (!disposed)
+          useTabStore.getState().handleNewSessionContinuation(event)
+      }
+    )
+    return () => {
+      disposed = true
+      void subscription.then((unsubscribe) => unsubscribe())
     }
   }, [])
 

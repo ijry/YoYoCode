@@ -60,6 +60,7 @@ import type {
   DbConversationSummary,
   OpenedTab,
   TabsChanged,
+  TurnLimitNewSession,
 } from "@/lib/types"
 
 /**
@@ -364,6 +365,7 @@ export interface TabStoreState {
   reconcileChildSummaries: () => void
   handleChildConversationChange: (change: ConversationChange) => void
   handleChildReconnect: () => void
+  handleNewSessionContinuation: (event: TurnLimitNewSession) => void
   handleTabsChanged: (change: TabsChanged) => void
   refetchTabs: () => Promise<void>
   correctDraftAgents: () => void
@@ -465,6 +467,7 @@ let orphanDraftPruneRan = false
 // backend hiccup). Both the invariant prune and the blob write wait for it; the
 // session self-heals the moment any snapshot lands.
 let tabsSnapshotLoaded = false
+const pendingContinuations = new Map<number, TurnLimitNewSession>()
 const childSummaryInFlight = new Set<number>()
 const childSeedBuffer = new Map<
   number,
@@ -3030,9 +3033,11 @@ export const useTabStore = create<TabStoreState>()((set, get) => ({
           // an authoritative server snapshot, and routing it through the live
           // handler's `version` gate would drop an equal-version reconcile.
           const pending = pendingRemote
-          if (pending && pending.version > version) {
-            pendingRemote = null
+          pendingRemote = null
+          if (pending && (pending.version > version || !tabsSnapshotLoaded)) {
             applyRemoteSnapshot(pending)
+          } else if (snapshotLoaded) {
+            flushPendingContinuations()
           }
         }
       }
@@ -3238,6 +3243,34 @@ export const useTabStore = create<TabStoreState>()((set, get) => ({
       recomputeTabs()
     }
     set({ reseedTick: get().reseedTick + 1 })
+  },
+
+  handleNewSessionContinuation: (event) => {
+    if (!event) return
+    const { sourceConversationId, targetConversationId, targetFolderId } = event
+    if (
+      sourceConversationId === targetConversationId ||
+      ![sourceConversationId, targetConversationId, targetFolderId].every(
+        (id) => Number.isSafeInteger(id) && id > 0
+      )
+    )
+      return
+    const { tabsHydrated, rawTabs } = get()
+    const open = rawTabs.some((t) => t.conversationId === sourceConversationId)
+    // Hydration can finish with only local drafts if the first read failed.
+    // Wait for the recovery snapshot before treating a missing tab as closed.
+    if (!tabsHydrated || (!tabsSnapshotLoaded && !open)) {
+      pendingContinuations.set(sourceConversationId, event)
+      return
+    }
+    if (!open) return
+    const workspace = useAppWorkspaceStore.getState()
+    if (!workspace.allFolders.some((folder) => folder.id === targetFolderId)) {
+      // Resolve a new chat's hidden scratch folder before choosing its scope.
+      void workspace.fetchFolders().then(() => replaceContinuedTab(event))
+    } else {
+      replaceContinuedTab(event)
+    }
   },
 
   handleTabsChanged: (change) => {
@@ -3524,6 +3557,88 @@ function moveFocusPassively(change: () => void) {
   }
 }
 
+function flushPendingContinuations() {
+  for (const event of pendingContinuations.values()) {
+    useTabStore.getState().handleNewSessionContinuation(event)
+  }
+  pendingContinuations.clear()
+}
+
+/** Transfer the slot in both the displayed layout and parked folder views. */
+function replaceGroupTab(view: GroupView, from: string, to: string): GroupView {
+  const groupOf = { ...view.groupOf }
+  if (groupOf[from] != null) groupOf[to] = groupOf[from]
+  delete groupOf[from]
+  const selection = { ...view.selection }
+  for (const group in selection) {
+    if (selection[group] === from) selection[group] = to
+  }
+  return {
+    ...view,
+    groupOf,
+    selection,
+    active: view.active === from ? to : view.active,
+  }
+}
+
+/** Swap membership in one write: closing the last tab first would create a
+ * blank draft, and openTab would steal focus from an unrelated conversation. */
+function replaceContinuedTab(event: TurnLimitNewSession) {
+  const { sourceConversationId, targetConversationId, targetFolderId } = event
+  const st = useTabStore.getState()
+  const source = st.rawTabs.find(
+    (t) => t.conversationId === sourceConversationId
+  )
+  if (!source) return
+  const existing = st.rawTabs.find(
+    (t) => t.conversationId === targetConversationId
+  )
+  const { agentType } = source
+  // Never carry over a bound draft's virtual runtime, cwd or one-shot options.
+  const target: TabItemInternal = existing ?? {
+    id: makeConversationTabId(targetFolderId, agentType, targetConversationId),
+    kind: "conversation",
+    folderId: targetFolderId,
+    conversationId: targetConversationId,
+    agentType,
+    title: source.title,
+    isPinned: source.isPinned,
+    isChat: source.isChat,
+  }
+  const rawTabs = existing
+    ? st.rawTabs.filter((t) => t !== source)
+    : st.rawTabs.map((t) => (t === source ? target : t))
+  discardWorkbenchTasks(source.id)
+  // Persist this change, but do not pull an editor or another workbench route
+  // into the conversations view just because a background turn continued.
+  applyingRemote = false
+  moveFocusPassively(() => {
+    const focused = st.activeTabId === source.id
+    if (focused && !isTabInScope(target)) {
+      useFolderTabsStore.getState().activateScope(folderScope(target.folderId))
+    }
+    const current = useTabStore.getState()
+    const remap = (view: GroupView) =>
+      replaceGroupTab(view, source.id, target.id)
+    const view = remap(groupViewOnScreen(current))
+    useTabStore.setState({
+      rawTabs,
+      activeTabId: focused ? target.id : st.activeTabId,
+      ...(!existing && {
+        groupOf: view.groupOf,
+        groupSelection: view.selection,
+        groupViews: Object.fromEntries(
+          Object.entries(current.groupViews).map(([key, parked]) => [
+            key,
+            remap(parked),
+          ])
+        ),
+      }),
+    })
+    recomputeTabs()
+  })
+}
+
 /**
  * Correction / recovery are one-shot per session (module flags). `TabProvider`
  * calls these gate wrappers when their conditions flip, replacing the former
@@ -3687,6 +3802,7 @@ export function resetTabStore() {
   recoveryRan = false
   orphanDraftPruneRan = false
   tabsSnapshotLoaded = false
+  pendingContinuations.clear()
   runtime = defaultRuntime()
   lastConversations = useAppWorkspaceStore.getState().conversations
   // Merge (not replace) so the action methods are preserved; only the data
@@ -3717,7 +3833,12 @@ function applyRemoteSnapshot(change: TabsChanged) {
     clearTimeout(saveTimer)
     saveTimer = null
   }
-  const snapshotItems = change.tabs.filter((it) => it.conversation_id != null)
+  mergeRemoteTabs(change.tabs)
+  flushPendingContinuations()
+}
+
+function mergeRemoteTabs(items: OpenedTab[]) {
+  const snapshotItems = items.filter((it) => it.conversation_id != null)
 
   const prev = useTabStore.getState()
   // ── Three-way merge against `serverKnownTabKeys` (the common ancestor) ──────

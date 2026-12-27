@@ -292,6 +292,19 @@ pub struct TurnLimitRecoveryReport {
     pub outcome: TurnLimitRecoveryOutcome,
 }
 
+/// The first prompt of an automatic new-session recovery was admitted. Use a
+/// separate channel so older clients still handle ordinary conversation changes.
+pub const TURN_LIMIT_CONTINUATION_NEW_SESSION_EVENT: &str = "turn-limit-continuation://new-session";
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnLimitNewSession {
+    pub source_conversation_id: i32,
+    pub target_conversation_id: i32,
+    /// A continued chat has its own new scratch folder.
+    pub target_folder_id: i32,
+}
+
 /// Global side-channel announcing an ask-user-question enable/disable. Same
 /// cross-window rationale as [`FEEDBACK_SETTINGS_CHANGED_EVENT`]: the settings UI
 /// runs in a separate window, so a conversation view learns the flag flipped
