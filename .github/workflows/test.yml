@@ -274,7 +274,7 @@ jobs:
           ffmpeg -hide_banner -filters | grep -F 'subtitles'
 
       - name: Install FFmpeg for Windows media tests
-        if: matrix.os == 'windows-latest' && matrix.mode == 'server'
+        if: matrix.os == 'windows-latest' && (matrix.mode == 'desktop' || matrix.mode == 'server')
         shell: pwsh
         run: |
           choco install ffmpeg --no-progress -y
