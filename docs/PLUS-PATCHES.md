@@ -137,18 +137,21 @@ PLUS 指本仓库相对上游 [spacering-net/codeg](https://github.com/spacering
   `-plus.N` 后缀的 tag 会在 CI 直接失败 —— 那意味着产物要带着官方身份出仓库。
   `-plus.N` 传给身份注入脚本；`-plus` 前缀部分必须精确等于 `tauri.conf.json`
   的 `version`（safe 模式下与上游一致）。
-- **产物**：Windows NSIS 安装包 + Linux deb/appimage + macOS app（ad-hoc）+
+- **产物**：Windows NSIS 安装包 + Linux deb/appimage + macOS app（固定自签）+
   server 二进制 + updater 工件与 `latest.json`（PLUS 私钥签名）+
   `ghcr.io/ijry/YoYoCode:<version>` 镜像。不推 Docker Hub（无 secret）。
-- **macOS 走 ad-hoc**：无 Developer ID 证书 —— 上游的信任锚编译 / 证书导入 /
-  helper 重签 / hardened-runtime 校验步骤以 `if: false` 门禁（原文保留，有证书
-  后恢复），helper 由 prepare-sidecars 以 `codesign --sign -` 密封并以
-  development 模式运行（`computer/helper/mod.rs` 的 `PEER_REQUIREMENT` 分支，
-  功能可用、无 peer 校验）。主程序靠身份注入设置
-  `bundle.macOS.signingIdentity = "-"` 让 bundler ad-hoc 密封 —— plus.3 实测：
-  不设的话 bundler 完全不签名，`codesign --verify` 直接失败。server 二进制不
-  发布 macOS 版：未签名二进制每次更新丢 TCC 授权（上游 #1035），macOS 用户走
-  桌面版。
+- **macOS 走固定自签 Code Signing**：无 Developer ID 证书。GitHub `release`
+  环境里的 `YOYOCODE_MACOS_SIGNING_P12_BASE64`、`YOYOCODE_MACOS_SIGNING_P12_PASSWORD`
+  （Secrets）和 `YOYOCODE_MACOS_SIGNING_IDENTITY`（Variable）被 CI 导入临时
+  keychain。`prepare-sidecars.mjs` 先以 ad-hoc 封好 helper，随后 release.yml 用
+  同一张长期自签证书重签 `yoyocode-computer-helper.app`，并让 Tauri 以
+  `APPLE_SIGNING_IDENTITY` 覆盖本地默认的 `signingIdentity = "-"`、重签主程序。
+  这样 helper 的 TCC designated requirement 绑定到 identifier + 固定证书，而不是
+  每次构建都会变化的 cdhash。自签证书没有 Apple Team ID，`CODEG_COMPUTER_*`
+  信任锚与 Apple 公证仍不启用（helper 走 development peer 分支）；CI 校验
+  Authority、Bundle ID 且 designated requirement 不含 `cdhash H`，最后在
+  `always()` 步骤删除临时 keychain 与 P12。server 二进制仍不发布 macOS 版，
+  macOS 用户走桌面版。
 
 ## PLUS 产品身份（release-identity）
 
@@ -162,7 +165,7 @@ PLUS 指本仓库相对上游 [spacering-net/codeg](https://github.com/spacering
 | `plugins.updater.endpoints` | 上游 releases | PLUS releases 的 `latest.json` |
 | `plugins.updater.pubkey` | 上游的 minisign 公钥 | PLUS 自己的 minisign 公钥 |
 | `bundle.createUpdaterArtifacts` | `true` | `true`（用 PLUS 私钥签名） |
-| `bundle.macOS.signingIdentity` | 未设置（上游走 env） | `"-"`（ad-hoc） |
+| `bundle.macOS.signingIdentity` | 未设置（上游走 env） | `"-"`（本地默认；CI 用 `APPLE_SIGNING_IDENTITY` 覆盖为固定自签） |
 | `version` | `x.y.z` | `x.y.z-plus.N`（见「版本模式」） |
 
 为什么用构建期注入而不是 patch 提交：`version` 上游每次发版都会动，一旦在分支里
@@ -393,4 +396,11 @@ manifest 里没有任何 identifier / app 身份字段，兼容门禁只有两�
 - 构建/发布链路同步：`prepare-sidecars.mjs`、`build.rs`、`tauri.conf.json`、`tauri.macos.conf.json`、`macos/yoyocode-computer-helper.plist`、`release.yml`、安装脚本、NSIS 钩子、更新器测试与 `server-release.test.mjs`。Cargo 包名仍为 `codeg-computer-helper`（与 `codeg-mcp` / `codeg-cli` 的包名约定一致），仅 `[[bin]]` 改名。
 - **实现注意**：`HELPER_SIGNING_ID` 是 `CFBundleIdentifier`（`net.lingyun.yoyocode.computer-helper`），同时也是 `launch_req::signed_by` 的 `signing-identifier`；不要把 `HELPER_SIGNING_ID` 改成可执行文件名 `yoyocode-computer-helper`（上游 `signed_by` 的测试向量用裸 `identifier` 只是测试夹具，真实签名身份来自 Info.plist 的 bundle identifier）。
 - 运行时错误、系统设置文案（i18n×10）、设置页注释和截图权限说明全部改为 `yoyocode-computer-helper`；启动校验、Info.plist、sidecar 暂存与发布门禁互相断言新名称。
-- **升级影响**：macOS TCC 授权按 helper 的签名身份记录，旧版 `codeg-computer-helper` 的屏幕录制 / 辅助功能授权不会自动继承；升级后需在系统设置中为 `yoyocode-computer-helper` 重新授权（旧条目可手动移除）。ad-hoc 签名本身每次更新也会重签，因此这是预期行为。
+- **升级影响**：macOS TCC 授权按 helper 的签名身份记录，旧版 `codeg-computer-helper` 的屏幕录制 / 辅助功能授权不会自动继承；升级后需在系统设置中为 `yoyocode-computer-helper` 重新授权（旧条目可手动移除）。从旧 ad-hoc 包切到固定自签证书的第一次更新也需重新授权一次；之后只要证书、私钥与 Bundle ID 不变，主程序/helper 更新时 cdhash 可变化而 TCC 授权保持。
+
+### macOS 固定自签 Code Signing（2026-12-28）
+
+- 参考 OTools 的 `config/otools` 固定签名方案，在私有配置目录生成并保留一套 YoYoCode 专用长寿命材料：RSA 3072、SHA-256、10 年有效期、`CA:FALSE`、`digitalSignature`、`codeSigning` EKU 的自签证书及加密 P12（含私钥），私钥不进入 YoYoCode 仓。
+- GitHub `ijry/YoYoCode` 新建 `release` 环境；`build-tauri` 使用该环境。环境内写入 Secrets `YOYOCODE_MACOS_SIGNING_P12_BASE64`、`YOYOCODE_MACOS_SIGNING_P12_PASSWORD` 与 Variable `YOYOCODE_MACOS_SIGNING_IDENTITY=YoYoCode macOS Code Signing`。
+- `.github/workflows/release.yml` 的 macOS job 把 P12 导入临时 keychain，重签 `yoyocode-computer-helper.app`（显式 `--identifier net.lingyun.yoyocode.computer-helper`），并以 `APPLE_SIGNING_IDENTITY` 覆盖 Tauri 的 `signingIdentity` 重签主程序；门禁检查 `Authority`、Bundle ID 及 designated requirement 不含 `cdhash H`，`always()` 步骤恢复原 keychain 列表并删除临时 keychain/P12。
+- 行为边界：自签证书不是 Apple Developer ID，不能通过 Gatekeeper/公证信任；它只稳定本机 TCC 身份。旧 ad-hoc 包的授权在首次切换到自签包时仍会重来一次，此后同一证书签名的更新保留授权。更换/丢失证书或私钥、或修改 Bundle ID，都会失去旧授权。

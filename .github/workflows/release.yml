@@ -203,6 +203,8 @@ jobs:
 
   build-tauri:
     needs: create-draft-release
+    environment:
+      name: release
     name: Build ${{ matrix.name }}
     permissions:
       contents: write
@@ -210,11 +212,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # macOS 走 ad-hoc 打包（无 Developer ID 证书，参考 ai-switch 的
-          # release）：不设 CODEG_COMPUTER_* / APPLE_* —— helper 以 development
-          # 模式降级运行（见 computer/helper/mod.rs 的 PEER_REQUIREMENT 分支），
-          # 主程序由 tauri bundler 默认 ad-hoc 密封，不做公证。备好 Developer
-          # ID 证书后，恢复下方被门禁的四个签名步骤并走上游流程。
+          # macOS 用 release 环境中的固定自签 Code Signing 身份打包：主程序
+          # 与 helper 都换签同一张长期证书，TCC 的 designated requirement 从
+          # 单次构建的 cdhash 变成 identifier + 证书，后续升级不再丢授权。
+          # 自签证书没有 Team ID，所以不设 CODEG_COMPUTER_* —— helper 仍以
+          # development peer 模式运行；也不做 Apple 公证（无 APPLE_ID 等）。
           # 两个架构拆成两个并行 job（plus.9 之前是单 job 串行 arm64→x64，
           # macOS job 独占 4h18m，其余 job 都在 1h 内完成）。每个 job 各自
           # checkout、各自 stage 本架构的 sidecar，互不污染。runner 改用
@@ -467,9 +469,9 @@ jobs:
       # without its requirement refuses to start once it is Developer-ID
       # signed, and codeg will not build with one pin and not the other.
       - name: Pin computer-use trust anchors (macOS)
-        # PLUS ad-hoc：无证书。不编译信任锚 —— helper 与 codeg 双双走
-        # PEER_REQUIREMENT 为 None 的 development 分支（功能可用，无 peer 校验）。
-        # 有证书后恢复上游条件。
+        # PLUS 自签：证书没有 Apple Team ID，无法用 signed_by(TeamId) 构造
+        # 上游的信任锚；helper 与 codeg 仍走 PEER_REQUIREMENT 为 None 的
+        # development 分支（功能可用，无 Apple Team 级 peer 校验）。
         if: false
         shell: bash
         env:
@@ -536,120 +538,98 @@ jobs:
               ;;
           esac
 
-      - name: Import Apple Developer ID certificate
-        if: false # PLUS ad-hoc：无证书（恢复条件见 build-tauri 矩阵注释）
+      - name: Prepare fixed macOS code-signing identity
+        if: contains(matrix.target, 'apple-darwin')
         shell: bash
         env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          YOYOCODE_MACOS_SIGNING_P12_BASE64: ${{ secrets.YOYOCODE_MACOS_SIGNING_P12_BASE64 }}
+          YOYOCODE_MACOS_SIGNING_P12_PASSWORD: ${{ secrets.YOYOCODE_MACOS_SIGNING_P12_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ vars.YOYOCODE_MACOS_SIGNING_IDENTITY }}
         run: |
           set -euo pipefail
+          : "${YOYOCODE_MACOS_SIGNING_P12_BASE64:?Missing release environment secret YOYOCODE_MACOS_SIGNING_P12_BASE64}"
+          : "${YOYOCODE_MACOS_SIGNING_P12_PASSWORD:?Missing release environment secret YOYOCODE_MACOS_SIGNING_P12_PASSWORD}"
+          : "${APPLE_SIGNING_IDENTITY:?Missing release environment variable YOYOCODE_MACOS_SIGNING_IDENTITY}"
 
-          missing=()
-          for name in \
-            APPLE_CERTIFICATE \
-            APPLE_CERTIFICATE_PASSWORD \
-            KEYCHAIN_PASSWORD \
-            APPLE_ID \
-            APPLE_PASSWORD \
-            APPLE_TEAM_ID; do
-            if [ -z "${!name:-}" ]; then
-              missing+=("$name")
-            fi
-          done
-
-          if [ "${#missing[@]}" -ne 0 ]; then
-            printf '::error::Missing required Apple signing secret(s): %s\n' "${missing[*]}"
-            exit 1
-          fi
-
-          keychain_path="$RUNNER_TEMP/codeg-signing.keychain-db"
-          certificate_path="$RUNNER_TEMP/developer-id.p12"
-          keychain_search_list_path="$RUNNER_TEMP/codeg-keychains.txt"
-          original_default_keychain="$(
+          keychain="$RUNNER_TEMP/yoyocode-macos-signing.keychain-db"
+          p12="$RUNNER_TEMP/yoyocode-macos-signing.p12"
+          keychains_file="$RUNNER_TEMP/yoyocode-keychains.txt"
+          default_keychain="$(
             security default-keychain -d user \
               | sed -e 's/^[[:space:]]*//' -e 's/^"//' -e 's/"$//'
           )"
           security list-keychains -d user \
             | sed -e 's/^[[:space:]]*//' -e 's/^"//' -e 's/"$//' \
-            > "$keychain_search_list_path"
+            > "$keychains_file"
 
-          echo "APPLE_KEYCHAIN_PATH=$keychain_path" >> "$GITHUB_ENV"
-          echo "APPLE_CERTIFICATE_PATH=$certificate_path" >> "$GITHUB_ENV"
-          echo "APPLE_KEYCHAIN_SEARCH_LIST_PATH=$keychain_search_list_path" >> "$GITHUB_ENV"
-          echo "APPLE_ORIGINAL_DEFAULT_KEYCHAIN=$original_default_keychain" >> "$GITHUB_ENV"
+          {
+            echo "YOYOCODE_MACOS_SIGNING_KEYCHAIN=$keychain"
+            echo "YOYOCODE_MACOS_SIGNING_KEYCHAINS_FILE=$keychains_file"
+            echo "YOYOCODE_MACOS_SIGNING_DEFAULT_KEYCHAIN=$default_keychain"
+            echo "YOYOCODE_MACOS_SIGNING_P12_PATH=$p12"
+          } >> "$GITHUB_ENV"
 
-          echo "$APPLE_CERTIFICATE" | base64 --decode > "$certificate_path"
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$keychain_path"
+          python3 - "$p12" <<'PY'
+          import base64, os, pathlib, sys
+          pathlib.Path(sys.argv[1]).write_bytes(
+              base64.b64decode(os.environ["YOYOCODE_MACOS_SIGNING_P12_BASE64"], validate=True)
+          )
+          PY
+
+          keychain_password="$(python3 - <<'PY'
+          import secrets
+          print(secrets.token_urlsafe(32))
+          PY
+          )"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$p12" -k "$keychain" -P "$YOYOCODE_MACOS_SIGNING_P12_PASSWORD" -T /usr/bin/codesign
+          rm -f "$p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain"
+
           existing_keychains=()
           while IFS= read -r existing_keychain; do
             if [ -n "$existing_keychain" ]; then
               existing_keychains+=("$existing_keychain")
             fi
-          done < "$keychain_search_list_path"
+          done < "$keychains_file"
           if [ "${#existing_keychains[@]}" -eq 0 ]; then
-            security list-keychains -d user -s "$keychain_path"
+            security list-keychains -d user -s "$keychain"
           else
-            security list-keychains -d user -s "$keychain_path" "${existing_keychains[@]}"
+            security list-keychains -d user -s "$keychain" "${existing_keychains[@]}"
           fi
-          security default-keychain -s "$keychain_path"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$keychain_path"
-          security set-keychain-settings -t 21600 -u "$keychain_path"
-          security import "$certificate_path" \
-            -k "$keychain_path" \
-            -P "$APPLE_CERTIFICATE_PASSWORD" \
-            -T /usr/bin/codesign \
-            -T /usr/bin/productbuild
-          security set-key-partition-list \
-            -S apple-tool:,apple:,codesign: \
-            -s \
-            -k "$KEYCHAIN_PASSWORD" \
-            "$keychain_path"
-          security find-identity -v -p codesigning "$keychain_path"
-
-      - name: Resolve Apple Developer ID identity
-        if: false # PLUS ad-hoc：无证书
-        shell: bash
-        run: |
-          set -euo pipefail
-          cert_info="$(
-            security find-identity -v -p codesigning "$APPLE_KEYCHAIN_PATH" \
-              | grep "Developer ID Application" \
-              | head -n 1 \
-              || true
-          )"
-
-          if [ -z "$cert_info" ]; then
-            echo "::error::No Developer ID Application signing identity found in imported keychain."
-            security find-identity -v -p codesigning "$APPLE_KEYCHAIN_PATH" || true
-            exit 1
-          fi
-
-          cert_id="$(echo "$cert_info" | awk -F'"' '{print $2}')"
-          echo "APPLE_SIGNING_IDENTITY=$cert_id" >> "$GITHUB_ENV"
-          echo "Using Apple signing identity: $cert_id"
+          security default-keychain -s "$keychain"
+          security find-certificate -c "$APPLE_SIGNING_IDENTITY" "$keychain" >/dev/null
+          echo "Prepared fixed macOS signing identity: $APPLE_SIGNING_IDENTITY"
 
       # Tauri copies the helper app into the bundle (`bundle.macOS.files`)
-      # without signing it, and signs the bundle around it without `--deep`,
-      # so it is signed here, before the bundle is built — inside out, as
-      # Apple requires — with the hardened runtime, a secure timestamp and no
-      # entitlements, as notarization and the gate below need.
-      - name: Sign the computer-use helper app (macOS)
-        # PLUS ad-hoc：helper 由 prepare-sidecars 已 ad-hoc 密封（codesign
-        # --sign -），无需 Developer ID 重签。
-        if: false
+      # without signing it, and seals the outer bundle without `--deep`.
+      # Replace prepare-sidecars' ad-hoc helper signature with the fixed
+      # self-signed identity before bundling. This is what makes macOS TCC
+      # keep Screen Recording / Accessibility grants across updates.
+      - name: Sign the computer-use helper app with fixed identity (macOS)
+        if: contains(matrix.target, 'apple-darwin')
         shell: bash
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ vars.YOYOCODE_MACOS_SIGNING_IDENTITY }}
         run: |
           set -euo pipefail
           helper_app="src-tauri/binaries/yoyocode-computer-helper.app"
-          codesign --force --options runtime --timestamp \
-            --sign "$APPLE_SIGNING_IDENTITY" "$helper_app"
-          codesign --verify --strict -R="${CODEG_COMPUTER_HELPER_REQUIREMENT}" "$helper_app"
-          codesign -dv "$helper_app" 2>&1 | grep -E '^(Identifier|TeamIdentifier)='
+          codesign --force --sign "$APPLE_SIGNING_IDENTITY" \
+            --identifier net.lingyun.yoyocode.computer-helper "$helper_app"
+          codesign --verify --strict "$helper_app"
+          info="$(codesign -dv --verbose=4 "$helper_app" 2>&1)"
+          grep -F "Authority=$APPLE_SIGNING_IDENTITY" <<< "$info"
+          grep -F "Identifier=net.lingyun.yoyocode.computer-helper" <<< "$info"
+          requirement="$(codesign -d -r- "$helper_app" 2>&1)"
+          grep -F 'identifier "net.lingyun.yoyocode.computer-helper"' <<< "$requirement"
+          if grep -F 'cdhash H' <<< "$requirement"; then
+            echo "FATAL: helper designated requirement is still pinned to cdhash" >&2
+            echo "$requirement" >&2
+            exit 1
+          fi
+          echo "$requirement"
 
       - name: Build and upload to draft release (Linux arm64)
         id: tauri_linux_arm64
@@ -759,8 +739,8 @@ jobs:
             codesign --force --options runtime --sign - "$staged"
           done
 
-      # PLUS ad-hoc：无 Developer ID —— bundler 默认 ad-hoc 密封主程序与
-      # helper，不做公证（APPLE_ID/PASSWORD/TEAM_ID 为空时 tauri 跳过）。
+      # 固定自签身份：APPLE_SIGNING_IDENTITY 覆盖配置中的 "-"；不传 Apple
+      # 公证凭据（APPLE_ID/PASSWORD/TEAM_ID），因此 bundler 只签名不公证。
       - name: Build, sign, and upload to draft release (macOS arm64)
         id: tauri_macos_arm64
         if: matrix.target == 'aarch64-apple-darwin'
@@ -784,9 +764,9 @@ jobs:
           CXX_aarch64_apple_darwin: clang++
           CC_x86_64_apple_darwin: clang
           CXX_x86_64_apple_darwin: clang++
-          # PLUS ad-hoc：不传 APPLE_ID/PASSWORD/TEAM_ID —— 这三个 env 只要
-          # 存在（哪怕是空串）bundler 就会尝试公证，Team ID 为空直接报错。
-          # 有证书后随上游签名流程一起恢复。
+          # 固定自签身份：覆盖 apply-plus-identity 写入的 "-"（ad-hoc）。
+          # 不传 APPLE_ID/PASSWORD/TEAM_ID，因此不会触发公证。
+          APPLE_SIGNING_IDENTITY: ${{ vars.YOYOCODE_MACOS_SIGNING_IDENTITY }}
         with:
           # Both empty for a rehearsal: build only, nothing is uploaded.
           releaseId: ${{ needs.create-draft-release.outputs.release_id }}
@@ -804,8 +784,7 @@ jobs:
       # The old in-job "Stage signed macOS x64 sidecars" pass is gone now that
       # each arch has its own runner and workspace.
 
-      # PLUS ad-hoc：无 Developer ID —— bundler 默认 ad-hoc 密封主程序与
-      # helper，不做公证（APPLE_ID/PASSWORD/TEAM_ID 为空时 tauri 跳过）。
+      # 固定自签身份：同 arm64，覆盖配置中的 "-" 且不触发公证。
       - name: Build, sign, and upload to draft release (macOS x64)
         id: tauri_macos_x64
         if: matrix.target == 'x86_64-apple-darwin'
@@ -821,6 +800,7 @@ jobs:
           CXX_aarch64_apple_darwin: clang++
           CC_x86_64_apple_darwin: clang
           CXX_x86_64_apple_darwin: clang++
+          APPLE_SIGNING_IDENTITY: ${{ vars.YOYOCODE_MACOS_SIGNING_IDENTITY }}
         with:
           releaseId: ${{ needs.create-draft-release.outputs.release_id }}
           tagName: ${{ github.event_name != 'workflow_dispatch' && needs.create-draft-release.outputs.tag || '' }}
@@ -895,8 +875,9 @@ jobs:
       #     and `yoyo-cli` are the sidecars prepare-sidecars built from their
       #     own packages (`apps/`), which link no WebKit.
       - name: Verify computer-use signing and symbols (macOS)
-        # PLUS ad-hoc：hardened-runtime 与信任锚互检都依赖 Developer ID，
-        # 由下方 ad-hoc 版校验步骤替代（保留结构/符号级检查）。
+        # PLUS 自签：hardened-runtime 与 Team ID 信任锚互检仍按供应商要求
+        # 停用，由下方固定签名校验步骤替代（含结构、符号、Authority 与
+        # designated requirement 不得退回 cdhash 的检查）。
         if: false
         shell: bash
         run: |
@@ -954,13 +935,15 @@ jobs:
           done
           echo "computer-use signing and symbol checks passed"
 
-      # PLUS ad-hoc 版校验：验证成品结构、敏感符号和主程序的麦克风权限。
-      # 命令行 sidecar 与电脑操作 helper 仍须无 entitlements。两个架构现在
-      # 各在一个 job，各自只校验本架构的 bundle；主二进制必须只含本架构
-      # 代码（otools 的 macos-x64-cross 校验思路）。
-      - name: Verify macOS bundle (ad-hoc)
+      # 固定自签版校验：验证成品结构、敏感符号和主程序的麦克风权限。
+      # 主程序与 helper 还必须由固定证书签名，且 designated requirement
+      # 不能再被 cdhash 固定。命令行 sidecar 仍须无 entitlements。两个架构
+      # 各在一个 job，各自只校验本架构的 bundle 与架构纯度。
+      - name: Verify macOS bundle (fixed signing)
         if: contains(matrix.target, 'apple-darwin')
         shell: bash
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ vars.YOYOCODE_MACOS_SIGNING_IDENTITY }}
         run: |
           set -euo pipefail
           # .app 的名字随注入后的 productName 变（YoYoCode.app），但Contents/
@@ -1004,6 +987,15 @@ jobs:
               exit 1
             fi
             codesign --verify --strict --deep "$app"
+            app_info="$(codesign -dv --verbose=4 "$app" 2>&1)"
+            grep -F "Authority=$APPLE_SIGNING_IDENTITY" <<< "$app_info"
+            app_requirement="$(codesign -d -r- "$app" 2>&1)"
+            grep -F 'identifier "net.lingyun.yoyocode"' <<< "$app_requirement"
+            if grep -F 'cdhash H' <<< "$app_requirement"; then
+              echo "FATAL: main app designated requirement is pinned to cdhash" >&2
+              echo "$app_requirement" >&2
+              exit 1
+            fi
             main_archs="$(lipo -archs "$app/Contents/MacOS/$BIN")"
             case "$gate_target" in
               aarch64-apple-darwin) want_arch="arm64" ;;
@@ -1040,6 +1032,16 @@ jobs:
               echo "FATAL: $gate_target helper must contain only $want_arch code, got: $helper_archs"
               exit 1
             fi
+            codesign --verify --strict "$helper_app"
+            helper_info="$(codesign -dv --verbose=4 "$helper_app" 2>&1)"
+            grep -F "Authority=$APPLE_SIGNING_IDENTITY" <<< "$helper_info"
+            helper_requirement="$(codesign -d -r- "$helper_app" 2>&1)"
+            grep -F 'identifier "net.lingyun.yoyocode.computer-helper"' <<< "$helper_requirement"
+            if grep -F 'cdhash H' <<< "$helper_requirement"; then
+              echo "FATAL: helper designated requirement is pinned to cdhash" >&2
+              echo "$helper_requirement" >&2
+              exit 1
+            fi
             for sidecar in yoyocode-mcp yoyo-cli; do
               if otool -L "$app/Contents/MacOS/$sidecar" | grep -q 'WebKit'; then
                 echo "FATAL: $sidecar links WebKit: tauri build's own copy replaced the sidecar"
@@ -1065,38 +1067,38 @@ jobs:
                 exit 1
               fi
             done
-            echo "ad-hoc bundle checks passed for $gate_target"
+            echo "fixed-signature bundle checks passed for $gate_target"
           done
 
-      - name: Delete Apple signing keychain
+      - name: Delete macOS signing keychain
         if: always() && contains(matrix.target, 'apple-darwin')
         shell: bash
         run: |
-          if [ -n "${APPLE_ORIGINAL_DEFAULT_KEYCHAIN:-}" ]; then
-            security default-keychain -s "$APPLE_ORIGINAL_DEFAULT_KEYCHAIN" || true
+          if [ -n "${YOYOCODE_MACOS_SIGNING_DEFAULT_KEYCHAIN:-}" ]; then
+            security default-keychain -s "$YOYOCODE_MACOS_SIGNING_DEFAULT_KEYCHAIN" || true
           fi
 
-          if [ -n "${APPLE_KEYCHAIN_SEARCH_LIST_PATH:-}" ] && \
-             [ -f "$APPLE_KEYCHAIN_SEARCH_LIST_PATH" ]; then
+          if [ -n "${YOYOCODE_MACOS_SIGNING_KEYCHAINS_FILE:-}" ] && \
+             [ -f "$YOYOCODE_MACOS_SIGNING_KEYCHAINS_FILE" ]; then
             restored_keychains=()
             while IFS= read -r restored_keychain; do
               if [ -n "$restored_keychain" ]; then
                 restored_keychains+=("$restored_keychain")
               fi
-            done < "$APPLE_KEYCHAIN_SEARCH_LIST_PATH"
+            done < "$YOYOCODE_MACOS_SIGNING_KEYCHAINS_FILE"
 
             if [ "${#restored_keychains[@]}" -ne 0 ]; then
               security list-keychains -d user -s "${restored_keychains[@]}" || true
             fi
           fi
 
-          if [ -n "${APPLE_KEYCHAIN_PATH:-}" ]; then
-            security delete-keychain "$APPLE_KEYCHAIN_PATH" || true
+          if [ -n "${YOYOCODE_MACOS_SIGNING_KEYCHAIN:-}" ]; then
+            security delete-keychain "$YOYOCODE_MACOS_SIGNING_KEYCHAIN" || true
           fi
 
           for path in \
-            "${APPLE_CERTIFICATE_PATH:-}" \
-            "${APPLE_KEYCHAIN_SEARCH_LIST_PATH:-}"; do
+            "${YOYOCODE_MACOS_SIGNING_P12_PATH:-}" \
+            "${YOYOCODE_MACOS_SIGNING_KEYCHAINS_FILE:-}"; do
             if [ -n "$path" ]; then
               rm -f "$path"
             fi
@@ -1120,8 +1122,8 @@ jobs:
             target: "aarch64-unknown-linux-gnu"
             artifact: "yoyocode-server-linux-arm64"
           # server 不上 macOS：未签名的 server 二进制每次更新都会丢 TCC 授权
-          # （上游 #1035 为此专门做了 Developer ID 签名）。签名证书就绪前，
-          # macOS 用户走桌面版（build-tauri 的 ad-hoc 包）即可。
+          # （上游 #1035 为此专门做了 Developer ID 签名）。当前固定自签证书
+          # 只用于桌面版（build-tauri）；macOS 用户继续走桌面版即可。
           - name: "Windows x64"
             runner: "windows-2022"
             target: "x86_64-pc-windows-msvc"

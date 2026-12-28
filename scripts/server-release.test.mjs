@@ -397,7 +397,78 @@ test("macOS release builds each architecture in its own Intel runner job", () =>
     assert.equal(pass.env.CXX_aarch64_apple_darwin, "clang++")
     assert.equal(pass.env.CC_x86_64_apple_darwin, "clang")
     assert.equal(pass.env.CXX_x86_64_apple_darwin, "clang++")
+    assert.equal(
+      pass.env.APPLE_SIGNING_IDENTITY,
+      "${{ vars.YOYOCODE_MACOS_SIGNING_IDENTITY }}"
+    )
   }
+})
+
+test("macOS release imports its fixed self-signed identity from the release environment", () => {
+  assert.equal(desktop.environment?.name, "release")
+  const prepare = desktop.steps.find(
+    (entry) => entry.name === "Prepare fixed macOS code-signing identity"
+  )
+  assert.ok(prepare, "macOS release must import the fixed signing identity")
+  assert.equal(prepare.if, "contains(matrix.target, 'apple-darwin')")
+  assert.equal(
+    prepare.env.APPLE_SIGNING_IDENTITY,
+    "${{ vars.YOYOCODE_MACOS_SIGNING_IDENTITY }}"
+  )
+  assert.equal(
+    prepare.env.YOYOCODE_MACOS_SIGNING_P12_BASE64,
+    "${{ secrets.YOYOCODE_MACOS_SIGNING_P12_BASE64 }}"
+  )
+  assert.equal(
+    prepare.env.YOYOCODE_MACOS_SIGNING_P12_PASSWORD,
+    "${{ secrets.YOYOCODE_MACOS_SIGNING_P12_PASSWORD }}"
+  )
+  assert.match(prepare.run, /base64\.b64decode/)
+  assert.match(prepare.run, /security create-keychain/)
+  assert.match(
+    prepare.run,
+    /security import "\$p12" -k "\$keychain" -P "\$YOYOCODE_MACOS_SIGNING_P12_PASSWORD"/
+  )
+  assert.match(prepare.run, /security set-key-partition-list/)
+  assert.match(
+    prepare.run,
+    /security find-certificate -c "\$APPLE_SIGNING_IDENTITY" "\$keychain"/
+  )
+  assert.match(prepare.run, /YOYOCODE_MACOS_SIGNING_KEYCHAIN=/)
+  assert.match(prepare.run, /GITHUB_ENV/)
+})
+
+test("macOS helper uses the fixed identity and has a non-cdhash designated requirement", () => {
+  const sign = desktop.steps.find(
+    (entry) =>
+      entry.name ===
+      "Sign the computer-use helper app with fixed identity (macOS)"
+  )
+  assert.ok(sign, "the staged helper must be re-signed before bundling")
+  assert.equal(sign.if, "contains(matrix.target, 'apple-darwin')")
+  assert.equal(
+    sign.env.APPLE_SIGNING_IDENTITY,
+    "${{ vars.YOYOCODE_MACOS_SIGNING_IDENTITY }}"
+  )
+  assert.match(sign.run, /codesign --force --sign "\$APPLE_SIGNING_IDENTITY"/)
+  assert.match(sign.run, /--identifier net\.lingyun\.yoyocode\.computer-helper/)
+  assert.match(sign.run, /codesign -d -r- "\$helper_app"/)
+  assert.match(sign.run, /cdhash H/)
+  assert.match(sign.run, /identifier "net\.lingyun\.yoyocode\.computer-helper"/)
+  assert.doesNotMatch(sign.run, /--timestamp/)
+  assert.doesNotMatch(sign.run, /--options runtime/)
+})
+
+test("macOS release cleanup restores keychains and removes temporary signing material", () => {
+  const cleanup = desktop.steps.find(
+    (entry) => entry.name === "Delete macOS signing keychain"
+  )
+  assert.ok(cleanup)
+  assert.match(cleanup.if, /always\(\)/)
+  assert.match(cleanup.run, /security default-keychain -s/)
+  assert.match(cleanup.run, /security list-keychains -d user -s/)
+  assert.match(cleanup.run, /security delete-keychain/)
+  assert.match(cleanup.run, /rm -f/)
 })
 
 test("macOS release stages sidecars at their configured bundle source paths", (t) => {
@@ -416,7 +487,11 @@ test("macOS release stages sidecars at their configured bundle source paths", (t
     const dir = scratch(t)
     const bins = join(dir, "src-tauri/binaries")
     mkdirSync(bins, { recursive: true })
-    for (const name of ["yoyocode-mcp", "yoyocode-computer-helper", "yoyo-cli"]) {
+    for (const name of [
+      "yoyocode-mcp",
+      "yoyocode-computer-helper",
+      "yoyo-cli",
+    ]) {
       writeFileSync(join(bins, `${name}-${target}`), `${target}:${name}`)
     }
     // Only replace the unavailable macOS signing/inspection binaries and the
@@ -447,14 +522,22 @@ test("macOS release stages sidecars at their configured bundle source paths", (t
   }
 })
 
-test("macOS bundle gate verifies every architecture, including x64 purity", () => {
+test("macOS bundle gate verifies fixed signing and every architecture", () => {
   const gate = desktop.steps.find(
-    (entry) => entry.name === "Verify macOS bundle (ad-hoc)"
+    (entry) => entry.name === "Verify macOS bundle (fixed signing)"
   )
   assert.ok(gate)
   // Every matrix job checks the bundle it built against its own target.
   assert.equal(gate.if, "contains(matrix.target, 'apple-darwin')")
+  assert.equal(
+    gate.env.APPLE_SIGNING_IDENTITY,
+    "${{ vars.YOYOCODE_MACOS_SIGNING_IDENTITY }}"
+  )
   assert.ok(gate.run.includes("for gate_target in ${{ matrix.target }}; do"))
+  assert.match(gate.run, /Authority=\$APPLE_SIGNING_IDENTITY/)
+  assert.match(gate.run, /cdhash H/)
+  assert.match(gate.run, /identifier "net\.lingyun\.yoyocode"/)
+  assert.match(gate.run, /identifier "net\.lingyun\.yoyocode\.computer-helper"/)
   // Cross-compiled builds prove the executable carries only x86_64 code.
   assert.match(gate.run, /lipo -archs "\$app\/Contents\/MacOS\/\$BIN"/)
   assert.match(gate.run, /x86_64-apple-darwin\)\s+want_arch="x86_64"/)

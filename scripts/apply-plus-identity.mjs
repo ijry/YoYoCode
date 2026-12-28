@@ -224,9 +224,9 @@ function main() {
     )
   }
 
-  // macOS ad-hoc 签名：无 Developer ID 证书，signingIdentity 用 "-"（codesign
-  // 的 ad-hoc 身份）。不设的话 bundler 完全不签名，交付的 .app 无签名。
-  // 备好证书后删除此行，走 release.yml 上游的 APPLE_SIGNING_IDENTITY 流程。
+  // 本地/无证书构建默认 ad-hoc（signingIdentity: "-"）。release.yml 在
+  // macOS job 里设置 APPLE_SIGNING_IDENTITY，Tauri 会用该环境变量覆盖这里的
+  // "-"，改用长期自签 Code Signing 证书，避免 TCC 绑定到单次构建的 cdhash。
   conf.bundle.macOS = { ...(conf.bundle.macOS || {}), signingIdentity: "-" }
   console.log(
     '  src-tauri/tauri.conf.json  macOS.signingIdentity: -> "-"（ad-hoc）'

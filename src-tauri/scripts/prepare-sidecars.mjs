@@ -127,9 +127,10 @@ function resolveCargoTargetDirectory() {
 }
 
 // The helper as an app: its Info.plist (identifier `net.lingyun.yoyocode.computer-helper`,
-// no Dock icon), its executable, codeg's icon. Sealed ad hoc, so a bundle
-// signed around it accepts it; release.yml signs it again with the Developer
-// ID before `tauri build`.
+// no Dock icon), its executable, codeg's icon. Sealed ad hoc here so a local
+// bundle signed around it accepts it; release.yml re-signs it with the fixed
+// self-signed macOS identity before `tauri build` so TCC keeps grants across
+// app updates.
 function stageHelperApp(built) {
   const version = JSON.parse(
     readFileSync(join(SRC_TAURI, "tauri.conf.json"), "utf8")
