@@ -84,4 +84,4 @@ codeg-db-schema = { workspace = true, features = ["test-utils"] }
 codeg-history = { workspace = true, features = ["test-utils"] }
 codeg-extension = { workspace = true, features = ["test-utils"] }
 
-# build.rs: `computer::protocol::SOURCE_FINGERPRINT` (CODEG_COMPUTER_SOURCE).
+# build.rs: `computer::protocol::SOURCE_FINGERPRINT` (YOYOCODE_COMPUTER_SOURCE).

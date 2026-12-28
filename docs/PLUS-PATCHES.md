@@ -147,7 +147,7 @@ PLUS 指本仓库相对上游 [spacering-net/codeg](https://github.com/spacering
   同一张长期自签证书重签 `yoyocode-computer-helper.app`，并让 Tauri 以
   `APPLE_SIGNING_IDENTITY` 覆盖本地默认的 `signingIdentity = "-"`、重签主程序。
   这样 helper 的 TCC designated requirement 绑定到 identifier + 固定证书，而不是
-  每次构建都会变化的 cdhash。自签证书没有 Apple Team ID，`CODEG_COMPUTER_*`
+  每次构建都会变化的 cdhash。自签证书没有 Apple Team ID，`YOYOCODE_COMPUTER_*`
   信任锚与 Apple 公证仍不启用（helper 走 development peer 分支）；CI 校验
   Authority、Bundle ID 且 designated requirement 不含 `cdhash H`，最后在
   `always()` 步骤删除临时 keychain 与 P12。server 二进制仍不发布 macOS 版，
@@ -404,3 +404,9 @@ manifest 里没有任何 identifier / app 身份字段，兼容门禁只有两�
 - GitHub `ijry/YoYoCode` 新建 `release` 环境；`build-tauri` 使用该环境。环境内写入 Secrets `YOYOCODE_MACOS_SIGNING_P12_BASE64`、`YOYOCODE_MACOS_SIGNING_P12_PASSWORD` 与 Variable `YOYOCODE_MACOS_SIGNING_IDENTITY=YoYoCode macOS Code Signing`。
 - `.github/workflows/release.yml` 的 macOS job 把 P12 导入临时 keychain，重签 `yoyocode-computer-helper.app`（显式 `--identifier net.lingyun.yoyocode.computer-helper`），并以 `APPLE_SIGNING_IDENTITY` 覆盖 Tauri 的 `signingIdentity` 重签主程序；门禁检查 `Authority`、Bundle ID 及 designated requirement 不含 `cdhash H`，`always()` 步骤恢复原 keychain 列表并删除临时 keychain/P12。
 - 行为边界：自签证书不是 Apple Developer ID，不能通过 Gatekeeper/公证信任；它只稳定本机 TCC 身份。旧 ad-hoc 包的授权在首次切换到自签包时仍会重来一次，此后同一证书签名的更新保留授权。更换/丢失证书或私钥、或修改 Bundle ID，都会失去旧授权。
+
+### 电脑操作环境变量统一为 YOYOCODE_COMPUTER_*（2026-12-28）
+
+- 将上游遗留的 `CODEG_COMPUTER_*` 全部统一为 `YOYOCODE_COMPUTER_*`：`YOYOCODE_COMPUTER_USE`（服务器运行时开关）、`YOYOCODE_COMPUTER_SOURCE`（Cargo build script 自动编译进主程序与 helper 的源码指纹）、`YOYOCODE_COMPUTER_PEER_REQUIREMENT` / `YOYOCODE_COMPUTER_HELPER_REQUIREMENT` / `YOYOCODE_COMPUTER_TEAM_ID`（macOS 签名信任锚）以及调试用的 `YOYOCODE_COMPUTER_HELPER_BIN`。
+- `yoyocode-server` 的运行时开关只读取 `YOYOCODE_COMPUTER_USE`，**不保留** `CODEG_COMPUTER_USE` 兼容回退；旧部署需要更新环境变量。API 错误文案、安装脚本注释、Rust/TypeScript 注释与测试同步更新。
+- 同步面：`.github/workflows/release.yml`、`src-tauri/build_support/helper_fingerprint.rs`、`apps/codeg-computer-helper`、`crates/codeg-acp`、根包 server/handler/tests 与前端 computer API 注释。实现测试明确断言旧变量被忽略、新变量生效。

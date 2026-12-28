@@ -4,7 +4,7 @@
 // setting in one database), and everything about the screen itself — status,
 // permissions, the window list, sharing — which exists where computer use is
 // served: the desktop app, for the machine it runs on, and a yoyocode-server its
-// operator has let share the screen it runs on (`CODEG_COMPUTER_USE`), for
+// operator has let share the screen it runs on (`YOYOCODE_COMPUTER_USE`), for
 // its web clients. Whether this window has it is `computerAvailable`.
 
 import { useEffect, useSyncExternalStore } from "react"

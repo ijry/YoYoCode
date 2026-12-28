@@ -10076,7 +10076,7 @@ where
         browser_eval: cfg!(feature = "tauri-runtime") && injection.browser.is_eval_enabled().await,
         // Only where this process serves computer use: the desktop app, and
         // yoyocode-server where the person who runs it has let it share the
-        // screen it runs on (`CODEG_COMPUTER_USE`). Elsewhere there are no
+        // screen it runs on (`YOYOCODE_COMPUTER_USE`). Elsewhere there are no
         // windows to offer.
         computer: injection.computer.is_served() && injection.computer.is_enabled().await,
         computer_launch: injection.computer.is_served()

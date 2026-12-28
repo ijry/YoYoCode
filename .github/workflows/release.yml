@@ -215,7 +215,7 @@ jobs:
           # macOS 用 release 环境中的固定自签 Code Signing 身份打包：主程序
           # 与 helper 都换签同一张长期证书，TCC 的 designated requirement 从
           # 单次构建的 cdhash 变成 identifier + 证书，后续升级不再丢授权。
-          # 自签证书没有 Team ID，所以不设 CODEG_COMPUTER_* —— helper 仍以
+          # 自签证书没有 Team ID，所以不设 YOYOCODE_COMPUTER_* —— helper 仍以
           # development peer 模式运行；也不做 Apple 公证（无 APPLE_ID 等）。
           # 两个架构拆成两个并行 job（plus.9 之前是单 job 串行 arm64→x64，
           # macOS job 独占 4h18m，其余 job 都在 1h 内完成）。每个 job 各自
@@ -482,9 +482,9 @@ jobs:
             exit 1
           fi
           anchor="anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = \"${APPLE_TEAM_ID}\""
-          echo "CODEG_COMPUTER_PEER_REQUIREMENT=identifier \"net.lingyun.yoyocode\" and ${anchor}" >> "$GITHUB_ENV"
-          echo "CODEG_COMPUTER_HELPER_REQUIREMENT=identifier \"net.lingyun.yoyocode.computer-helper\" and ${anchor}" >> "$GITHUB_ENV"
-          echo "CODEG_COMPUTER_TEAM_ID=${APPLE_TEAM_ID}" >> "$GITHUB_ENV"
+          echo "YOYOCODE_COMPUTER_PEER_REQUIREMENT=identifier \"net.lingyun.yoyocode\" and ${anchor}" >> "$GITHUB_ENV"
+          echo "YOYOCODE_COMPUTER_HELPER_REQUIREMENT=identifier \"net.lingyun.yoyocode.computer-helper\" and ${anchor}" >> "$GITHUB_ENV"
+          echo "YOYOCODE_COMPUTER_TEAM_ID=${APPLE_TEAM_ID}" >> "$GITHUB_ENV"
 
       # Build the sidecars — the `yoyocode-mcp` companion, the
       # `yoyocode-computer-helper` computer-use executor and the `yoyo-cli`
@@ -919,8 +919,8 @@ jobs:
               exit 1
             fi
           done
-          codesign --verify --strict -R="${CODEG_COMPUTER_PEER_REQUIREMENT}" "$app/Contents/MacOS/codeg"
-          codesign --verify --strict -R="${CODEG_COMPUTER_HELPER_REQUIREMENT}" "$helper_app"
+          codesign --verify --strict -R="${YOYOCODE_COMPUTER_PEER_REQUIREMENT}" "$app/Contents/MacOS/codeg"
+          codesign --verify --strict -R="${YOYOCODE_COMPUTER_HELPER_REQUIREMENT}" "$helper_app"
           deny='^_(CGEventPost|CGEventPostToPid|CGEventPostToPSN|CGEventTapCreate|CGEventTapCreateForPid|CGEventTapCreateForPSN|CGWindowListCreateImage|CGWindowListCreateImageFromArray|CGDisplayCreateImage|CGDisplayCreateImageForRect|CGDisplayStreamCreate|CGDisplayStreamCreateWithDispatchQueue|CGRequestScreenCaptureAccess|CGRequestPostEventAccess|AXIsProcessTrustedWithOptions|AXUIElement[A-Za-z]*|AXObserver[A-Za-z]*)$|^_OBJC_CLASS_\$_SC(ShareableContent|Stream|ScreenshotManager|ContentFilter|ContentSharingPicker)$'
           for bin in codeg yoyocode-mcp yoyo-cli; do
             hits="$(nm -u "$app/Contents/MacOS/$bin" | grep -E "$deny" || true)"
@@ -1286,7 +1286,7 @@ jobs:
         # invocation for the same `--target`, so they share the cross-compile
         # env (Linux arm64); none of them depends on the server's package.
         # `yoyocode-computer-helper` serves computer use, which the server
-        # offers only when started with CODEG_COMPUTER_USE=1 in a desktop
+        # offers only when started with YOYOCODE_COMPUTER_USE=1 in a desktop
         # session; it ships beside the server, where the server looks for it.
         # `yoyo-cli` is the command-line client (`yoyo-cli run …`), for CI
         # jobs and scripts on the server's machine or reaching it with --url.

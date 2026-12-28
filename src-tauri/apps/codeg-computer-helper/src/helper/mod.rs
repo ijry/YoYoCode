@@ -11,7 +11,7 @@
 //! designated requirement compiled into this binary — and exits, having done
 //! nothing, if it is not.
 //!
-//! The requirement is compiled in (`CODEG_COMPUTER_PEER_REQUIREMENT`, set by
+//! The requirement is compiled in (`YOYOCODE_COMPUTER_PEER_REQUIREMENT`, set by
 //! the release build) rather than read from anywhere at run time: the app
 //! bundle both binaries ship in is owned by the user and writable by any of
 //! their processes. A build without it is a development build. Development
@@ -72,14 +72,14 @@ pub const EXIT_UNANCHORED: i32 = 3;
 
 /// codeg's designated requirement, compiled into release builds. See the
 /// module note.
-pub const PEER_REQUIREMENT: Option<&str> = option_env!("CODEG_COMPUTER_PEER_REQUIREMENT");
+pub const PEER_REQUIREMENT: Option<&str> = option_env!("YOYOCODE_COMPUTER_PEER_REQUIREMENT");
 
 /// A fingerprint of the sources this helper was built from, which codeg
-/// compares with its own (`CODEG_COMPUTER_SOURCE`, from
+/// compares with its own (`YOYOCODE_COMPUTER_SOURCE`, from
 /// `build_support/helper_fingerprint.rs`, which codeg's build script computes
 /// over the same files): a development codeg refuses a helper left over from
 /// before an edit. codeg keeps its copy in `computer::protocol`.
-pub const SOURCE_FINGERPRINT: &str = env!("CODEG_COMPUTER_SOURCE");
+pub const SOURCE_FINGERPRINT: &str = env!("YOYOCODE_COMPUTER_SOURCE");
 
 /// The helper's whole life: check the peer, serve it, exit when it goes away.
 ///

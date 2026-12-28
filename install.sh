@@ -598,7 +598,7 @@ for _name in "${MANAGED_BINS[@]}"; do
   _install_one "$_name"
 done
 # yoyocode-computer-helper: computer use, which yoyocode-server offers only when
-# started with CODEG_COMPUTER_USE=1 in a desktop session. Installed when the
+# started with YOYOCODE_COMPUTER_USE=1 in a desktop session. Installed when the
 # release ships it (older ones do not). It exits with the yoyocode-server that
 # started it, but may still be on its way out — and `cp` onto a running
 # executable fails (text file busy) — so a copy is renamed over it instead:

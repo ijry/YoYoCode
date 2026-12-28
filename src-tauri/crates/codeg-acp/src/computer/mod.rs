@@ -96,7 +96,7 @@ pub use codeg_computer_helper::tcc;
 
 // codeg's side of the helper and the events it raises: the desktop app's,
 // and yoyocode-server's where the person who runs it lets it share the screen
-// it runs on (`CODEG_COMPUTER_USE`).
+// it runs on (`YOYOCODE_COMPUTER_USE`).
 pub mod driver_admin;
 pub mod events;
 #[cfg(target_os = "macos")]

@@ -567,7 +567,7 @@ async fn async_main(
     // undo a change made on the settings page.
     codeg_lib::commands::generative_ui::install_generative_ui_skill(&state.db.conn).await;
     // Computer use: only where whoever runs this server says so, by
-    // CODEG_COMPUTER_USE — the server's web clients then share this
+    // YOYOCODE_COMPUTER_USE — the server's web clients then share this
     // machine's windows with agents, and Stop them, from the panel. Nothing
     // else here can: a web client holds the token, not the machine.
     if computer_use_requested() {
@@ -580,12 +580,12 @@ async fn async_main(
         );
         let _ = state.computer_service.set(service);
         eprintln!(
-            "[SERVER] Computer use is offered (CODEG_COMPUTER_USE): this server's web clients \
+            "[SERVER] Computer use is offered (YOYOCODE_COMPUTER_USE): this server's web clients \
              may share this machine's windows with agents."
         );
         if !has_desktop_session() {
             tracing::warn!(
-                "[SERVER] CODEG_COMPUTER_USE is set, but this process does not look like it \
+                "[SERVER] YOYOCODE_COMPUTER_USE is set, but this process does not look like it \
                  runs in a desktop session; computer use will report what stops it"
             );
         }
@@ -646,7 +646,7 @@ async fn async_main(
             // nothing here can reach.
             Arc::new(codeg_lib::acp::browser_tools::NoBrowserTabs),
             // The screen this server runs on, where it is let share it
-            // (`CODEG_COMPUTER_USE`); none otherwise.
+            // (`YOYOCODE_COMPUTER_USE`); none otherwise.
             match state.computer_service.get() {
                 Some(service) => Arc::new(codeg_lib::commands::computer::McpComputerTools::new(
                     service.clone(),
@@ -1073,9 +1073,9 @@ async fn finish_server(state: &Arc<AppState>) {
 }
 
 /// Whether whoever runs this server lets it share the screen it runs on with
-/// agents: `CODEG_COMPUTER_USE` set to 1, true, yes or on.
+/// agents: `YOYOCODE_COMPUTER_USE` set to 1, true, yes or on.
 fn computer_use_requested() -> bool {
-    computer_use_requested_by(std::env::var("CODEG_COMPUTER_USE").ok().as_deref())
+    computer_use_requested_by(std::env::var("YOYOCODE_COMPUTER_USE").ok().as_deref())
 }
 
 /// [`computer_use_requested`], for the variable's value.
@@ -1141,5 +1141,22 @@ mod tests {
             assert!(!computer_use_requested_by(Some(no)), "{no}");
         }
         assert!(!computer_use_requested_by(None));
+    }
+
+    /// Only the rebranded variable is read; the upstream name is not a
+    /// compatibility fallback.
+    #[test]
+    fn computer_use_reads_only_the_yoyocode_environment_variable() {
+        let old_only: [(&str, Option<&str>); 2] = [
+            ("YOYOCODE_COMPUTER_USE", None),
+            ("CODEG_COMPUTER_USE", Some("1")),
+        ];
+        temp_env::with_vars(old_only, || assert!(!computer_use_requested()));
+
+        let new_only: [(&str, Option<&str>); 2] = [
+            ("YOYOCODE_COMPUTER_USE", Some("1")),
+            ("CODEG_COMPUTER_USE", None),
+        ];
+        temp_env::with_vars(new_only, || assert!(computer_use_requested()));
     }
 }

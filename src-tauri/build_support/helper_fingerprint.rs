@@ -1,5 +1,5 @@
 // The fingerprint of the sources `codeg-computer-helper` is built from
-// (`CODEG_COMPUTER_SOURCE`). `include!`d by two build scripts — codeg's
+// (`YOYOCODE_COMPUTER_SOURCE`). `include!`d by two build scripts — codeg's
 // (`src-tauri/build.rs`) and the helper's
 // (`apps/codeg-computer-helper/build.rs`) — which must arrive at the same
 // value from the same sources, so it is computed here once for both.
@@ -14,7 +14,7 @@ const HELPER_SOURCE_DIRS: [&str; 2] = [
 ];
 
 /// A fingerprint of the sources `codeg-computer-helper` is built from,
-/// compiled into it and into codeg alike (`CODEG_COMPUTER_SOURCE`). A
+/// compiled into it and into codeg alike (`YOYOCODE_COMPUTER_SOURCE`). A
 /// development codeg refuses a helper whose fingerprint is not its own:
 /// `pnpm tauri dev` builds the helper once, as it starts (not at all under
 /// `CODEG_SKIP_SIDECAR=1`), and only codeg after that, so a helper left over
@@ -73,5 +73,5 @@ fn fingerprint_helper_sources(workspace_root: &std::path::Path) {
         feed(&std::fs::read(file).unwrap_or_default());
         feed(&[0]);
     }
-    println!("cargo:rustc-env=CODEG_COMPUTER_SOURCE={hash:016x}");
+    println!("cargo:rustc-env=YOYOCODE_COMPUTER_SOURCE={hash:016x}");
 }

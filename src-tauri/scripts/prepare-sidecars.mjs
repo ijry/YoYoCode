@@ -19,7 +19,7 @@
 //      would hold codeg's — every agent's shell's — and none of its own.
 //
 // `yoyocode-computer-helper` takes its trust anchors from the environment at
-// compile time (`CODEG_COMPUTER_PEER_REQUIREMENT`): the release workflow sets
+// compile time (`YOYOCODE_COMPUTER_PEER_REQUIREMENT`): the release workflow sets
 // it for the macOS builds, and a local build without it is a development
 // helper that says so. Nothing here sets or defaults it.
 //

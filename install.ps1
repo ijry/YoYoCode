@@ -441,7 +441,7 @@ try {
 Get-ChildItem -LiteralPath $InstallDir -Filter "yoyo-cli.exe.old-*" -ErrorAction SilentlyContinue |
     ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
 # yoyocode-computer-helper.exe: computer use, which yoyocode-server offers only when
-# started with CODEG_COMPUTER_USE=1 in a desktop session. Installed when the
+# started with YOYOCODE_COMPUTER_USE=1 in a desktop session. Installed when the
 # release ships it (older ones do not).
 $HelperSrc = Join-Path $ArtifactDir "yoyocode-computer-helper.exe"
 if (Test-Path $HelperSrc) {

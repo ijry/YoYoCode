@@ -471,6 +471,25 @@ test("macOS release cleanup restores keychains and removes temporary signing mat
   assert.match(cleanup.run, /rm -f/)
 })
 
+test("macOS trust-anchor steps use only YOYOCODE_COMPUTER_* variables", () => {
+  const pin = desktop.steps.find(
+    (entry) => entry.name === "Pin computer-use trust anchors (macOS)"
+  )
+  assert.ok(pin)
+  assert.match(pin.run, /YOYOCODE_COMPUTER_PEER_REQUIREMENT=/)
+  assert.match(pin.run, /YOYOCODE_COMPUTER_HELPER_REQUIREMENT=/)
+  assert.match(pin.run, /YOYOCODE_COMPUTER_TEAM_ID=/)
+  assert.doesNotMatch(pin.run, /CODEG_COMPUTER_/)
+
+  const verify = desktop.steps.find(
+    (entry) => entry.name === "Verify computer-use signing and symbols (macOS)"
+  )
+  assert.ok(verify)
+  assert.match(verify.run, /YOYOCODE_COMPUTER_PEER_REQUIREMENT/)
+  assert.match(verify.run, /YOYOCODE_COMPUTER_HELPER_REQUIREMENT/)
+  assert.doesNotMatch(verify.run, /CODEG_COMPUTER_/)
+})
+
 test("macOS release stages sidecars at their configured bundle source paths", (t) => {
   const step = desktop.steps.find(
     (entry) => entry.name === "Stage signed macOS sidecars"
