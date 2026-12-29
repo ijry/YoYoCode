@@ -276,7 +276,7 @@ jobs:
       # The time it prints is the reference for how fast a CPU of this kind
       # is: 4 threads, 3.9 seconds of speech.
       - name: Recognise a sentence (CPU)
-        if: steps.built.outputs.cache-hit != 'true'
+        if: steps.built.outputs.cache-hit != 'true' && matrix.target != 'aarch64-apple-darwin'
         shell: bash
         run: |
           set -euo pipefail
@@ -285,12 +285,12 @@ jobs:
             --wav src-tauri/apps/codeg-speech/testdata/self-test.wav | tee out.txt
           grep -iE '^text: .*(warning|backend)' out.txt
 
-      # The runners have no usable GPU: on Linux and Windows this shows that
-      # the Vulkan library does no harm there and the CPU takes over. Metal on
-      # a virtual Mac is no fair test, so its failure is only shown.
+      # The arm64 macOS binary is cross-compiled on the x64 macos-26-intel
+      # runner and cannot execute there ("Bad CPU type in executable"). The
+      # x64 build is exercised below; the arm64 build is still link-checked
+      # and packaged, but its runtime test must run on a native arm64 runner.
       - name: Recognise a sentence (whatever backend it picks)
-        if: steps.built.outputs.cache-hit != 'true'
-        continue-on-error: ${{ matrix.target == 'aarch64-apple-darwin' }}
+        if: steps.built.outputs.cache-hit != 'true' && matrix.target != 'aarch64-apple-darwin'
         shell: bash
         run: |
           set -euo pipefail
