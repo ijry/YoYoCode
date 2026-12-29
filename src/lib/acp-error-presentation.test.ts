@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import {
   acpErrorNotifiesDesktop,
+  cursorUntrustedFolder,
   isFailedTurnVerdict,
   isTurnFailureCode,
   rejectedPromptText,
@@ -158,6 +159,8 @@ describe("isFailedTurnVerdict", () => {
       "turn_failed_empty_protocol",
       "turn_failed_empty_metadata",
       "turn_failed_empty_hook",
+      "turn_failed_max_tokens",
+      "turn_failed_context_full",
       "turn_failed_unknown",
     ]) {
       expect(isFailedTurnVerdict(code)).toBe(true)
@@ -167,7 +170,6 @@ describe("isFailedTurnVerdict", () => {
   it("is not a turn that ended early with output, nor any other code", () => {
     for (const code of [
       "turn_failed_refusal",
-      "turn_failed_max_tokens",
       "turn_failed_max_turn_requests",
       "set_mode_failed",
       null,
@@ -187,5 +189,30 @@ describe("rejectedPromptText", () => {
 
   it("leaves any other message as it is", () => {
     expect(rejectedPromptText("API key expired.")).toBe("API key expired.")
+  })
+})
+
+describe("cursorUntrustedFolder", () => {
+  it("reads the folder back verbatim after the backend's fixed prefix", () => {
+    for (const path of [
+      "/Users/me/my proj",
+      "C:\\Users\\me\\a: b",
+      "/tmp/Cursor workspace trust required: x",
+    ]) {
+      expect(
+        cursorUntrustedFolder(`Cursor workspace trust required: ${path}`)
+      ).toBe(path)
+    }
+  })
+
+  it("is null for any other message", () => {
+    expect(cursorUntrustedFolder("Cursor workspace trust required: ")).toBe(
+      null
+    )
+    expect(
+      cursorUntrustedFolder(
+        "Invalid request: Workspace Trust Required: /p is not trusted."
+      )
+    ).toBe(null)
   })
 })

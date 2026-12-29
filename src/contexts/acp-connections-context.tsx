@@ -36,6 +36,7 @@ import {
 } from "@/lib/tool-call-lifecycle"
 import {
   acpConnect,
+  acpCursorTrustWorkspace,
   acpGetAgentStatus,
   acpPromptOutcome,
   acpSetMode,
@@ -133,6 +134,7 @@ import { presentSessionNotice, splitHeadline } from "@/lib/session-notices"
 import { presentPluginLoadFailures } from "@/lib/plugin-load-failures"
 import {
   acpErrorNotifiesDesktop,
+  cursorUntrustedFolder,
   isFailedTurnVerdict,
   isTurnFailureCode,
   rejectedPromptText,
@@ -696,6 +698,7 @@ type Action =
   | { type: "CONNECTION_REMOVED"; contextKey: string }
   | { type: "REMOVE_ALL" }
   | { type: "REKEY_CONNECTION"; fromKey: string; toKey: string }
+  | { type: "VIEWER_PROMOTED"; contextKey: string }
   | {
       type: "STATUS_CHANGED"
       contextKey: string
@@ -957,9 +960,9 @@ type Action =
       message: string
       /** The agent's own words, as opposed to codeg's verdict. */
       fromAgent: boolean
-      /** `message` also streamed as reply text, which the line replaces
+      /** The reply text that told this failure, which the line replaces
        *  (`SessionFailureRecord.echoed_in_reply`). */
-      echoedInReply?: boolean
+      echoedText?: string
       /** The failure record's category is `limit`. */
       limit?: boolean
       failedAt?: number
@@ -1874,7 +1877,7 @@ function ensureLiveMessage(prev: LiveMessage | null): LiveMessage {
 }
 
 /**
- * `content` without the failure account `message` a reply chunk told (see
+ * `content` without the failure account `echo` a reply chunk told (see
  * `SessionFailureRecord.echoed_in_reply`): its LAST occurrence in the last
  * main-thread text block is cut out — anything the agent appended after it
  * (Antigravity's citation notice) stays — and the block goes once nothing is
@@ -1890,10 +1893,10 @@ function ensureLiveMessage(prev: LiveMessage | null): LiveMessage {
  */
 export function dropEchoedFailureText(
   content: LiveContentBlock[],
-  message: string,
+  echo: string,
   continued = false
 ): LiveContentBlock[] {
-  const account = message.trim()
+  const account = echo.trim()
   if (!account) return content
   let index = -1
   for (let i = content.length - 1; i >= 0; i--) {
@@ -2602,6 +2605,14 @@ function connectionsReducer(
 
     case "REMOVE_ALL":
       return new Map()
+
+    case "VIEWER_PROMOTED": {
+      const conn = state.get(action.contextKey)
+      if (!conn?.isViewer) return state
+      const next = new Map(state)
+      next.set(action.contextKey, { ...conn, isViewer: false })
+      return next
+    }
 
     case "REKEY_CONNECTION": {
       const conn = state.get(action.fromKey)
@@ -3542,8 +3553,8 @@ function connectionsReducer(
       // The account already streamed as reply text (Antigravity tells a dead
       // executor as an ordinary reply chunk, and only its trajectory says it
       // ended the turn): the line takes those words' place, as on reload.
-      const content = action.echoedInReply
-        ? dropEchoedFailureText(prev.content, message)
+      const content = action.echoedText
+        ? dropEchoedFailureText(prev.content, action.echoedText)
         : prev.content
       const next = new Map(state)
       next.set(action.contextKey, {
@@ -3751,7 +3762,8 @@ function connectionsReducer(
 // ── Ref-based store (replaces useReducer + Context) ──
 
 /**
- * A `connect()` that has started but has not yet produced a store entry.
+ * A `connect()` that has started but has not yet produced a store entry (on a
+ * reconnect the dropped connection's entry is still there meanwhile).
  *
  * The whole establishment leg — agent spawn, ACP `initialize`, then
  * `session/resume|load|new` — happens inside ONE `await acpConnect(...)`, and
@@ -3902,6 +3914,14 @@ export type LiveMessageSink = (
   isLive: boolean
 ) => void
 
+interface RegisteredLiveMessageSink {
+  sink: LiveMessageSink
+  runtimeConversationId?: number
+  /** The view's connection entry, once removed: a closing view's connection
+   *  can go before its sink does. */
+  removed?: ConnectionState
+}
+
 export interface AcpActionsValue {
   connect(
     contextKey: string,
@@ -4026,6 +4046,10 @@ export interface AcpActionsValue {
    * panel's per-token mirror effect. Returns an unregister fn (idempotent —
    * only removes the entry if it still points at this sink). See
    * `LiveMessageSink`.
+   *
+   * `runtimeConversationId` names the runtime session the sink writes. Views
+   * of one connection that write the same session take turns: only the first
+   * of them mirrors (see `mirrorsLiveMessage`).
    */
   registerLiveMessageSink(
     contextKey: string,
@@ -4494,6 +4518,12 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
   // at all, so the request as issued would reconnect into a FRESH session and
   // silently abandon the conversation's history.
   const lastConnectParamsRef = useRef(new Map<string, ConnectRequest>())
+  // How many `connect()` calls each contextKey has seen. A notification whose
+  // action reopens a session captures it, so a late click can tell the
+  // request it was raised for from one the surface made since (another
+  // folder, another agent) — `lastConnectParamsRef` alone holds only the
+  // latest.
+  const connectAttemptsRef = useRef(new Map<string, number>())
   // Keys whose disconnect was requested while connect was still in flight
   const abandonedKeysRef = useRef(new Set<string>())
   // Resolvers waiting for an in-flight connect() on a key to settle. Only a
@@ -4728,8 +4758,43 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
   // Per-contextKey liveMessage sinks. Fired synchronously from `dispatch` when a
   // connection's liveMessage reference changes, mirroring it into the runtime
   // store outside React (see `LiveMessageSink`). A ref → no re-renders.
-  const liveMessageSinksRef = useRef(new Map<string, LiveMessageSink>())
-  const runtimeConversationIdsRef = useRef(new Map<string, number>())
+  const liveMessageSinksRef = useRef(
+    new Map<string, RegisteredLiveMessageSink>()
+  )
+
+  /**
+   * Whether `contextKey`'s live message is the one its runtime session shows.
+   *
+   * Two views of one conversation (a tab and the drawer) each fold the same
+   * events into their own entry, under their own message id and on their own
+   * flush timer, and both sinks write one runtime session. Letting both write
+   * swapped the running reply between two ids on every flush, and could leave
+   * it in the transcript twice when the turn ended. So one entry writes: the
+   * first in the store (the owner, which was there before its viewers), until
+   * its view closes or its connection ends.
+   */
+  const mirrorsLiveMessage = useCallback(
+    (connections: ConnectionsMap, contextKey: string): boolean => {
+      const sinks = liveMessageSinksRef.current
+      const target = sinks.get(contextKey)?.runtimeConversationId
+      const connectionId = connections.get(contextKey)?.connectionId
+      if (target === undefined || connectionId === undefined) return true
+      for (const [key, conn] of connections) {
+        if (key === contextKey) return true
+        if (
+          conn.connectionId === connectionId &&
+          conn.liveMessage !== null &&
+          conn.status !== "disconnected" &&
+          conn.status !== "error" &&
+          sinks.get(key)?.runtimeConversationId === target
+        ) {
+          return false
+        }
+      }
+      return true
+    },
+    []
+  )
 
   // Activity tracking (no re-renders)
   const lastActivityRef = useRef(new Map<string, number>())
@@ -4858,6 +4923,97 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
     [t]
   )
 
+  /**
+   * The "Trust folder" of Cursor's trust refusal
+   * (`cursor_workspace_trust_required`): the user's explicit decision, and the
+   * only way codeg trusts a folder for Cursor — it writes the marker Cursor's
+   * own interactive prompt writes.
+   *
+   * Then the session is opened again, the way the connect failure's Retry does
+   * it, but only while the surface is still where the refusal left it: holding
+   * the refused connection, ended — or, once the backend has collected that
+   * connection (`connection_gone` removes the entry), still open with no
+   * connect made since the refused one. A surface that closed, or that has
+   * since moved on to another connection or request, must not be restarted
+   * by a late click.
+   * Otherwise the user is told to send their message again.
+   */
+  const trustCursorFolder = useCallback(
+    async ({
+      contextKey,
+      connectionId,
+      attempt,
+      refused,
+      refusalKey,
+      path,
+      agentLabel,
+    }: {
+      contextKey: string
+      /** The refused connection, when the surface held one. */
+      connectionId: string | undefined
+      /** The surface's `connect()` count when the refusal arrived. */
+      attempt: number | undefined
+      /**
+       * The refused connection's agent and folder. The count alone can be a
+       * newer request's — the surface may have switched agents while this one
+       * was still opening — so the request a reopen would make must also be
+       * for what was refused.
+       */
+      refused: { agentType: AgentType; workingDir: string | null } | undefined
+      /** The refusal's notification, taken down once the folder is trusted. */
+      refusalKey: string
+      path: string
+      agentLabel: string
+    }) => {
+      const key = `cursor-trust:${path}`
+      try {
+        await acpCursorTrustWorkspace(path)
+      } catch (err) {
+        notify({
+          level: "error",
+          key,
+          title: t("cursorTrust.failed", { path }),
+          description: err instanceof Error ? err.message : String(err),
+        })
+        return
+      }
+      dismissNotification(refusalKey)
+      // Whichever way the surface holds it, it must still be waiting on the
+      // refused request: nothing connecting, no connect since, and the
+      // request a reopen would make is for the refused agent and folder.
+      const remembered = lastConnectParamsRef.current.get(contextKey)
+      const sameRequest =
+        !connectingKeysRef.current.has(contextKey) &&
+        attempt !== undefined &&
+        connectAttemptsRef.current.get(contextKey) === attempt &&
+        refused !== undefined &&
+        remembered?.agentType === refused.agentType &&
+        (remembered.workingDir ?? null) === refused.workingDir
+      const conn = storeRef.current.connections.get(contextKey)
+      const reopen =
+        sameRequest &&
+        (conn
+          ? connectionId !== undefined &&
+            conn.connectionId === connectionId &&
+            (conn.status === "error" || conn.status === "disconnected")
+          : heldOpenKeys().has(contextKey))
+      notify({
+        level: "info",
+        key,
+        title: t("cursorTrust.trusted", { agent: agentLabel, path }),
+        description: reopen
+          ? t("cursorTrust.reconnecting", { agent: agentLabel })
+          : t("cursorTrust.sendAgain"),
+      })
+      if (reopen) {
+        void reconnectRef.current?.(contextKey).catch(() => {
+          // A failed reconnect publishes (and notifies) its own failure.
+        })
+      }
+    },
+    [heldOpenKeys, t]
+  )
+
   // ── Dispatch (replaces useReducer dispatch) ──
 
   /**
@@ -4887,6 +5043,16 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
     (action: Action) => {
       const prev = storeRef.current.connections
       const next = connectionsReducer(prev, action)
+      if (next === prev) return // no change
+
+      if (action.type === "EVENT_APPLIED") {
+        // Internal seq-dedup cursor only (`useConnection` already ignores
+        // `lastAppliedSeq`): it cannot delete keys, touch attention, or change
+        // any rendered snapshot. Skip the prev-key scan, the attention walk
+        // and the per-token subscriber fan-out.
+        storeRef.current.connections = next
+        return
+      }
 
       // "No entry, no queue." A removed key must not leave deltas armed behind
       // it: they land up to `STREAM_FLUSH_MAX_MS` later, and context keys are
@@ -4914,16 +5080,16 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
       // deltas landed first call `flushStreamingQueue(key)` before removing —
       // `connect()`'s orphan rescue is the one that does, ahead of its rekey.
       if (
-        next !== prev &&
         action.type !== "STREAM_BATCH" &&
         action.type !== "BATCH_TOOL_CALL_UPDATES"
       ) {
-        for (const key of prev.keys()) {
-          if (!next.has(key)) discardStreamingKey(key)
+        for (const [key, conn] of prev) {
+          if (next.has(key)) continue
+          discardStreamingKey(key)
+          const sink = liveMessageSinksRef.current.get(key)
+          if (sink) sink.removed = conn
         }
       }
-
-      if (next === prev) return // no change
 
       storeRef.current.connections = next
 
@@ -4950,11 +5116,12 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
       // the panel and the runtime-store-driven message list then re-render off a
       // consistent snapshot (not relying on React batching to reconcile the two).
       const mirrorLiveMessage = (key: string) => {
-        const sink = liveMessageSinksRef.current.get(key)
+        const sink = liveMessageSinksRef.current.get(key)?.sink
         if (!sink) return
         const nextConn = next.get(key)
         if (!nextConn || nextConn.liveMessage == null) return
         if (nextConn.liveMessage === prev.get(key)?.liveMessage) return
+        if (!mirrorsLiveMessage(next, key)) return
         sink(nextConn.liveMessage, nextConn.status === "prompting")
       }
 
@@ -4970,7 +5137,7 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
             : undefined
         if (!conn.modelSwitches?.length && !successor) return
         const id =
-          runtimeConversationIdsRef.current.get(key) ??
+          liveMessageSinksRef.current.get(key)?.runtimeConversationId ??
           (conn.sessionId
             ? getConversationIdByExternalIdFromStore(conn.sessionId)
             : null) ??
@@ -5083,6 +5250,7 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
     },
     [
       discardStreamingKey,
+      mirrorsLiveMessage,
       notifyKeyListeners,
       notifyAllKeyListeners,
       refreshAttention,
@@ -5179,9 +5347,9 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
       sink: LiveMessageSink,
       runtimeConversationId?: number
     ) => {
-      liveMessageSinksRef.current.set(contextKey, sink)
+      const entry: RegisteredLiveMessageSink = { sink, runtimeConversationId }
+      liveMessageSinksRef.current.set(contextKey, entry)
       if (runtimeConversationId != null) {
-        runtimeConversationIdsRef.current.set(contextKey, runtimeConversationId)
         const records =
           storeRef.current.connections.get(contextKey)?.modelSwitches
         if (records?.length) {
@@ -5197,20 +5365,42 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
       // paused (e.g. blocked on a permission/question) no further delta would
       // arrive to trigger the sink. Without this replay the runtime store, and
       // thus the message list, would stay blank/stale until the next change.
-      const conn = storeRef.current.connections.get(contextKey)
-      if (conn?.liveMessage != null) {
+      const { connections } = storeRef.current
+      const conn = connections.get(contextKey)
+      if (
+        conn?.liveMessage != null &&
+        mirrorsLiveMessage(connections, contextKey)
+      ) {
         sink(conn.liveMessage, conn.status === "prompting")
       }
       return () => {
         // Idempotent: only drop the entry if it still points at this sink (a
         // remount may have already replaced it).
-        if (liveMessageSinksRef.current.get(contextKey) === sink) {
-          liveMessageSinksRef.current.delete(contextKey)
-          runtimeConversationIdsRef.current.delete(contextKey)
+        const sinks = liveMessageSinksRef.current
+        if (sinks.get(contextKey) !== entry) return
+        sinks.delete(contextKey)
+        // The view that writes this session from here on may be ahead of the
+        // one leaving, and a paused turn brings no delta to say so. One that
+        // is behind may still show a turn that has already ended.
+        const { connections: current } = storeRef.current
+        const leaving = current.get(contextKey) ?? entry.removed
+        if (runtimeConversationId === undefined || !leaving) return
+        for (const [key, other] of current) {
+          const next = sinks.get(key)
+          if (
+            next?.runtimeConversationId === runtimeConversationId &&
+            other.connectionId === leaving.connectionId &&
+            other.lastAppliedSeq >= leaving.lastAppliedSeq &&
+            other.liveMessage != null &&
+            other.status === "prompting" &&
+            mirrorsLiveMessage(current, key)
+          ) {
+            next.sink(other.liveMessage, true)
+          }
         }
       }
     },
-    []
+    [mirrorsLiveMessage]
   )
 
   const clearAcpLoadError = useCallback(
@@ -5811,6 +6001,13 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
           return t("backendErrors.agentRuntimeOutdated", {
             agent: agentLabel,
           })
+        // Cursor refused to open a session in a folder it does not trust.
+        // The folder rides in the backend's message, after a fixed prefix.
+        case "cursor_workspace_trust_required":
+          return t("backendErrors.cursorWorkspaceTrustRequired", {
+            agent: agentLabel,
+            path: cursorUntrustedFolder(message) ?? message,
+          })
         case "sdk_not_installed":
           return t("blocked.sdkMissing", { agent: agentLabel })
         case "platform_not_supported":
@@ -5833,6 +6030,10 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
           })
         case "turn_failed_max_tokens":
           return t("backendErrors.turnFailedMaxTokens", {
+            agent: agentLabel,
+          })
+        case "turn_failed_context_full":
+          return t("backendErrors.turnFailedContextFull", {
             agent: agentLabel,
           })
         case "turn_failed_max_turn_requests":
@@ -6634,8 +6835,9 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
                 own ||
                 tFailure(sessionFailureCategoryLabelKey(e.record.category)),
               fromAgent: own.length > 0,
-              echoedInReply:
-                own.length > 0 && e.record.echoed_in_reply === true,
+              echoedText: e.record.echoed_in_reply
+                ? (e.record.echoed_text ?? own)
+                : undefined,
               limit: e.record.category === "limit",
               failedAt: Date.now(),
             })
@@ -6804,7 +7006,9 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
               retryDelayMs: e.retry_delay_ms ?? null,
               reportsError: e.message.trim().length > 0,
             },
-            echoedText: e.echoed_in_reply ? e.message : undefined,
+            echoedText: e.echoed_in_reply
+              ? (e.echoed_text ?? e.message)
+              : undefined,
           })
           break
         }
@@ -6871,18 +7075,24 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
           // error is raised just before this event), and "finished
           // responding" right behind it was only ever kept off screen by the
           // notifier's 400ms global gap; a cancelled turn is one the user
-          // stopped, from this window. The one failure with no `error` event
-          // is the adapters' disguised `end_turn` carrying a typed terminal
-          // failure (landed just before this event) — that turn failed too.
+          // stopped, from this window. The failures with no `error` event
+          // are the ones a typed terminal failure record (landed just before
+          // this event) reports instead: the adapters' disguised `end_turn`,
+          // and a prompt rejection carrying the record (codex-acp 2.14's
+          // -32003 spend / usage limit, which ends `rejected`; a rejection
+          // without one raised its `error`).
           {
+            const rejected = e.stop_reason === "rejected"
             const nc =
-              quiet || e.stop_reason !== "end_turn"
+              quiet || (e.stop_reason !== "end_turn" && !rejected)
                 ? null
                 : storeRef.current.connections.get(contextKey)
             if (nc) {
               const agentLabel = getAgentLabel(nc.agentType)
               const failure = latestActiveTerminalFailure(nc.sessionFailures)
-              if (failure) {
+              if (rejected && !failure) {
+                // Notified by its own `error` event.
+              } else if (failure) {
                 void notifyDesktop(
                   "error",
                   sessionNotification(contextKey, {
@@ -7044,16 +7254,52 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
             break
           }
           const errorAgentType = nc?.agentType
+          // Cursor refused a folder it does not trust: the fix is trusting it,
+          // which only the user decides — the notification offers it, and says
+          // what trusting allows.
+          const untrustedFolder =
+            e.code === "cursor_workspace_trust_required"
+              ? cursorUntrustedFolder(e.message)
+              : null
+          // One per connection and code: the same refusal twice in a row, or
+          // a second surface on the connection, refreshes it instead.
+          const notificationKey = `acp-error:${connKey}:${e.code || e.message}`
+          const refusedAttempt = untrustedFolder
+            ? connectAttemptsRef.current.get(contextKey)
+            : undefined
           notify({
             level: route.level,
-            // One per connection and code: the same refusal twice in a row, or
-            // a second surface on the connection, refreshes it instead.
-            key: `acp-error:${connKey}:${e.code || e.message}`,
+            key: notificationKey,
             title: text,
-            description: reason,
+            description: untrustedFolder
+              ? t("backendErrors.cursorWorkspaceTrustRequiredDetail", {
+                  agent: agentLabel,
+                })
+              : reason,
             evidence,
-            actions:
-              route.opensAgentSettings && errorAgentType
+            actions: untrustedFolder
+              ? [
+                  {
+                    label: t("actions.trustFolder"),
+                    onClick: () => {
+                      void trustCursorFolder({
+                        contextKey,
+                        connectionId: nc?.connectionId,
+                        attempt: refusedAttempt,
+                        refused: nc
+                          ? {
+                              agentType: nc.agentType,
+                              workingDir: nc.workingDir,
+                            }
+                          : undefined,
+                        refusalKey: notificationKey,
+                        path: untrustedFolder,
+                        agentLabel,
+                      })
+                    },
+                  },
+                ]
+              : route.opensAgentSettings && errorAgentType
                 ? [
                     {
                       label: t("actions.openAgentsSettings"),
@@ -7149,6 +7395,15 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
                   agent: agentLabel,
                   detail: e.message,
                 })
+              // codex-acp 2.16 reopens a thread with the permissions codex
+              // stored for it, and refuses one that none of the modes it offers
+              // now represents (a managed requirement removed that mode). A
+              // sandbox mode set in Codex's settings is passed up front and
+              // wins over the stored permissions, so the message points there.
+              case "permissions_mismatch":
+                return t("backendErrors.sessionLoadPermissionsMismatch", {
+                  agent: agentLabel,
+                })
               case "session_archived":
                 return recoveryCommand
                   ? t("backendErrors.sessionArchived", {
@@ -7229,6 +7484,7 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
       t,
       tChat,
       tFailure,
+      trustCursorFolder,
     ]
   )
 
@@ -7793,6 +8049,48 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
     }
   }, [heldOpenKeys, isConnectionLiveOnBackend, markConnectionGone])
 
+  /**
+   * Let go of `contextKey`'s connection without ending it, when another view
+   * in this window still shows it: that view takes over as the owner. Returns
+   * false when nobody else does, and the caller tears the connection down.
+   *
+   * For a view that merely went away (closed, or swept as idle). Ending the
+   * agent there would drop the session under the view still open. An explicit
+   * disconnect, restart or agent switch does mean to end it.
+   */
+  const handOffConnection = useCallback(
+    (contextKey: string, connectionId: string): boolean => {
+      let heir: ConnectionState | null = null
+      for (const [key, conn] of storeRef.current.connections) {
+        if (
+          key === contextKey ||
+          conn.connectionId !== connectionId ||
+          conn.isDelegationChild ||
+          conn.status === "disconnected" ||
+          conn.status === "error"
+        ) {
+          continue
+        }
+        heir = conn
+        break
+      }
+      if (!heir) return false
+      dispatch({ type: "VIEWER_PROMOTED", contextKey: heir.contextKey })
+      captureIdentityBeforeRemoval(contextKey)
+      teardownAttachSubscription(contextKey)
+      releaseConnectionRoute(connectionId, contextKey)
+      lastActivityRef.current.delete(contextKey)
+      dispatch({ type: "CONNECTION_REMOVED", contextKey })
+      return true
+    },
+    [
+      captureIdentityBeforeRemoval,
+      dispatch,
+      releaseConnectionRoute,
+      teardownAttachSubscription,
+    ]
+  )
+
   // ── Idle sweep timer ──
   // Complements the backend keepalive: this sweep targets connections
   // that are NOT in `openTabKeys ∪ {activeKey}` — i.e. connections the
@@ -7844,6 +8142,7 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
       }
 
       for (const { contextKey, connectionId } of toDisconnect) {
+        if (handOffConnection(contextKey, connectionId)) continue
         void acpDisconnect(connectionId, true)
           .catch((error: unknown) => isConnectionGoneError(error))
           .then((released) => {
@@ -7870,6 +8169,7 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
   }, [
     captureIdentityBeforeRemoval,
     dispatch,
+    handOffConnection,
     heldOpenKeys,
     releaseConnectionRoute,
     teardownAttachSubscription,
@@ -8119,6 +8419,10 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
       // throw: a connect that never produced a store entry is precisely when
       // `reconnect()` has nothing else to go on.
       lastConnectParamsRef.current.set(contextKey, request)
+      connectAttemptsRef.current.set(
+        contextKey,
+        (connectAttemptsRef.current.get(contextKey) ?? 0) + 1
+      )
       if (connectingKeysRef.current.has(contextKey)) {
         // Parked: the call in flight runs this next, unless a newer request
         // replaces it first. The surface is waiting on THIS request from now
@@ -8307,9 +8611,8 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
           }
         }
 
-        // Orphan rescue: when no entry exists at this contextKey but an
-        // alive connection with the same sessionId exists at another
-        // contextKey, rekey instead of creating a fresh backend connection.
+        // Orphan rescue only moves an owner once its view has let go of it.
+        // Concurrent views of the same session must go through discovery.
         // This handles tab close+reopen for newly-created conversations:
         // the original tab's contextKey (e.g. "new-XXXX") differs from
         // the canonical sidebar-reopen contextKey (e.g. "conv-{folderId}-
@@ -8317,10 +8620,23 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
         // in-flight live state (live_message, pending_permission, etc.)
         // that we want to preserve across the remount.
         if (!existing && sessionId) {
+          const held = heldOpenKeys()
+          const { connections, activeKey, keyListeners } = storeRef.current
           let orphanKey: string | null = null
           let orphanConn: ConnectionState | null = null
-          for (const [key, conn] of storeRef.current.connections) {
-            if (key === contextKey) continue
+          for (const [key, conn] of connections) {
+            // A mounted useConnection still subscribes after another view
+            // takes focus, even if the first view isn't a registered tab.
+            if (
+              key === contextKey ||
+              key === activeKey ||
+              held.has(key) ||
+              keyListeners.has(key) ||
+              conn.isViewer ||
+              conn.isDelegationChild
+            ) {
+              continue
+            }
             if (
               conn.sessionId === sessionId &&
               conn.agentType === agentType &&
@@ -8353,9 +8669,6 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
             const lastActivity = lastActivityRef.current.get(orphanKey)
             lastActivityRef.current.delete(orphanKey)
             lastActivityRef.current.set(contextKey, lastActivity ?? Date.now())
-            if (storeRef.current.activeKey === orphanKey) {
-              setActiveKey(contextKey)
-            }
             // Migrate any active attach subscription from the orphan key to
             // the new key. The handlers' contextKey was captured by closure
             // at attach time, so a simple Map rename would leave events
@@ -8529,6 +8842,9 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
           agentType,
           workingDir: nextWorkingDir,
         })
+        // The entry speaks for itself from here: with the marker still up, one
+        // that fails while its snapshot loads would read as still connecting.
+        setConnectPending(contextKey, null)
 
         // Subscribe-with-Snapshot path. When the active transport supports
         // the attach protocol (currently web mode), the per-connection WS
@@ -8693,6 +9009,7 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
       consumeBufferedEvents,
       dispatch,
       flushStreamingQueue,
+      heldOpenKeys,
       isConnectionLiveOnBackend,
       isConnectionReferencedLocally,
       localOwnerKeyOf,
@@ -8701,7 +9018,6 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
       releaseConnectionRoute,
       resolveConnectBlockState,
       seedDelegationsFromSnapshot,
-      setActiveKey,
       setConnectError,
       setConnectPending,
       setupAttachSubscription,
@@ -8761,6 +9077,9 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
         dispatch({ type: "CONNECTION_REMOVED", contextKey })
         return true
       }
+      if (onlyIfIdle && handOffConnection(contextKey, conn.connectionId)) {
+        return true
+      }
       // A failed backend teardown must not strand the local entry: propagating
       // would leak the attach subscription and leave an entry that makes the
       // next `connect()` take its "already connected" fast path, which is
@@ -8795,6 +9114,7 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
     [
       captureIdentityBeforeRemoval,
       dispatch,
+      handOffConnection,
       releaseConnectionRoute,
       retireTurnFailures,
       setConnectError,
@@ -9287,11 +9607,14 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
     async (contextKey: string, requestId: string, optionId: string) => {
       const conn = storeRef.current.connections.get(contextKey)
       if (!conn) {
-        console.error(
-          "[AcpConnections] respondPermission: no connection for",
-          contextKey
+        // Throw, don't silently return (as `answerQuestion` below): the
+        // permission card awaits this and holds its options disabled and its
+        // collapse locked until it settles. A quiet resolve clears nothing, so
+        // the card would sit "sending" for good; the throw routes to its
+        // retryable inline error instead.
+        throw new Error(
+          `[AcpConnections] respondPermission: no connection for ${contextKey}`
         )
-        return
       }
       try {
         lastActivityRef.current.set(contextKey, Date.now())

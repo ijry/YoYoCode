@@ -15,7 +15,6 @@ import {
 import { QRCodeSVG } from "qrcode.react"
 import { useTranslations } from "next-intl"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { Switch } from "@/components/ui/switch"
 import {
   Dialog,
   DialogContent,
@@ -330,7 +329,6 @@ export function WebServiceSettings() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const [portProbe, setPortProbe] = useState<WebServicePortProbe | null>(null)
-  const [autoStart, setAutoStart] = useState(false)
   const [configLoaded, setConfigLoaded] = useState(false)
   const [selectedAddress, setSelectedAddress] = useState<string | null>(null)
   const [publicUrl, setPublicUrl] = useState<string | null>(null)
@@ -398,7 +396,6 @@ export function WebServiceSettings() {
       const savedConfig = configResult.config
       const edited = editSeqRef.current !== editsAtStart
       setStatus(info)
-      if (!edited) setAutoStart(savedConfig.autoStart ?? false)
       if (info) {
         setPort(String(info.port))
         setHost(asWebServiceHost(info.bindHost))
@@ -486,26 +483,22 @@ export function WebServiceSettings() {
     }
   }
 
-  const persistWebServiceConfig = useCallback(
-    async (nextAutoStart = autoStart) => {
-      const portNum = parseInt(port, 10)
-      if (!Number.isFinite(portNum) || portNum < 1 || portNum > 65535) {
-        return
-      }
+  const persistWebServiceConfig = useCallback(async () => {
+    const portNum = parseInt(port, 10)
+    if (!Number.isFinite(portNum) || portNum < 1 || portNum > 65535) {
+      return
+    }
 
-      try {
-        await updateWebServiceConfig({
-          port: portNum,
-          token: token.trim() || null,
-          autoStart: nextAutoStart,
-          host,
-        })
-      } catch {
-        setError(t("saveConfigFailed"))
-      }
-    },
-    [autoStart, host, port, t, token]
-  )
+    try {
+      await updateWebServiceConfig({
+        port: portNum,
+        token: token.trim() || null,
+        host,
+      })
+    } catch {
+      setError(t("saveConfigFailed"))
+    }
+  }, [host, port, t, token])
 
   useEffect(() => {
     if (!configLoaded) return
@@ -701,24 +694,6 @@ export function WebServiceSettings() {
             placeholder={t("tokenPlaceholder")}
           />
           <p className="text-xs text-muted-foreground">{t("tokenHint")}</p>
-
-          {/* Auto-start config */}
-          <div className="flex items-center gap-4">
-            <label className="w-20 text-sm font-medium">{t("autoStart")}</label>
-            <div className="flex min-w-0 items-center gap-3">
-              <Switch
-                checked={autoStart}
-                onCheckedChange={(checked) => {
-                  markEdited()
-                  setAutoStart(checked)
-                  void persistWebServiceConfig(checked)
-                }}
-              />
-              <span className="text-sm text-muted-foreground">
-                {t("autoStartHint")}
-              </span>
-            </div>
-          </div>
 
           {/* Start/Stop button */}
           <div className="flex items-center gap-4">

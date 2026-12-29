@@ -82,6 +82,7 @@ pub(crate) fn turn_limit_failure(incident_id: &str) -> SessionFailureRecord {
         actions: Vec::new(),
         resolved: false,
         echoed_in_reply: false,
+        echoed_text: None,
     }
 }
 

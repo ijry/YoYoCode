@@ -10,6 +10,7 @@ pub mod codex_code_mode;
 mod codex_desktop_attachments;
 mod codex_async_questions;
 mod codex_file_citations;
+mod codex_heartbeat;
 pub mod cursor;
 pub mod deepseek;
 pub mod gemini;
@@ -714,6 +715,20 @@ fn take_degraded_frames(text: &mut String, send_id: &mut Option<String>) -> bool
     true
 }
 
+/// Return `raw` with codeg's internal routing/brief/extension frames removed
+/// (the same pass [`RouteSanitized`] applies to user turns), or `None` when
+/// nothing user-visible remains. Parsers that choose titles or count summary
+/// turns before `RouteSanitized` runs use this without mutating the raw blocks
+/// that `RouteSanitized` and turn-timing journals still inspect.
+pub(crate) fn visible_user_text_without_internal_frames(raw: &str) -> Option<String> {
+    let mut text = raw.to_string();
+    let mut send_id = None;
+    sanitize_text(&mut text);
+    take_degraded_frames(&mut text, &mut send_id);
+    let trimmed = text.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
+}
+
 /// Expand a leading `~` in a relocation env var, for the agents whose OWN
 /// resolver does that.
 ///
@@ -1188,6 +1203,62 @@ pub fn turn_error_message(
     })
 }
 
+/// [`turn_error_message`] for a reply the model's output token limit cut off, for
+/// an agent that records the cut-off without words of its own.
+///
+/// Reasoning can use the whole limit, so such a reply may hold nothing but a
+/// thought: without the line the thread ends there with no word of why. Only for
+/// a run that ended on it: most agents carry on by themselves first.
+pub fn truncated_reply_message(
+    id: String,
+    output_tokens: Option<u64>,
+    timestamp: DateTime<Utc>,
+) -> Option<crate::models::UnifiedMessage> {
+    let output = output_tokens
+        .filter(|output| *output > 0)
+        .map(|output| format!(" ({output} output tokens)"))
+        .unwrap_or_default();
+    turn_error_message(
+        id,
+        &format!("Response was truncated: the model reached its output token limit{output}."),
+        timestamp,
+    )
+}
+
+/// A failure line ([`turn_error_message`]) as a turn, for a parser that builds
+/// turns directly.
+pub fn turn_error_turn(id: String, line: crate::models::UnifiedMessage) -> MessageTurn {
+    MessageTurn {
+        send_id: None,
+        extension_appended: Vec::new(),
+        id,
+        role: TurnRole::System,
+        blocks: line.content,
+        timestamp: line.timestamp,
+        usage: None,
+        duration_ms: None,
+        model: None,
+        completed_at: line.completed_at,
+        agent_message_id: None,
+    }
+}
+
+/// Where the failure lines of `turns` are, and what they say.
+#[cfg(test)]
+pub(crate) fn turn_error_lines(turns: &[MessageTurn]) -> Vec<(usize, String)> {
+    turns
+        .iter()
+        .enumerate()
+        .filter_map(|(i, turn)| match turn.blocks.as_slice() {
+            [ContentBlock::TurnError { message }] => {
+                assert!(matches!(turn.role, TurnRole::System));
+                Some((i, message.clone()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 /// How many of `turns` are somebody's message: all but a failed turn's line
 /// ([`turn_error_message`]), which reports a failure rather than saying
 /// anything — the list summaries never counted its record either.
@@ -1506,7 +1577,8 @@ pub fn infer_context_window_max_tokens(model: Option<&str>) -> Option<u64> {
             // leaving those sessions with no context meter at all. The
             // exceptions are the 500K models at the same 95%: GPT-6.1 Terra
             // (codex 0.165), and from codex 0.170 GPT-6.2 Sol and GPT-6.1 Sol
-            // (272K up to 0.166). GPT-6.2 Astra stays on 272K.
+            // (272K up to 0.166). GPT-6.2 Astra, and GPT-6.3 Astra (codex
+            // 0.177), stay on 272K.
             if normalized.starts_with("gpt-6.1-terra")
                 || normalized.starts_with("gpt-6.1-sol")
                 || normalized.starts_with("gpt-6.2-sol")
@@ -3123,16 +3195,18 @@ mod tests {
         // Natively 1M models need no marker: Claude Code's baked catalog
         // (CLI 2.1.293) flags Opus from 4.7, Sonnet from 5, Haiku from 5.5 and
         // every Fable and Mythos as `native_1m` (CLI 2.1.321 adds Fable 5.2 and
-        // Mythos 5.2, both `native_1m`).
+        // Mythos 5.2, CLI 2.1.354 Opus 5.6 and Sonnet 5.6).
         for model in [
             "claude-haiku-5-5",
             "claude-sonnet-5",
             "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             "claude-sonnet-5-20260101",
             "claude-opus-4-7",
             "claude-opus-4-8",
             "claude-opus-5",
             "claude-opus-5-5",
+            "claude-opus-5-6",
             "claude-fable-5",
             "claude-fable-5-1",
             "claude-fable-5-2",
@@ -3233,6 +3307,10 @@ mod tests {
         );
         assert_eq!(
             infer_context_window_max_tokens(Some("gpt-6.2-astra")),
+            Some(258_000)
+        );
+        assert_eq!(
+            infer_context_window_max_tokens(Some("gpt-6.3-astra")),
             Some(258_000)
         );
         // Kimi's k3 family is the 1M lane; k2.x stays on 256K. The provider

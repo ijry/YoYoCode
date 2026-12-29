@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { NextIntlClientProvider } from "next-intl"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -86,9 +86,13 @@ vi.mock("./aux-panel-tasks-tab", () => ({
   TasksAuxTab: () => <div data-testid="body-tasks" />,
 }))
 vi.mock("./aux-panel-forge-tab", () => ({
-  ForgeAuxTab: ({ auxTab, forgeTab }: { auxTab: string; forgeTab: string }) => (
-    <div data-testid={`body-${auxTab}`} data-forge-tab={forgeTab} />
-  ),
+  ForgeAuxTab: ({
+    auxTab,
+    forgeTab,
+  }: {
+    auxTab: "issues" | "pull_requests"
+    forgeTab: string
+  }) => <div data-testid={`body-${auxTab}`} data-forge-tab={forgeTab} />,
 }))
 // An extension's panel is the panel host's business: which one the tab asks
 // for, and where, is what matters here.
@@ -181,8 +185,15 @@ vi.mock("@/contexts/aux-panel-context", async () => {
     useOptionalAuxPanelTabs: () => null,
   }
 })
+// Folder 0 is an unsent chat draft's: no such folder. Otherwise the folder
+// is a chat's hidden one exactly in chat mode.
 vi.mock("@/contexts/active-folder-context", () => ({
-  useActiveFolder: () => ({ activeFolderId: scene.folderId }),
+  useActiveFolder: () => ({
+    activeFolderId: scene.folderId,
+    activeFolder: scene.folderId
+      ? { id: scene.folderId, kind: scene.chatMode ? "chat" : "regular" }
+      : null,
+  }),
 }))
 vi.mock("@/hooks/use-is-active-chat-mode", () => ({
   useIsActiveChatMode: () => scene.chatMode,
@@ -281,6 +292,13 @@ function railTabs(): string[] {
 
 const storedOrder = () => JSON.parse(localStorage.getItem(KEY) ?? "null")
 
+/** The name of the tab showing: the tab seated on the panel's island. */
+function shownTitle(): HTMLElement {
+  const tab = document.querySelector<HTMLElement>("[data-island-tab]")
+  if (!tab) throw new Error("no tab name shown")
+  return tab
+}
+
 /** What another window writing the key looks like from this one. */
 function writeFromAnotherWindow(value: unknown) {
   localStorage.setItem(KEY, JSON.stringify(value))
@@ -293,18 +311,39 @@ describe("resolveAuxTabView", () => {
   it("shows all tabs and keeps the selection in a folder workspace", () => {
     expect(resolveAuxTabView("file_tree", 1, false)).toEqual({
       showFolderTabs: true,
+      showChatTabs: false,
+      filesDisabled: false,
       effectiveTab: "file_tree",
     })
     expect(resolveAuxTabView("session_details", 1, false)).toEqual({
       showFolderTabs: true,
+      showChatTabs: false,
+      filesDisabled: false,
       effectiveTab: "session_details",
     })
   })
 
-  it("collapses to Session Details in chat mode, even with a bound folder", () => {
-    // A bound chat conversation has a (hidden) folder id but is chat mode.
+  it("offers Session Details and Files in a chat with its hidden folder", () => {
+    expect(resolveAuxTabView("file_tree", 1, true)).toEqual({
+      showFolderTabs: false,
+      showChatTabs: true,
+      filesDisabled: false,
+      effectiveTab: "file_tree",
+    })
+    // The other folder tabs are not a chat's.
     expect(resolveAuxTabView("git_log", 1, true)).toEqual({
       showFolderTabs: false,
+      showChatTabs: true,
+      filesDisabled: false,
+      effectiveTab: "session_details",
+    })
+  })
+
+  it("lists a chat draft's Files tab disabled until it has a folder", () => {
+    expect(resolveAuxTabView("file_tree", null, true)).toEqual({
+      showFolderTabs: false,
+      showChatTabs: true,
+      filesDisabled: true,
       effectiveTab: "session_details",
     })
   })
@@ -312,6 +351,8 @@ describe("resolveAuxTabView", () => {
   it("collapses to Session Details when no folder is open", () => {
     expect(resolveAuxTabView("changes", null, false)).toEqual({
       showFolderTabs: false,
+      showChatTabs: false,
+      filesDisabled: false,
       effectiveTab: "session_details",
     })
   })
@@ -403,25 +444,55 @@ describe("AuxPanel", () => {
     expect(rail()).toBeVisible()
   })
 
-  it("titles the strip with the selected tab where the tabs used to be", () => {
+  it("names the selected tab in a tab seated on its island, the rail inside it", () => {
     scene.initialTab = "git_log"
     renderPanel()
-    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
-      "Commits"
-    )
-    // The strip no longer hosts a tab switcher of its own.
+    expect(shownTitle()).toHaveTextContent("Commits")
+    // The name sits on the canvas strip above the island, seated on it.
+    const strip = shownTitle().closest(".island-strip")
+    expect(strip).not.toBeNull()
+    expect(shownTitle().closest("[data-island]")).toBeNull()
+    // The island holds the tabs and the rail down its end edge: the two show
+    // and hide together.
+    const island = document.querySelector("[data-island]")
+    expect(island).toContainElement(rail())
+    expect(island).toContainElement(screen.getByTestId("body-git_log"))
+    // Nothing above the island hosts a tab switcher of its own.
     expect(screen.getAllByRole("tablist")).toHaveLength(1)
   })
 
-  it("keeps the title clear of the window-chrome overlay", () => {
+  it("keeps the top strip's end for the window-chrome overlay, the rest draggable", () => {
     renderPanel()
-    const strip = screen.getByRole("heading", { level: 2 }).parentElement
-    const reserve = strip?.querySelector<HTMLElement>(".chrome-reserve")
+    const reserve = document.querySelector<HTMLElement>(".chrome-reserve")
     expect(reserve?.style.width).toBe(`${RIGHT_CHROME_CLUSTER}px`)
-    expect(screen.getByRole("heading", { level: 2 })).toHaveClass(
-      "min-w-0",
-      "truncate"
+    const strip = reserve?.parentElement
+    expect(strip).toContainElement(shownTitle())
+    expect(strip?.querySelector("[data-tauri-drag-region]")).not.toBeNull()
+  })
+
+  it("seats the tab's name on the island on the desktop only", () => {
+    const { unmount } = renderPanel()
+    expect(document.querySelector("[data-island-tab]")).not.toBeNull()
+    unmount()
+
+    // The narrow window's drawer: the tabs keep their own layout.
+    scene.mobile = true
+    const drawer = renderPanel()
+    expect(document.querySelector("[data-island]")).toBeNull()
+    expect(document.querySelector("[data-island-tab]")).toBeNull()
+    expect(screen.getByTestId("body-session_details")).toBeInTheDocument()
+    drawer.unmount()
+
+    // The phone UI's drawer, at any window width.
+    scene.mobile = false
+    render(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <AuxPanel phoneLayout />
+      </NextIntlClientProvider>
     )
+    expect(document.querySelector("[data-island]")).toBeNull()
+    expect(document.querySelector("[data-island-tab]")).toBeNull()
+    expect(screen.getByTestId("body-session_details")).toBeInTheDocument()
   })
 
   it("switches the panel from the rail and retitles it", () => {
@@ -432,7 +503,7 @@ describe("AuxPanel", () => {
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Files" }), {
       button: 0,
     })
-    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Files")
+    expect(shownTitle()).toHaveTextContent("Files")
     expect(screen.getByTestId("body-file_tree")).toBeVisible()
     expect(screen.getByRole("tab", { name: "Files" })).toHaveAttribute(
       "aria-selected",
@@ -448,7 +519,7 @@ describe("AuxPanel", () => {
     // time this click lands the tab is selected — it must not count as the
     // second one.
     await user.click(screen.getByRole("tab", { name: "Files" }))
-    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Files")
+    expect(shownTitle()).toHaveTextContent("Files")
 
     await user.click(screen.getByRole("tab", { name: "Files" }))
     expect(container).toBeEmptyDOMElement()
@@ -477,7 +548,7 @@ describe("AuxPanel", () => {
     // consumes the press it started. The keyboard's clicks after it must not.
     await user.pointer([
       { keys: "[MouseLeft>]", target: details },
-      { target: screen.getByRole("heading", { level: 2 }) },
+      { target: shownTitle() },
       { keys: "[/MouseLeft]" },
     ])
     act(() => details.focus())
@@ -669,13 +740,11 @@ describe("AuxPanel", () => {
       KEY,
       JSON.stringify(["git_log", "changes", "file_tree", "session_details"])
     )
-    scene.chatMode = true
+    scene.folderId = null
     scene.initialTab = "git_log"
     renderPanel()
 
-    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
-      "Session Details"
-    )
+    expect(shownTitle()).toHaveTextContent("Session Details")
     // display:none drops the lone trigger out of the tab order, while it stays
     // in the DOM for the panel's aria-labelledby.
     expect(rail()).toHaveClass("hidden")
@@ -685,13 +754,117 @@ describe("AuxPanel", () => {
     ).toBeInTheDocument()
   })
 
+  it("shows Session Details and Files in a chat with its folder, in the stored order", () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify(["git_log", "file_tree", "changes", "session_details"])
+    )
+    scene.chatMode = true
+    scene.initialTab = "git_log"
+    renderPanel()
+
+    expect(rail()).not.toHaveClass("hidden")
+    expect(railTabs()).toEqual(["Files", "Session Details"])
+    // A folder-only selection falls back to Session Details.
+    expect(shownTitle()).toHaveTextContent("Session Details")
+
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Files" }), {
+      button: 0,
+    })
+    expect(shownTitle()).toHaveTextContent("Files")
+    expect(screen.getByTestId("body-file_tree")).toBeInTheDocument()
+  })
+
+  it("shows a chat draft's rail with Files disabled until the first message", () => {
+    // An unsent chat draft: chat mode, no folder yet (its tab's folder 0).
+    Object.assign(scene, { chatMode: true, folderId: 0 })
+    scene.initialTab = "file_tree"
+    renderPanel()
+
+    expect(rail()).not.toHaveClass("hidden")
+    expect(railTabs()).toEqual(["Session Details", "Files"])
+    const files = screen.getByRole("tab", { name: "Files" })
+    expect(files).toBeDisabled()
+    expect(files).toHaveAttribute(
+      "title",
+      "Files appear here after the first message is sent"
+    )
+    // A stored Files selection falls back, and a press doesn't open it.
+    expect(shownTitle()).toHaveTextContent("Session Details")
+    fireEvent.mouseDown(files, { button: 0 })
+    expect(shownTitle()).toHaveTextContent("Session Details")
+    expect(
+      screen.getByRole("tabpanel", { name: "Session Details" })
+    ).toHaveAttribute("data-state", "active")
+  })
+
+  it("disables a chat draft's Files tab in the mobile row too", () => {
+    Object.assign(scene, { chatMode: true, folderId: 0, mobile: true })
+    renderPanel()
+    expect(screen.getByRole("tab", { name: "Files" })).toBeDisabled()
+    expect(screen.getByRole("tab", { name: "Session Details" })).toBeEnabled()
+  })
+
+  it("keeps a Files selection when a chat with its folder is shown", () => {
+    scene.chatMode = true
+    scene.initialTab = "file_tree"
+    renderPanel()
+    expect(shownTitle()).toHaveTextContent("Files")
+  })
+
+  it("moves a chat's tabs past each other with Alt+↑/↓, keeping the rest in place", () => {
+    // Hidden tabs between the two keep their positions when the shown ones swap.
+    localStorage.setItem(
+      KEY,
+      JSON.stringify([
+        "session_details",
+        "changes",
+        "comic",
+        "file_tree",
+        "git_log",
+        "automations",
+        "tasks",
+        "issues",
+        "pull_requests",
+      ])
+    )
+    scene.chatMode = true
+    renderPanel()
+    expect(railTabs()).toEqual(["Session Details", "Files"])
+    const files = screen.getByRole("tab", { name: "Files" })
+    act(() => files.focus())
+
+    fireEvent.keyDown(files, { key: "ArrowUp", altKey: true })
+    expect(railTabs()).toEqual(["Files", "Session Details"])
+    expect(storedOrder()).toEqual([
+      "file_tree",
+      "changes",
+      "comic",
+      "session_details",
+      "git_log",
+      "automations",
+      "tasks",
+      "issues",
+      "pull_requests",
+    ])
+    expect(screen.getByRole("tab", { name: "Files" })).toHaveFocus()
+
+    // Already on top among the shown tabs: nothing moves.
+    const before = localStorage.getItem(KEY)
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Files" }), {
+      key: "ArrowUp",
+      altKey: true,
+    })
+    expect(localStorage.getItem(KEY)).toBe(before)
+  })
+
   it("lists the tabs in the stored order on mobile, without the title strip or the rail", () => {
     localStorage.setItem(KEY, JSON.stringify(REVERSED))
     scene.mobile = true
     renderPanel()
 
     expect(document.querySelector("[data-aux-tab-rail]")).toBeNull()
-    expect(screen.queryByRole("heading", { level: 2 })).toBeNull()
+    expect(document.querySelector("[data-island-tab]")).toBeNull()
     const list = screen.getByRole("tablist")
     expect(list).toHaveAttribute("aria-orientation", "horizontal")
     expect(
@@ -717,6 +890,50 @@ describe("AuxPanel", () => {
     expect(container).toBeEmptyDOMElement()
   })
 
+  it("adds a host's own tab at the end of the mobile row, and titles the header with the tab shown", async () => {
+    scene.mobile = true
+    const user = userEvent.setup()
+    function Host() {
+      const [selected, setSelected] = useState(false)
+      return (
+        <NextIntlClientProvider locale="en" messages={enMessages}>
+          <AuxPanel
+            extraTab={{
+              key: "extra",
+              label: "Terminal",
+              icon: <span />,
+              content: <div data-testid="extra-body" />,
+              selected,
+              onSelectedChange: setSelected,
+            }}
+            renderHeader={(title) => <h3>{title}</h3>}
+          />
+        </NextIntlClientProvider>
+      )
+    }
+    render(<Host />)
+    const names = within(screen.getByRole("tablist"))
+      .getAllByRole("tab")
+      .map((tab) => tab.getAttribute("aria-label"))
+    expect(names[names.length - 1]).toBe("Terminal")
+    expect(screen.getByRole("heading", { level: 3 })).toHaveTextContent(
+      "Session Details"
+    )
+    expect(screen.queryByTestId("extra-body")).toBeNull()
+
+    await user.click(screen.getByRole("tab", { name: "Terminal" }))
+    expect(screen.getByTestId("extra-body")).toBeVisible()
+    expect(screen.getByRole("heading", { level: 3 })).toHaveTextContent(
+      "Terminal"
+    )
+    // One of the panel's own takes over again.
+    await user.click(screen.getByRole("tab", { name: "Changes" }))
+    expect(screen.queryByTestId("extra-body")).toBeNull()
+    expect(screen.getByRole("heading", { level: 3 })).toHaveTextContent(
+      "Changes"
+    )
+  })
+
   it("opens a work tab from the rail, mounting its body on first view", () => {
     renderPanel()
     // Lazy, like the folder tabs: nothing behind a tab never opened.
@@ -726,9 +943,7 @@ describe("AuxPanel", () => {
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Issues" }), {
       button: 0,
     })
-    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
-      "Issues"
-    )
+    expect(shownTitle()).toHaveTextContent("Issues")
     expect(screen.getByTestId("body-issues")).toBeVisible()
     expect(screen.getByTestId("body-issues")).toHaveAttribute(
       "data-forge-tab",
@@ -750,9 +965,7 @@ describe("AuxPanel", () => {
     fireEvent.mouseDown(screen.getByRole("tab", { name: "To-dos" }), {
       button: 0,
     })
-    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
-      "To-dos"
-    )
+    expect(shownTitle()).toHaveTextContent("To-dos")
     expect(screen.getByTestId("body-tasks")).toBeVisible()
 
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Automations" }), {
@@ -767,9 +980,7 @@ describe("AuxPanel", () => {
     renderPanel()
     expect(railTabs()).toContain("Merge requests")
     expect(railTabs()).not.toContain("Pull requests")
-    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
-      "Merge requests"
-    )
+    expect(shownTitle()).toHaveTextContent("Merge requests")
     // Asked about the project the rail is showing.
     expect(scene.providerAsked).toContain(1)
   })
@@ -784,9 +995,7 @@ describe("AuxPanel", () => {
     scene.initialTab = "tasks"
     scene.folderId = null
     renderPanel()
-    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
-      "Session Details"
-    )
+    expect(shownTitle()).toHaveTextContent("Session Details")
     expect(
       screen.getByRole("tabpanel", { name: "Session Details" })
     ).toHaveAttribute("data-state", "active")
@@ -843,9 +1052,7 @@ describe("AuxPanel", () => {
       fireEvent.mouseDown(screen.getByRole("tab", { name: "Jira board" }), {
         button: 0,
       })
-      expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
-        "Jira board"
-      )
+      expect(shownTitle()).toHaveTextContent("Jira board")
       expect(screen.getByTestId(`body-${BOARD}`)).toHaveAttribute(
         "data-placement",
         "workspace"
@@ -956,9 +1163,7 @@ describe("AuxPanel", () => {
 
       act(() => contribute(false))
       expect(railTabs()).not.toContain("Jira board")
-      expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
-        "Session Details"
-      )
+      expect(shownTitle()).toHaveTextContent("Session Details")
       // The stored order still holds its place.
       expect(storedOrder()).toContain(BOARD)
     })

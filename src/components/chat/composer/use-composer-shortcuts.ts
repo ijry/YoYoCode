@@ -105,8 +105,7 @@ export function useComposerShortcuts({
   logLabel = "Composer",
 }: ComposerShortcutsOptions): ComposerShortcuts {
   const locale = useLocale()
-  // Office labels/prompts and the locked-skill toast live with the welcome
-  // page's quick actions — the "+" menu mirrors that surface.
+  // Office skill labels and prompt templates.
   const tQa = useTranslations("Folder.chat.welcomePanel.quickActions")
   const experts = useBuiltInExperts()
   const science = useBuiltInScience()
@@ -216,8 +215,7 @@ export function useComposerShortcuts({
     [agentType, skillStatusReady, enabledIds, comicManualOnly]
   )
 
-  // A locked skill opens its pack on the Harness page — the same warning the
-  // welcome page's quick actions give.
+  // A locked skill opens its pack on the Harness page.
   const notifySkillNotEnabled = useSkillNotEnabledToast(agentType ?? null)
 
   // Insert a skill shortcut: seed the template only into an *empty* composer

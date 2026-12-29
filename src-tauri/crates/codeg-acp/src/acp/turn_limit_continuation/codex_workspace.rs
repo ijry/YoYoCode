@@ -144,6 +144,7 @@ impl ContinuationInjection {
             actions: Vec::new(),
             resolved: false,
             echoed_in_reply: false,
+            echoed_text: None,
         };
         if emit_with_state_gated(state, emitter, AcpEvent::SessionFailure { record }, |s| {
             eligible(s, session_id, cancel_epoch, since_ms)

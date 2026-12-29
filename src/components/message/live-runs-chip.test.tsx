@@ -20,7 +20,17 @@ import {
 } from "@/contexts/acp-connections-context"
 import { EMPTY_ATTENTION_INDEX } from "@/lib/conversation-attention"
 import type { AsyncTaskRecord } from "@/lib/types"
-import { LiveRunsChip, type LiveRunsList } from "./live-runs-chip"
+import { OverlayHostHiddenProvider } from "@/components/ui/overlay-host-hidden"
+import type { AdaptedToolCallPart } from "@/lib/adapters/ai-elements-adapter"
+import { COLLAB_OP_KEY } from "@/lib/collab-tool"
+import type { AgentType } from "@/lib/types"
+import { SessionViewerHostContext } from "./session-viewer-host-context"
+import { TurnAgentProvider } from "./turn-agent-context"
+import {
+  LiveRunsChip,
+  LiveRunsGroups,
+  type LiveRunsList,
+} from "./live-runs-chip"
 
 const m = enMessages.Folder.chat
 
@@ -212,5 +222,124 @@ describe("LiveRunsChip", () => {
     )
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "3 running" })).toBeDisabled()
+  })
+
+  it("pauses elapsed ticks while mounted inside a hidden tab host", () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date("2026-12-09T12:00:10Z"))
+      const startedAt = Date.now() - 10_000
+      const listRuns = runs({
+        tasks: [],
+        delegations: [],
+        subagents: [
+          {
+            key: "bg:a1",
+            part: null,
+            background: true,
+            description: "Survey the runners",
+            startedAt,
+          },
+        ],
+      })
+      const tree = (hidden: boolean) => (
+        <NextIntlClientProvider locale="en" messages={enMessages}>
+          <StaticConnectionStoreProvider store={store()}>
+            <OverlayHostHiddenProvider hidden={hidden}>
+              <LiveRunsGroups
+                runs={listRuns}
+                stopping={new Set()}
+                onNavigate={vi.fn()}
+              />
+            </OverlayHostHiddenProvider>
+          </StaticConnectionStoreProvider>
+        </NextIntlClientProvider>
+      )
+
+      const { rerender } = render(tree(false))
+      expect(screen.getByText(/10s/)).toBeVisible()
+
+      rerender(tree(true))
+      act(() => vi.advanceTimersByTime(5_000))
+      // Frozen while hidden: no timer tick runs for an invisible tab.
+      expect(screen.getByText(/10s/)).toBeInTheDocument()
+
+      rerender(tree(false))
+      expect(screen.getByText(/15s/)).toBeVisible()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe("LiveRunsGroups: collab sub-agent ops", () => {
+  const CHILD = "019a1cf0-5aaa-7bbb-8ccc-0123456789ab"
+  // A running codex / TRAE CLI `wait` on one child, as the live stream
+  // classifies it (`isCodexCollabInput`).
+  const waitPart: AdaptedToolCallPart = {
+    type: "tool-call",
+    toolCallId: "call-wait",
+    toolName: "collab_agent",
+    input: JSON.stringify({
+      prompt: "",
+      senderThreadId: "t-main",
+      receiverThreadIds: [CHILD],
+      agentsStates: { [CHILD]: { status: "running", message: null } },
+      status: "inProgress",
+      [COLLAB_OP_KEY]: "wait_agent",
+    }),
+    state: "input-available",
+  }
+
+  function renderGroups(agentType: AgentType, open = vi.fn()) {
+    const onNavigate = vi.fn()
+    renderChip(
+      <TurnAgentProvider value={{ agentType, conversationId: 1 }}>
+        <SessionViewerHostContext.Provider value={{ open }}>
+          <LiveRunsGroups
+            runs={runs({
+              tasks: [],
+              delegations: [],
+              subagents: [
+                {
+                  key: "fg:call-wait",
+                  part: waitPart,
+                  background: false,
+                  description: null,
+                  startedAt: null,
+                },
+              ],
+            })}
+            stopping={new Set()}
+            onNavigate={onNavigate}
+          />
+        </SessionViewerHostContext.Provider>
+      </TurnAgentProvider>
+    )
+    return { open, onNavigate }
+  }
+
+  it("says what the op is, not that a sub-agent is starting", () => {
+    renderGroups("trae")
+    expect(screen.getByText(`${m.collabAgent.opWait} #019a1cf0`)).toBeVisible()
+    expect(screen.queryByText(m.contentParts.agentFallbackTitle)).toBeNull()
+    // TRAE CLI's child thread is no session codeg can read: nothing to open.
+    expect(screen.queryByRole("button")).toBeNull()
+  })
+
+  it("opens a codex child's session from its row", async () => {
+    const { open, onNavigate } = renderGroups("codex")
+    await userEvent.click(
+      screen.getByRole("button", { name: `${m.collabAgent.opWait} #019a1cf0` })
+    )
+    expect(onNavigate).toHaveBeenCalledOnce()
+    expect(open).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "agentSession",
+        sessionId: CHILD,
+        agentType: "codex",
+        live: true,
+      })
+    )
   })
 })

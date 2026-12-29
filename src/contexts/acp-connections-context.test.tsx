@@ -1,4 +1,4 @@
-import { useEffect } from "react"
+import { useEffect, useRef } from "react"
 import { act, cleanup, render } from "@testing-library/react"
 import { useTranslations } from "next-intl"
 import {
@@ -39,6 +39,10 @@ import {
   resetAppWorkspaceStore,
   useAppWorkspaceStore,
 } from "@/stores/app-workspace-store"
+import {
+  resetConversationRuntimeStore,
+  useConversationRuntimeStore,
+} from "@/stores/conversation-runtime-store"
 import type {
   DbConversationSummary,
   EventEnvelope,
@@ -74,6 +78,7 @@ const h = vi.hoisted(() => {
     acpGetSessionSnapshot: vi.fn(),
     acpTouchConnection: vi.fn(),
     acpCancel: vi.fn(),
+    acpCursorTrustWorkspace: vi.fn(),
     buildDelegationSeedEnvelopes: vi.fn(() => []),
     denormalizeSnapshot: vi.fn(),
     // Stable across renders so tests can assert on what the error handler
@@ -173,6 +178,7 @@ vi.mock("@/lib/api", () => ({
   acpSetMode: vi.fn(),
   acpSetConfigOption: vi.fn(),
   acpCancel: h.acpCancel,
+  acpCursorTrustWorkspace: h.acpCursorTrustWorkspace,
   acpRespondPermission: vi.fn(),
   acpTouchConnection: h.acpTouchConnection,
   openSettingsWindow: h.openSettingsWindow,
@@ -266,6 +272,7 @@ beforeEach(() => {
   h.acpTouchConnection.mockResolvedValue(true)
   h.acpCancel.mockReset()
   h.acpCancel.mockResolvedValue(undefined)
+  h.acpCursorTrustWorkspace.mockReset()
   h.tCalls.length = 0
   h.toastWarning.mockClear()
   h.toastError.mockClear()
@@ -290,6 +297,23 @@ function emitAcpEvent(handlers: AttachHandlers, envelope: EventEnvelope) {
   act(() => {
     handlers.onEvent(envelope)
   })
+}
+
+function startSessionTurn() {
+  const handlers = latestAttachHandlers()
+  emitAcpEvent(handlers, {
+    seq: 1,
+    connection_id: "spawned-conn",
+    type: "session_started",
+    session_id: "sess-1",
+  })
+  emitAcpEvent(handlers, {
+    seq: 2,
+    connection_id: "spawned-conn",
+    type: "status_changed",
+    status: "prompting",
+  })
+  return handlers
 }
 
 function hydrateSnapshot(
@@ -396,6 +420,9 @@ describe("AcpConnectionsProvider cross-client viewer lifecycle", () => {
     })
     expect(h.acpConnect).toHaveBeenCalledTimes(1)
 
+    h.actions!.registerOpenTabKeys(new Set([TAB]))
+    startSessionTurn()
+
     // Discovery now finds the connection THIS client owns under `TAB`.
     h.acpFindConnectionForConversation.mockResolvedValue({
       connection_id: "spawned-conn",
@@ -416,6 +443,68 @@ describe("AcpConnectionsProvider cross-client viewer lifecycle", () => {
     expect(h.acpConnect).toHaveBeenCalledTimes(1)
     expect(h.store!.getConnection("canvas-node-7")?.isViewer).toBe(true)
     expect(h.store!.getConnection(TAB)?.isViewer).toBe(false)
+  })
+
+  it.each(["viewer", "delegation child"] as const)(
+    "does not move a %s with a matching session",
+    async (kind) => {
+      const id = "spawned-conn"
+      h.acpFindConnectionForConversation.mockResolvedValue({
+        connection_id: id,
+        event_seq: 0,
+      })
+      await mountProvider()
+      await act(async () => {
+        if (kind === "viewer") {
+          await h.actions!.connect(id, "claude_code", undefined, "sess-1", 42)
+        } else {
+          h.actions!.attachDelegationChild({
+            connectionId: id,
+            parentConnectionId: "parent",
+            parentToolUseId: "tool",
+            agentType: "claude_code",
+          })
+        }
+      })
+      startSessionTurn()
+      const original = h.store!.getConnection(id)
+      expect(original?.sessionId).toBe("sess-1")
+
+      await act(async () => {
+        await h.actions!.connect(TAB, "claude_code", undefined, "sess-1", 42)
+      })
+      expect(h.store!.getConnection(id)).toBe(original)
+      expect(h.store!.getConnection(TAB)?.isViewer).toBe(true)
+      expect(h.acpConnect).not.toHaveBeenCalled()
+    }
+  )
+
+  it("rescues a closed draft's live turn under its persisted key", async () => {
+    const draft = "new-123"
+    await mountProvider()
+    await act(async () => {
+      h.actions!.registerOpenTabKeys(new Set([draft]))
+      h.actions!.setActiveKey(draft)
+      await h.actions!.connect(draft, "claude_code", "/tmp/x")
+    })
+    startSessionTurn()
+    const message = h.store!.getConnection(draft)!.liveMessage
+    expect(message).not.toBeNull()
+
+    await act(async () => {
+      h.actions!.releaseActiveKey(draft)
+      h.actions!.registerOpenTabKeys(new Set([TAB]))
+      await h.actions!.connect(TAB, "claude_code", "/tmp/x", "sess-1", 42)
+    })
+    expect(h.store!.getConnection(draft)).toBeUndefined()
+    expect(h.store!.getConnection(TAB)?.liveMessage).toBe(message)
+    expect(h.store!.getConnection(TAB)?.isViewer).toBe(false)
+    expect(h.attach).toHaveBeenLastCalledWith(
+      "spawned-conn",
+      { sinceSeq: 2 },
+      expect.anything()
+    )
+    expect(h.acpConnect).toHaveBeenCalledTimes(1)
   })
 
   it("never demotes a surface to a viewer of its OWN connection", async () => {
@@ -960,6 +1049,319 @@ describe("AcpConnectionsProvider unmount teardown (desktop)", () => {
   })
 })
 
+// Two views of one conversation share its backend connection (the first owns
+// it, the second attaches as a viewer) and write one runtime session.
+describe("AcpConnectionsProvider two views of one conversation", () => {
+  const DRAWER = "drawer-42"
+
+  // The wiring both real surfaces share: the lifecycle hook, the live-message
+  // sink and the turn's promotion on the prompting → idle edge.
+  function View({
+    contextKey,
+    session,
+  }: {
+    contextKey: string
+    session: number
+  }) {
+    const { conn } = useConnectionLifecycle({
+      contextKey,
+      agentType: "claude_code",
+      isActive: true,
+      workingDir: "/tmp/x",
+      sessionId: "sess-1",
+      conversationId: 42,
+    })
+    const { registerLiveMessageSink } = useAcpActions()
+    useEffect(
+      () =>
+        registerLiveMessageSink(
+          contextKey,
+          (message, isLive) =>
+            useConversationRuntimeStore
+              .getState()
+              .actions.setLiveMessage(session, message, isLive),
+          session
+        ),
+      [contextKey, registerLiveMessageSink, session]
+    )
+    const { status } = conn
+    const prevStatus = useRef(status)
+    useEffect(() => {
+      const wasPrompting = prevStatus.current === "prompting"
+      prevStatus.current = status
+      if (wasPrompting && status !== "prompting")
+        useConversationRuntimeStore.getState().actions.completeTurn(session)
+    }, [session, status])
+    return null
+  }
+
+  function tree(keys: string[], drawerSession = 42) {
+    return (
+      <AcpConnectionsProvider>
+        <TaskProvider>
+          <Probe />
+          {keys.map((key) => (
+            <View
+              key={key}
+              contextKey={key}
+              session={key === DRAWER ? drawerSession : 42}
+            />
+          ))}
+        </TaskProvider>
+      </AcpConnectionsProvider>
+    )
+  }
+
+  async function settle() {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+  }
+
+  /** The tab, then the drawer over it, both connected and idle. */
+  async function openBoth(drawerSession?: number) {
+    h.acpFindConnectionForConversation.mockResolvedValue(null)
+    const view = render(tree([TAB]))
+    await settle()
+    const owner = latestAttachHandlers()
+    emitAcpEvent(owner, {
+      seq: 1,
+      connection_id: "spawned-conn",
+      type: "status_changed",
+      status: "connected",
+    })
+    h.acpFindConnectionForConversation.mockResolvedValue({
+      connection_id: "spawned-conn",
+      event_seq: 1,
+    })
+    view.rerender(tree([TAB, DRAWER], drawerSession))
+    await settle()
+    const viewer = latestAttachHandlers()
+    emitAcpEvent(viewer, {
+      seq: 1,
+      connection_id: "spawned-conn",
+      type: "status_changed",
+      status: "connected",
+    })
+    expect(h.store!.getConnection(DRAWER)?.isViewer).toBe(true)
+    return { view, owner, viewer }
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    resetConversationRuntimeStore()
+  })
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+    resetConversationRuntimeStore()
+  })
+
+  it("hands the connection to the view still open when its owner closes", async () => {
+    const { view } = await openBoth()
+
+    view.rerender(tree([DRAWER]))
+    await settle()
+    expect(h.acpDisconnect).not.toHaveBeenCalled()
+    expect(h.store!.getConnection(TAB)).toBeUndefined()
+    expect(h.attach.mock.results[0]!.value.detach).toHaveBeenCalled()
+    expect(h.store!.getConnection(DRAWER)).toMatchObject({
+      connectionId: "spawned-conn",
+      status: "connected",
+      isViewer: false,
+    })
+
+    // It owns the agent now, so the last view to close is the one that ends it.
+    view.rerender(tree([]))
+    await settle()
+    expect(h.acpDisconnect).toHaveBeenCalledTimes(1)
+    expect(h.acpDisconnect).toHaveBeenCalledWith("spawned-conn", true)
+  })
+
+  it("hands over a busy owner's connection once its work settles", async () => {
+    const { view, owner, viewer } = await openBoth()
+    const both = (envelope: EventEnvelope) => {
+      emitAcpEvent(owner, envelope)
+      emitAcpEvent(viewer, envelope)
+    }
+    both({
+      seq: 2,
+      connection_id: "spawned-conn",
+      type: "status_changed",
+      status: "prompting",
+    })
+    view.rerender(tree([DRAWER]))
+    both({
+      seq: 3,
+      connection_id: "spawned-conn",
+      type: "turn_complete",
+      session_id: "sess-1",
+      stop_reason: "end_turn",
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(
+        CONNECTION_IDLE_TIMEOUT_MS + IDLE_SWEEP_INTERVAL_MS + 1000
+      )
+    })
+    expect(h.acpDisconnect).not.toHaveBeenCalled()
+    expect(h.store!.getConnection(TAB)).toBeUndefined()
+    expect(h.store!.getConnection(DRAWER)?.isViewer).toBe(false)
+  })
+
+  it("streams one reply into the shared session, and keeps it once", async () => {
+    const { owner, viewer } = await openBoth()
+    const session = () => useConversationRuntimeStore.getState()
+    const liveIds = new Set<string>()
+    const off = useConversationRuntimeStore.subscribe((state) => {
+      const id = state.byConversationId.get(42)?.liveMessage?.id
+      if (id) liveIds.add(id)
+    })
+    const each = (envelope: EventEnvelope) => {
+      // One frame per attach stream: each view hears it on its own.
+      emitAcpEvent(owner, envelope)
+      emitAcpEvent(viewer, envelope)
+    }
+    each({
+      seq: 2,
+      connection_id: "spawned-conn",
+      type: "status_changed",
+      status: "prompting",
+    })
+    each({
+      seq: 3,
+      connection_id: "spawned-conn",
+      type: "content_delta",
+      text: "Hello",
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(STREAM_FLUSH_MAX_MS)
+    })
+    // The last words land with the turn's end still coalescing.
+    each({
+      seq: 4,
+      connection_id: "spawned-conn",
+      type: "content_delta",
+      text: " world",
+    })
+    each({
+      seq: 5,
+      connection_id: "spawned-conn",
+      type: "turn_complete",
+      session_id: "sess-1",
+      stop_reason: "end_turn",
+    })
+    off()
+
+    expect(liveIds.size).toBe(1)
+    const reply = session().byConversationId.get(42)!
+    expect(reply.liveMessage).toBeNull()
+    expect(reply.localTurns).toHaveLength(1)
+    expect(JSON.stringify(reply.localTurns)).toContain("Hello world")
+  })
+
+  it("shows the remaining view's reply when the one writing it closes", async () => {
+    const { view, owner, viewer } = await openBoth()
+    const deliver = (handlers: AttachHandlers, text: string, seq: number) =>
+      emitAcpEvent(handlers, {
+        seq,
+        connection_id: "spawned-conn",
+        type: "content_delta",
+        text,
+      })
+    for (const handlers of [owner, viewer]) {
+      emitAcpEvent(handlers, {
+        seq: 2,
+        connection_id: "spawned-conn",
+        type: "status_changed",
+        status: "prompting",
+      })
+      deliver(handlers, "Hello", 3)
+    }
+    // The owner's stream lags; the viewer already has the rest, and the turn
+    // then waits on the user, so nothing more arrives.
+    deliver(viewer, " world", 4)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(STREAM_FLUSH_MAX_MS)
+    })
+    view.rerender(tree([DRAWER]))
+    await settle()
+
+    expect(
+      useConversationRuntimeStore.getState().byConversationId.get(42)
+        ?.liveMessage?.content
+    ).toEqual([expect.objectContaining({ type: "text", text: "Hello world" })])
+  })
+
+  it("does not bring back a finished turn from a view that is behind", async () => {
+    const { view, owner, viewer } = await openBoth()
+    for (const handlers of [owner, viewer]) {
+      emitAcpEvent(handlers, {
+        seq: 2,
+        connection_id: "spawned-conn",
+        type: "status_changed",
+        status: "prompting",
+      })
+      emitAcpEvent(handlers, {
+        seq: 3,
+        connection_id: "spawned-conn",
+        type: "content_delta",
+        text: "Hello",
+      })
+    }
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(STREAM_FLUSH_MAX_MS)
+    })
+    const end: EventEnvelope = {
+      seq: 4,
+      connection_id: "spawned-conn",
+      type: "turn_complete",
+      session_id: "sess-1",
+      stop_reason: "end_turn",
+    }
+    // The owner hears the end and closes before the viewer hears it.
+    emitAcpEvent(owner, end)
+    view.rerender(tree([DRAWER]))
+    await settle()
+    emitAcpEvent(viewer, end)
+
+    expect(h.store!.getConnection(DRAWER)?.isViewer).toBe(false)
+    const reply = useConversationRuntimeStore
+      .getState()
+      .byConversationId.get(42)
+    expect(reply?.liveMessage).toBeNull()
+    expect(reply?.localTurns).toHaveLength(1)
+  })
+
+  it("keeps streaming into each view's own runtime session", async () => {
+    // A conversation started in the drawer keeps its draft session there.
+    const DRAFT = -7
+    const { owner, viewer } = await openBoth(DRAFT)
+    for (const handlers of [owner, viewer]) {
+      emitAcpEvent(handlers, {
+        seq: 2,
+        connection_id: "spawned-conn",
+        type: "status_changed",
+        status: "prompting",
+      })
+      emitAcpEvent(handlers, {
+        seq: 3,
+        connection_id: "spawned-conn",
+        type: "content_delta",
+        text: "Hello",
+      })
+    }
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(STREAM_FLUSH_MAX_MS)
+    })
+    const { byConversationId } = useConversationRuntimeStore.getState()
+    for (const id of [42, DRAFT]) {
+      expect(byConversationId.get(id)?.liveMessage?.content).toEqual([
+        expect.objectContaining({ type: "text", text: "Hello" }),
+      ])
+    }
+  })
+})
+
 // A view claims the active key while it is the one on screen, and has to give
 // the claim back once it is gone for good. A stale active key is touched by the
 // keepalive and skipped by the idle sweep, so the busy owner a closed view left
@@ -972,7 +1374,7 @@ describe("AcpConnectionsProvider active key across a view's lifetime", () => {
     contextKey: string
     workingDir?: string
   }) {
-    useConnectionLifecycle({
+    const { handleFocus } = useConnectionLifecycle({
       contextKey,
       agentType: "claude_code",
       isActive: true,
@@ -980,7 +1382,7 @@ describe("AcpConnectionsProvider active key across a view's lifetime", () => {
       sessionId: "sess-1",
       conversationId: 42,
     })
-    return null
+    return <input aria-label={contextKey} onFocus={handleFocus} />
   }
 
   function tree(
@@ -997,6 +1399,59 @@ describe("AcpConnectionsProvider active key across a view's lifetime", () => {
       </AcpConnectionsProvider>
     )
   }
+
+  it.each([
+    [TAB, "drawer-42"],
+    ["drawer-42", TAB],
+  ])(
+    "keeps %s streaming when %s mounts and takes focus",
+    async (first, second) => {
+      const owner = { contextKey: first, workingDir: "/tmp/x" }
+      h.acpFindConnectionForConversation.mockResolvedValue(null)
+      const view = render(tree([owner]))
+      await act(async () => {})
+      const handlers = startSessionTurn()
+      const original = h.store!.getConnection(first)
+      expect(original?.status).toBe("prompting")
+
+      h.acpFindConnectionForConversation.mockResolvedValue({
+        connection_id: "spawned-conn",
+        event_seq: 2,
+      })
+      view.rerender(tree([owner, { contextKey: second, workingDir: "/tmp/x" }]))
+      await act(async () => {})
+      expect(h.store!.getActiveKey()).toBe(second)
+      expect(h.store!.getConnection(first)).toBe(original)
+      expect(h.store!.getConnection(second)?.isViewer).toBe(true)
+      expect(h.attach).toHaveBeenLastCalledWith(
+        "spawned-conn",
+        { sinceSeq: undefined },
+        expect.anything()
+      )
+
+      await act(async () => {
+        view.getByLabelText(second).focus()
+        view.getByLabelText(first).focus()
+        await h.actions!.connect(second, "claude_code", "/tmp/x", "sess-1", 42)
+        await h.actions!.connect(first, "claude_code", "/tmp/x", "sess-1", 42)
+      })
+      expect(h.acpFindConnectionForConversation).toHaveBeenCalledTimes(2)
+      expect(h.attach).toHaveBeenCalledTimes(2)
+      expect(h.acpConnect).toHaveBeenCalledTimes(1)
+      view.rerender(tree([owner]))
+      expect(h.store!.getConnection(second)).toBeUndefined()
+      expect(h.attach.mock.results[0]!.value.detach).not.toHaveBeenCalled()
+      expect(h.acpDisconnect).not.toHaveBeenCalled()
+      emitAcpEvent(handlers, {
+        seq: 3,
+        connection_id: "spawned-conn",
+        type: "turn_complete",
+        session_id: "sess-1",
+        stop_reason: "end_turn",
+      })
+      expect(h.store!.getConnection(first)?.status).toBe("connected")
+    }
+  )
 
   it("reclaims the busy owner a closed view left running once its work settles", async () => {
     vi.useFakeTimers()
@@ -1248,6 +1703,72 @@ describe("AcpConnectionsProvider AIR session-failure lifecycle", () => {
       "notificationError",
       { agent: "Claude Code", message: "The connection to Claude was lost." },
     ])
+  })
+
+  // codex-acp 2.14 rejects the prompt (-32003) with the record in the
+  // error's data: the backend sends the record, no `error`, then `rejected`.
+  it("tells the OS a rejected turn its record reported failed", async () => {
+    const handlers = await connectOwner()
+    emitAcpEvent(handlers, {
+      seq: 1,
+      connection_id: "spawned-conn",
+      type: "status_changed",
+      status: "prompting",
+    })
+    emitAcpEvent(handlers, {
+      seq: 2,
+      connection_id: "spawned-conn",
+      type: "session_failure",
+      record: {
+        ...failure(
+          "t1:error",
+          1,
+          "error",
+          "Your API project has reached its spend limit."
+        ),
+        category: "limit",
+        actions: [],
+      },
+    })
+    h.notifyDesktop.mockClear()
+    emitAcpEvent(handlers, {
+      seq: 3,
+      connection_id: "spawned-conn",
+      type: "turn_complete",
+      session_id: "sess-1",
+      stop_reason: "rejected",
+    })
+
+    expect(h.notifyDesktop).toHaveBeenCalledTimes(1)
+    expect(h.notifyDesktop).toHaveBeenCalledWith("error", expect.anything())
+    expect(h.tCalls).toContainEqual([
+      "notificationError",
+      {
+        agent: "Claude Code",
+        message: "Your API project has reached its spend limit.",
+      },
+    ])
+  })
+
+  // A rejection without a record told the OS through its own `error`.
+  it("adds nothing at a rejected turn with no record", async () => {
+    const handlers = await connectOwner()
+    emitAcpEvent(handlers, {
+      seq: 1,
+      connection_id: "spawned-conn",
+      type: "status_changed",
+      status: "prompting",
+    })
+    h.notifyDesktop.mockClear()
+    emitAcpEvent(handlers, {
+      seq: 2,
+      connection_id: "spawned-conn",
+      type: "turn_complete",
+      session_id: "sess-1",
+      stop_reason: "rejected",
+    })
+
+    expect(h.notifyDesktop).not.toHaveBeenCalled()
   })
 
   it("notifies 'finished' for a clean turn only — never for a cancelled one", async () => {
@@ -1578,6 +2099,34 @@ describe("AcpConnectionsProvider failed-turn line", () => {
     ])
   })
 
+  // `agy acp` streams the raw executor error behind a mark, not the words the
+  // line shows.
+  it("takes the place of an account streamed in other words", async () => {
+    const handlers = await promptingOwner()
+    const account = "Requested entity was not found."
+    const raw = `⚠ agent executor error: Error 404, Message: ${account}, Status: NOT_FOUND, Details: []`
+    emitAcpEvent(handlers, {
+      seq: 2,
+      connection_id: "spawned-conn",
+      type: "content_delta",
+      text: `Let me look first.\n${raw}\n`,
+    })
+    emitAcpEvent(handlers, {
+      seq: 3,
+      connection_id: "spawned-conn",
+      type: "session_failure",
+      record: {
+        ...failureRecord(1, "error", account),
+        echoed_in_reply: true,
+        echoed_text: raw,
+      },
+    })
+    expect(h.store!.getConnection(TAB)!.liveMessage!.content).toEqual([
+      { type: "text", text: "Let me look first." },
+      { type: "turn_error", message: account, fromAgent: true },
+    ])
+  })
+
   // An AIR adapter's own record carries no such mark: prose that happens to
   // say the same words is the model's, and stays.
   it("keeps reply text an unmarked record merely repeats", async () => {
@@ -1745,8 +2294,7 @@ describe("AcpConnectionsProvider failed-turn line", () => {
     const handlers = await promptingOwner()
     for (const [seq, code] of [
       [2, "turn_failed_refusal"],
-      [3, "turn_failed_max_tokens"],
-      [4, "turn_failed_max_turn_requests"],
+      [3, "turn_failed_max_turn_requests"],
     ] as const) {
       emitAcpEvent(handlers, {
         seq,
@@ -1758,6 +2306,27 @@ describe("AcpConnectionsProvider failed-turn line", () => {
       })
     }
     expect(lineOf()).toEqual([])
+  })
+
+  // Reasoning can use the whole output limit, so the turn may hold no reply at
+  // all: without the line it would end on a collapsed thought (issue #1567).
+  it("closes a turn cut off at the output token limit", async () => {
+    const handlers = await promptingOwner()
+    emitAcpEvent(handlers, {
+      seq: 2,
+      connection_id: "spawned-conn",
+      type: "error",
+      message: "cut off",
+      agent_type: "pi",
+      code: "turn_failed_max_tokens",
+    })
+    expect(lineOf()).toEqual([
+      {
+        type: "turn_error",
+        message: "backendErrors.turnFailedMaxTokens",
+        fromAgent: false,
+      },
+    ])
   })
 
   it("adds nothing outside a turn", async () => {
@@ -3709,6 +4278,34 @@ describe("AcpConnectionsProvider liveMessage sink (mirror out of React)", () => 
     expect(order.filter((x) => x === "sink")).toHaveLength(1)
     expect(order.indexOf("sink")).toBeLessThan(order.indexOf("notify"))
   })
+
+  it("advances lastAppliedSeq on EVENT_APPLIED without waking key subscribers before the stream batch flushes", async () => {
+    const handlers = await connectOwner()
+    emitAcpEvent(handlers, {
+      seq: 1,
+      connection_id: "spawned-conn",
+      type: "status_changed",
+      status: "prompting",
+    })
+
+    let notifyCount = 0
+    const unsub = h.store!.subscribeKey(TAB, () => {
+      notifyCount += 1
+    })
+
+    // A content_delta queues into the 16ms streaming batch and synchronously
+    // dispatches EVENT_APPLIED to advance lastAppliedSeq. Subscribers must not
+    // be woken for the internal seq-dedup cursor alone.
+    emitAcpEvent(handlers, {
+      seq: 2,
+      connection_id: "spawned-conn",
+      type: "content_delta",
+      text: "hello",
+    })
+    expect(h.store!.getConnection(TAB)?.lastAppliedSeq).toBe(2)
+    expect(notifyCount).toBe(0)
+    unsub()
+  })
 })
 
 // #386: a phone backgrounds the page mid-reply and the reply finishes before it
@@ -5388,7 +5985,7 @@ describe("AcpConnectionsProvider Grok cross-agent-type model switch", () => {
     const handlers = latestAttachHandlers()
     h.toastError.mockClear()
     const instructions =
-      "Pi is too old for this version of Codeg: opening a session needs Pi 0.81.0 or newer."
+      "Pi is too old for this version of Codeg, which needs Pi 0.84.4 or newer."
     emitAcpEvent(handlers, {
       seq: 1,
       connection_id: "spawned-conn",
@@ -5412,6 +6009,298 @@ describe("AcpConnectionsProvider Grok cross-agent-type model switch", () => {
     act(() => options.action!.onClick())
     expect(h.openSettingsWindow).toHaveBeenCalledWith("agents", {
       agentType: "pi",
+    })
+  })
+
+  describe("Cursor refusing a folder it does not trust", () => {
+    const FOLDER = "/private/tmp/my proj"
+
+    async function refusedCursorConnection() {
+      h.acpGetAgentStatus.mockResolvedValue({
+        agent_type: "cursor",
+        enabled: true,
+        available: true,
+        installed_version: "2026.12.14-b001b4d",
+        host_tools_agent_mode: false,
+        is_acp_adapter: false,
+      })
+      await mountProvider()
+      await act(async () => {
+        await h.actions!.connect(TAB, "cursor", "/tmp/my proj", "sess-1")
+      })
+      const handlers = latestAttachHandlers()
+      h.toastError.mockClear()
+      h.toastInfo.mockClear()
+      // What the backend's `AcpError::CursorWorkspaceTrustRequired` ends the
+      // handshake with: the event, then the error status.
+      emitAcpEvent(handlers, {
+        seq: 1,
+        connection_id: "spawned-conn",
+        type: "error",
+        message: `Cursor workspace trust required: ${FOLDER}`,
+        agent_type: "cursor",
+        code: "cursor_workspace_trust_required",
+      })
+      emitAcpEvent(handlers, {
+        seq: 2,
+        connection_id: "spawned-conn",
+        type: "status_changed",
+        status: "error",
+      })
+      expect(h.toastError).toHaveBeenCalledTimes(1)
+      const [title, options] = h.toastError.mock.calls[0] as [
+        string,
+        {
+          id?: string
+          description?: string
+          action?: { label: string; onClick: () => void }
+        },
+      ]
+      return { title, options }
+    }
+
+    /** Let the click's trust write and the reconnect after it run out. */
+    async function settle() {
+      for (let i = 0; i < 3; i++) {
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 0))
+        })
+      }
+    }
+
+    it("names the folder, says what trusting allows, and trusts only on the click", async () => {
+      const { title, options } = await refusedCursorConnection()
+
+      expect(title).toBe("backendErrors.cursorWorkspaceTrustRequired")
+      expect(h.tCalls).toContainEqual([
+        "backendErrors.cursorWorkspaceTrustRequired",
+        expect.objectContaining({ path: FOLDER }),
+      ])
+      expect(options.description).toBe(
+        "backendErrors.cursorWorkspaceTrustRequiredDetail"
+      )
+      expect(options.action?.label).toBe("actions.trustFolder")
+      // codeg never trusts a folder on its own.
+      expect(h.acpCursorTrustWorkspace).not.toHaveBeenCalled()
+
+      h.acpCursorTrustWorkspace.mockResolvedValue(FOLDER)
+      h.acpConnect.mockClear()
+      h.acpConnect.mockResolvedValue("respawned-conn")
+      act(() => options.action!.onClick())
+      await settle()
+
+      expect(h.acpCursorTrustWorkspace).toHaveBeenCalledWith(FOLDER)
+      expect(h.toastDismiss).toHaveBeenCalledWith(
+        "acp-error:spawned-conn:cursor_workspace_trust_required"
+      )
+      expect(h.toastInfo).toHaveBeenCalledWith(
+        "cursorTrust.trusted",
+        expect.objectContaining({ description: "cursorTrust.reconnecting" })
+      )
+      // The refused session is opened again, with the same parameters.
+      expect(h.acpConnect).toHaveBeenCalledTimes(1)
+      expect(h.acpConnect.mock.calls[0]?.slice(0, 3)).toEqual([
+        "cursor",
+        "/tmp/my proj",
+        "sess-1",
+      ])
+    })
+
+    it("does not restart a surface that has moved on", async () => {
+      const { options } = await refusedCursorConnection()
+      // The user reconnected some other way before clicking.
+      h.acpConnect.mockResolvedValue("respawned-conn")
+      await act(async () => {
+        await h.actions!.reconnect(TAB)
+      })
+      h.acpConnect.mockClear()
+      h.acpCursorTrustWorkspace.mockResolvedValue(FOLDER)
+
+      act(() => options.action!.onClick())
+      await settle()
+
+      expect(h.acpCursorTrustWorkspace).toHaveBeenCalledWith(FOLDER)
+      expect(h.toastInfo).toHaveBeenCalledWith(
+        "cursorTrust.trusted",
+        expect.objectContaining({ description: "cursorTrust.sendAgain" })
+      )
+      expect(h.acpConnect).not.toHaveBeenCalled()
+    })
+
+    it("reopens a still-open surface after the backend collected the refused connection", async () => {
+      // Web and remote desktop: the backend tears the refused connection down
+      // and the attach stream reports it gone before the user clicks.
+      const { options } = await refusedCursorConnection()
+      act(() => {
+        h.actions!.registerOpenTabKeys(new Set([TAB]))
+        latestAttachHandlers().onDetached("connection_gone")
+      })
+      expect(h.store!.getConnection(TAB)).toBeUndefined()
+      h.acpCursorTrustWorkspace.mockResolvedValue(FOLDER)
+      h.acpConnect.mockClear()
+      h.acpConnect.mockResolvedValue("respawned-conn")
+
+      act(() => options.action!.onClick())
+      await settle()
+
+      expect(h.toastInfo).toHaveBeenCalledWith(
+        "cursorTrust.trusted",
+        expect.objectContaining({ description: "cursorTrust.reconnecting" })
+      )
+      expect(h.acpConnect).toHaveBeenCalledTimes(1)
+      expect(h.acpConnect.mock.calls[0]?.slice(0, 3)).toEqual([
+        "cursor",
+        "/tmp/my proj",
+        "sess-1",
+      ])
+    })
+
+    it("does not reopen a surface that closed after the backend collected it", async () => {
+      const { options } = await refusedCursorConnection()
+      act(() => {
+        h.actions!.registerOpenTabKeys(new Set())
+        latestAttachHandlers().onDetached("connection_gone")
+      })
+      h.acpCursorTrustWorkspace.mockResolvedValue(FOLDER)
+      h.acpConnect.mockClear()
+
+      act(() => options.action!.onClick())
+      await settle()
+
+      expect(h.acpCursorTrustWorkspace).toHaveBeenCalledWith(FOLDER)
+      expect(h.toastInfo).toHaveBeenCalledWith(
+        "cursorTrust.trusted",
+        expect.objectContaining({ description: "cursorTrust.sendAgain" })
+      )
+      expect(h.acpConnect).not.toHaveBeenCalled()
+    })
+
+    it("does not reopen a collected surface that has since asked for another folder", async () => {
+      const { options } = await refusedCursorConnection()
+      act(() => {
+        h.actions!.registerOpenTabKeys(new Set([TAB]))
+        latestAttachHandlers().onDetached("connection_gone")
+      })
+      // The draft moved to another folder, and that connection went too.
+      h.acpConnect.mockResolvedValue("other-conn")
+      await act(async () => {
+        await h.actions!.connect(TAB, "cursor", "/tmp/other")
+      })
+      act(() => {
+        latestAttachHandlers().onDetached("connection_gone")
+      })
+      h.acpCursorTrustWorkspace.mockResolvedValue(FOLDER)
+      h.acpConnect.mockClear()
+
+      act(() => options.action!.onClick())
+      await settle()
+
+      expect(h.toastInfo).toHaveBeenCalledWith(
+        "cursorTrust.trusted",
+        expect.objectContaining({ description: "cursorTrust.sendAgain" })
+      )
+      expect(h.acpConnect).not.toHaveBeenCalled()
+    })
+
+    it("does not reopen another agent the surface switched to while the refused one was opening", async () => {
+      h.acpGetAgentStatus.mockResolvedValue({
+        agent_type: "cursor",
+        enabled: true,
+        available: true,
+        installed_version: "2026.12.14-b001b4d",
+        host_tools_agent_mode: false,
+        is_acp_adapter: false,
+      })
+      await mountProvider()
+      await act(async () => {
+        await h.actions!.connect(TAB, "cursor", "/tmp/my proj", "sess-1")
+      })
+      const cursorHandlers = latestAttachHandlers()
+      act(() => {
+        h.actions!.registerOpenTabKeys(new Set([TAB]))
+      })
+      // The draft switches to Codex; its preflight is still pending when
+      // Cursor's refusal arrives.
+      let releasePreflight!: () => void
+      h.acpGetAgentStatus.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            releasePreflight = () =>
+              resolve({
+                agent_type: "codex",
+                enabled: true,
+                available: true,
+                installed_version: "1.0.0",
+                host_tools_agent_mode: false,
+                is_acp_adapter: false,
+              })
+          })
+      )
+      let switched!: Promise<void>
+      act(() => {
+        switched = h.actions!.connect(TAB, "codex", "/tmp/my proj")
+      })
+      h.toastError.mockClear()
+      emitAcpEvent(cursorHandlers, {
+        seq: 1,
+        connection_id: "spawned-conn",
+        type: "error",
+        message: `Cursor workspace trust required: ${FOLDER}`,
+        agent_type: "cursor",
+        code: "cursor_workspace_trust_required",
+      })
+      const options = (
+        h.toastError.mock.calls[0] as [
+          string,
+          { action?: { label: string; onClick: () => void } },
+        ]
+      )[1]
+      act(() => {
+        cursorHandlers.onDetached("connection_gone")
+      })
+      h.acpConnect.mockResolvedValue("codex-conn")
+      releasePreflight()
+      await act(async () => {
+        await switched
+      })
+      if (h.store!.getConnection(TAB)) {
+        act(() => {
+          latestAttachHandlers().onDetached("connection_gone")
+        })
+      }
+      h.acpCursorTrustWorkspace.mockResolvedValue(FOLDER)
+      h.acpConnect.mockClear()
+
+      act(() => options.action!.onClick())
+      await settle()
+
+      expect(h.acpCursorTrustWorkspace).toHaveBeenCalledWith(FOLDER)
+      expect(h.toastInfo).toHaveBeenCalledWith(
+        "cursorTrust.trusted",
+        expect.objectContaining({ description: "cursorTrust.sendAgain" })
+      )
+      expect(h.acpConnect).not.toHaveBeenCalled()
+    })
+
+    it("reports a trust write that failed, and reconnects nothing", async () => {
+      const { options } = await refusedCursorConnection()
+      h.acpCursorTrustWorkspace.mockRejectedValue(
+        new Error("create /home/me/.cursor/projects/x failed: read-only")
+      )
+      h.acpConnect.mockClear()
+      h.toastError.mockClear()
+
+      act(() => options.action!.onClick())
+      await settle()
+
+      expect(h.toastError).toHaveBeenCalledWith(
+        "cursorTrust.failed",
+        expect.objectContaining({
+          description: "create /home/me/.cursor/projects/x failed: read-only",
+        })
+      )
+      expect(h.toastInfo).not.toHaveBeenCalled()
+      expect(h.acpConnect).not.toHaveBeenCalled()
     })
   })
 
@@ -11360,6 +12249,23 @@ describe("AcpConnectionsProvider permission answer settlement", () => {
         description: "an extension is still deciding",
       })
     )
+  })
+
+  it("rejects when there is no connection, so a waiting card can fail", async () => {
+    await mountProvider()
+    vi.mocked(acpRespondPermission).mockClear()
+    let thrown: unknown
+    await act(async () => {
+      try {
+        await h.actions!.respondPermission("no-such-tab", "req-1", "allow-once")
+      } catch (e) {
+        thrown = e
+      }
+    })
+    // As `answerQuestion` does: a quiet resolve would leave the card sending.
+    expect(thrown).toBeInstanceOf(Error)
+    expect((thrown as Error).message).toContain("no connection")
+    expect(vi.mocked(acpRespondPermission)).not.toHaveBeenCalled()
   })
 
   it("keeps the card on any other failure, as before", async () => {

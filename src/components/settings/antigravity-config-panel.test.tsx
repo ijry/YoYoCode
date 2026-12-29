@@ -8,6 +8,7 @@ vi.mock("@/lib/api", () => ({
   acpAntigravityLoginFinish: vi.fn(),
   acpAntigravityLoginCancel: vi.fn(),
   acpAntigravitySignOut: vi.fn(),
+  acpUpdateAgentConfig: vi.fn(),
 }))
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
@@ -20,6 +21,7 @@ import {
   acpAntigravityLoginFinish,
   acpAntigravityLoginStart,
   acpAntigravitySignOut,
+  acpUpdateAgentConfig,
 } from "@/lib/api"
 import {
   ANTIGRAVITY_ENV_KEYS,
@@ -32,6 +34,10 @@ import {
   type AntigravityAuthMethod,
   type AntigravityFormValues,
 } from "./antigravity-config-panel"
+import {
+  antigravityRowFor,
+  antigravitySplitVerified,
+} from "./antigravity-model-levels"
 import type { AcpAgentInfo, ModelProviderInfo } from "@/lib/types"
 import enMessages from "@/i18n/messages/en.json"
 
@@ -65,6 +71,10 @@ describe("inferAntigravityMethod", () => {
     )
     expect(inferAntigravityMethod({ AGY_AUTH_METHOD: "agent-platform" })).toBe(
       "agent-platform"
+    )
+    // Gemini Enterprise is a plan of the one Google sign-in since agy 1.5.29.
+    expect(inferAntigravityMethod({ AGY_AUTH_METHOD: "oauth-business" })).toBe(
+      "oauth-personal"
     )
   })
 })
@@ -134,21 +144,27 @@ describe("buildAntigravityEnv", () => {
     })
   })
 
-  it("gives Gemini Enterprise its project and location", () => {
-    // oauth-business reads its project and location from these env values,
-    // which the launch passes through for this method.
+  it("saves a Gemini Enterprise row as Google sign-in", () => {
+    // agy 1.5.29 made Enterprise a plan picked after the one Google sign-in,
+    // which reads no GOOGLE_CLOUD_* variable; the next save writes it so.
+    const legacy = {
+      AGY_AUTH_METHOD: "oauth-business",
+      GOOGLE_CLOUD_PROJECT: "acme",
+      GOOGLE_CLOUD_LOCATION: "eu",
+    }
     expect(
       buildAntigravityEnv(
-        {},
-        values("oauth-business", { gcpProject: "acme", gcpLocation: "eu" })
+        legacy,
+        values(inferAntigravityMethod(legacy), {
+          gcpProject: "acme",
+          gcpLocation: "eu",
+        })
       )
     ).toEqual({
-      AGY_AUTH_METHOD: "oauth-business",
+      AGY_AUTH_METHOD: "oauth-personal",
       AGY_DANGEROUSLY_SKIP_PERMISSIONS: "0",
       AGY_SANDBOX: "0",
       AGY_DISABLE_TELEMETRY: "0",
-      GOOGLE_CLOUD_PROJECT: "acme",
-      GOOGLE_CLOUD_LOCATION: "eu",
     })
   })
 
@@ -295,19 +311,6 @@ describe("antigravityIncompleteReason", () => {
         values("agent-platform", { googleApiKey: "AIza" })
       )
     ).toBeNull()
-
-    // Gemini Enterprise needs BOTH; the server falls through to its no-config
-    // path on a partial one.
-    expect(
-      antigravityIncompleteReason(
-        values("oauth-business", { gcpProject: "acme" })
-      )
-    ).toBe("missingEnterpriseConfig")
-    expect(
-      antigravityIncompleteReason(
-        values("oauth-business", { gcpProject: "acme", gcpLocation: "eu" })
-      )
-    ).toBeNull()
   })
 })
 
@@ -316,6 +319,8 @@ describe("AntigravityConfigPanel", () => {
 
   type PanelOverrides = {
     env?: Record<string, string>
+    /** agy's own settings.json, as the backend read it. */
+    settings?: Record<string, unknown>
     modelProviderId?: number | null
     modelProviderModel?: string | null
     providers?: ModelProviderInfo[]
@@ -328,7 +333,9 @@ describe("AntigravityConfigPanel", () => {
       agent_type: "antigravity",
       enabled: true,
       env: overrides?.env ?? {},
-      config_json: null,
+      config_json: overrides?.settings
+        ? JSON.stringify(overrides.settings)
+        : null,
       config_file_path: "/home/u/.gemini/antigravity-cli/settings.json",
       model_provider_id: overrides?.modelProviderId ?? null,
       model_provider_model: overrides?.modelProviderModel ?? null,
@@ -380,8 +387,8 @@ describe("AntigravityConfigPanel", () => {
     vi.clearAllMocks()
   })
 
-  /** Storing the row is the whole save: `agy acp` reads no codeg-managed
-   *  settings file, so there is no second step that could disagree. */
+  /** With the AI credits switch untouched, storing the row is the whole
+   *  save. */
   it("reports a plain success once the row is stored", async () => {
     const onSaved = vi.fn()
     renderPanel({ env: { AGY_AUTH_METHOD: "oauth-personal" }, onSaved })
@@ -509,6 +516,67 @@ describe("AntigravityConfigPanel", () => {
     )
   })
 
+  it("writes the AI credits switch to agy's own settings, and only that key", async () => {
+    vi.mocked(acpUpdateAgentConfig).mockResolvedValue(0)
+    const { onSaveEnv, rerender } = renderPanel({
+      settings: { model: "Gemini 4 Neon", useG1Credits: true },
+    })
+    const credits = screen.getByRole("switch", { name: m.aiCreditsLabel })
+    expect(credits).toHaveAttribute("data-state", "checked")
+    const save = screen.getByRole("button", { name: m.save })
+
+    fireEvent.click(credits)
+    fireEvent.click(save)
+    await waitFor(() => expect(onSaveEnv).toHaveBeenCalledTimes(1))
+    expect(acpUpdateAgentConfig).toHaveBeenCalledTimes(1)
+    expect(acpUpdateAgentConfig).toHaveBeenCalledWith("antigravity", {
+      config_json: '{"useG1Credits":false}',
+    })
+
+    // Turned back on before the page has read the file again.
+    await waitFor(() => expect(save).toBeEnabled())
+    fireEvent.click(credits)
+    fireEvent.click(save)
+    await waitFor(() => expect(onSaveEnv).toHaveBeenCalledTimes(2))
+    expect(acpUpdateAgentConfig).toHaveBeenLastCalledWith("antigravity", {
+      config_json: '{"useG1Credits":true}',
+    })
+
+    // Changed elsewhere (the terminal's `agy`): shown, and no write of ours.
+    await waitFor(() => expect(save).toBeEnabled())
+    rerender({ settings: { useG1Credits: false } })
+    await waitFor(() =>
+      expect(credits).toHaveAttribute("data-state", "unchecked")
+    )
+    fireEvent.click(save)
+    await waitFor(() => expect(onSaveEnv).toHaveBeenCalledTimes(3))
+    expect(acpUpdateAgentConfig).toHaveBeenCalledTimes(2)
+  })
+
+  it("saves nothing when agy's settings file refuses the AI credits switch", async () => {
+    vi.mocked(acpUpdateAgentConfig).mockRejectedValue({
+      code: "acp_error",
+      message: "settings.json is not a valid JSON object; fix it first",
+    })
+    const { onSaveEnv, onSaved } = renderPanel()
+    fireEvent.click(screen.getByRole("switch", { name: m.aiCreditsLabel }))
+    fireEvent.click(screen.getByRole("button", { name: m.save }))
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringContaining("fix it first")
+      )
+    )
+    expect(onSaveEnv).not.toHaveBeenCalled()
+    expect(onSaved).not.toHaveBeenCalled()
+  })
+
+  it("offers AI credits only for a Google sign-in", () => {
+    renderPanel({ env: { AGY_AUTH_METHOD: "gemini-api-key" } })
+    expect(
+      screen.queryByRole("switch", { name: m.aiCreditsLabel })
+    ).not.toBeInTheDocument()
+  })
+
   it("keeps an in-progress edit when the persisted row changes underneath", () => {
     const { rerender } = renderPanel({
       env: { AGY_AUTH_METHOD: "gemini-api-key", GEMINI_API_KEY: "old" },
@@ -526,7 +594,7 @@ describe("AntigravityConfigPanel", () => {
 
   it("re-seeds from the persisted row while the form is untouched", () => {
     const { rerender } = renderPanel({
-      env: { AGY_AUTH_METHOD: "oauth-business", GOOGLE_CLOUD_PROJECT: "acme" },
+      env: { AGY_AUTH_METHOD: "agent-platform", GOOGLE_CLOUD_PROJECT: "acme" },
     })
     expect(
       (screen.getByLabelText(m.gcpProjectLabel) as HTMLInputElement).value
@@ -534,7 +602,7 @@ describe("AntigravityConfigPanel", () => {
 
     rerender({
       env: {
-        AGY_AUTH_METHOD: "oauth-business",
+        AGY_AUTH_METHOD: "agent-platform",
         GOOGLE_CLOUD_PROJECT: "acme-2",
       },
     })
@@ -759,6 +827,25 @@ describe("AntigravityConfigPanel", () => {
       )
     })
 
+    // Levels are filled in only where agy is known to send them right.
+    it("knows levels only for models agy splits", () => {
+      for (const [id, levels] of [
+        ["gemini-4-neon", ["low", "medium", "high", "xhigh"]],
+        ["gemini-4-carbon", ["low", "medium", "high"]],
+        ["gemini-3.6-flash", ["low", "medium", "high"]],
+      ] as const) {
+        expect(antigravityRowFor(id)).toEqual({
+          id,
+          levels,
+          defaultLevel: "high",
+        })
+        expect(antigravitySplitVerified(id)).toBe(true)
+      }
+      expect(antigravityRowFor("gemini-3.1-pro")).toEqual({
+        id: "gemini-3.1-pro",
+      })
+    })
+
     it("keeps a default the new provider's list holds, even as a level variant", async () => {
       // Provider 3's catalog fills gemini-3.8-flash with low/medium/high, so
       // the list holds gemini-3.8-flash-low; and a provider whose rows have no
@@ -930,10 +1017,9 @@ describe("AntigravityConfigPanel", () => {
       expect(screen.queryByText(h.title)).not.toBeInTheDocument()
     })
 
-    /** `agy acp --login` signs a personal Google account in and nothing else,
-     *  so Gemini Enterprise (which the CLI signs in at session start) is not
-     *  offered a sign-in that would report success without authenticating it. */
-    it("is not offered for Gemini Enterprise", () => {
+    /** A row saved while the panel offered Gemini Enterprise is Google
+     *  sign-in since agy 1.5.29, so it gets the same sign-in. */
+    it("is offered for a row saved as Gemini Enterprise", () => {
       renderPanel({
         env: {
           AGY_AUTH_METHOD: "oauth-business",
@@ -941,10 +1027,8 @@ describe("AntigravityConfigPanel", () => {
           GOOGLE_CLOUD_LOCATION: "eu",
         },
       })
-      expect(screen.queryByText(h.title)).not.toBeInTheDocument()
-      expect(
-        screen.queryByRole("button", { name: h.start })
-      ).not.toBeInTheDocument()
+      expect(screen.getByText(h.title)).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: h.start })).toBeEnabled()
     })
 
     it("shows the link and the dead-end address it will redirect to", async () => {
@@ -1158,11 +1242,7 @@ describe("AntigravityConfigPanel", () => {
       await waitFor(() => expect(acpAntigravityLoginStart).toHaveBeenCalled())
 
       rerender({
-        env: {
-          AGY_AUTH_METHOD: "oauth-business",
-          GOOGLE_CLOUD_PROJECT: "acme",
-          GOOGLE_CLOUD_LOCATION: "eu",
-        },
+        env: { AGY_AUTH_METHOD: "gemini-api-key", GEMINI_API_KEY: "AIza" },
       })
       resolveStart(started)
 
@@ -1289,15 +1369,19 @@ describe("AntigravityConfigPanel", () => {
       expect(toast.success).toHaveBeenCalledWith(s.done)
     })
 
-    /**
-     * A stored row missing its project or location gates the SIGN-IN, because
-     * consenting without one only fails at license resolution. Signing out
-     * needs none of it — and a half-configured row is exactly what a user
-     * trying to leave the wrong account is likely to have.
-     */
-    it("stays available when the stored row cannot sign in", () => {
-      renderPanel({ env: { AGY_AUTH_METHOD: "oauth-business" } })
-      expect(screen.getByText(m.missingEnterpriseConfig)).toBeInTheDocument()
+    /** The sign-in waits for Google sign-in to be saved, since the backend
+     *  signs in with the stored row; signing out needs nothing saved first. */
+    it("stays available while the chosen method is not saved yet", () => {
+      renderPanel({
+        env: { AGY_AUTH_METHOD: "gemini-api-key", GEMINI_API_KEY: "AIza" },
+      })
+      fireEvent.click(screen.getByLabelText(m.methodLabel))
+      fireEvent.click(
+        screen.getByRole("option", { name: m.methods["oauth-personal"] })
+      )
+      expect(
+        screen.getByRole("button", { name: m.headless.start })
+      ).toBeDisabled()
       expect(screen.getByRole("button", { name: s.action })).toBeEnabled()
     })
 

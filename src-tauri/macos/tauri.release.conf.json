@@ -3,10 +3,10 @@
   "bundle": {
     "externalBin": [],
     "macOS": {
-      "entitlements": "macos/voice-input.entitlements.plist",
       "files": {
         "MacOS/yoyocode-mcp": "binaries/macos-release/yoyocode-mcp",
-        "MacOS/yoyo-cli": "binaries/macos-release/yoyo-cli"
+        "MacOS/yoyo-cli": "binaries/macos-release/yoyo-cli",
+        "MacOS/codeg-speech": "binaries/macos-release/codeg-speech"
       }
     }
   }

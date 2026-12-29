@@ -62,6 +62,25 @@
 <tr>
 <td width="50%" valign="middle">
 
+### 个人助手
+
+有自己人设与记忆的助手。可单独聊天，也能在任意会话里 `@` 它；它会分派工作，一路跟到 PR。
+
+[文档 →](https://docs.codeg.app/zh/guide/assistants) · [偏好设置 →](https://docs.codeg.app/zh/guide/assistant-preferences)
+
+</td>
+<td width="50%" valign="middle">
+
+- **分派工作**并检查结果
+- **盯住 PR**，转达评审意见
+- **替你回答**智能体的提问
+- **早报**让你随时了解进展
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
 ### 一个界面，容纳所有智能体
 
 二十个内置智能体，兼容任意 ACP 智能体。工具卡片、实时 diff 与交互式回复，尽在同一界面。
@@ -213,6 +232,28 @@ yoyo-cli -a codex \
 
 git diff | yoyo-cli -a codex \
   -p "Review this diff"
+```
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Extensions
+
+Add panels, commands, themes, and hooks to Codeg, or give agents new tools. Install from the extension center, npm, or GitHub.
+
+[Docs →](https://docs.codeg.app/guide/extensions) · [Write one →](https://docs.codeg.app/reference/extensions/) · [Let an agent write it →](https://docs.codeg.app/reference/extensions/#let-an-agent-write-it)
+
+</td>
+<td width="50%" valign="middle">
+
+```bash
+codeg-cli extension init my-board \
+  --template panel --id acme.my-board
+cd my-board
+npm install && npm run build
+codeg-cli extension dev dist
 ```
 
 </td>

@@ -76,3 +76,6 @@ src-tauri/binaries/
 !/.zcode/plans/
 /.zcode/plans/*
 !/.zcode/plans/*.md
+
+# Local build artifacts and models left by the retired speech prototype.
+/tools/voice-stream-poc/

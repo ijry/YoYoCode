@@ -763,6 +763,18 @@ pub async fn acp_list_connections(
     Ok(Json(result))
 }
 
+/// The phone UI's inbox (plan §7.2).
+pub async fn get_inbox_summary(
+    Extension(state): Extension<Arc<AppState>>,
+) -> Result<Json<crate::models::inbox::InboxSummary>, AppCommandError> {
+    let summary = crate::commands::inbox::get_inbox_summary_core(
+        &state.connection_manager,
+        &state.db.conn,
+    )
+    .await?;
+    Ok(Json(summary))
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AcpGetSessionSnapshotParams {
@@ -1375,6 +1387,23 @@ pub async fn acp_pi_list_trust_entries(
     Extension(state): Extension<Arc<AppState>>,
 ) -> Result<Json<Vec<acp_commands::PiTrustEntry>>, AppCommandError> {
     let result = acp_commands::acp_pi_list_trust_entries_core(&state.db)
+        .await
+        .map_err(|e| AppCommandError::task_execution_failed(e.to_string()))?;
+    Ok(Json(result))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AcpCursorTrustWorkspaceParams {
+    pub path: String,
+}
+
+/// Trust a folder for Cursor — see `acp_cursor_trust_workspace_core`.
+pub async fn acp_cursor_trust_workspace(
+    Extension(state): Extension<Arc<AppState>>,
+    Json(params): Json<AcpCursorTrustWorkspaceParams>,
+) -> Result<Json<String>, AppCommandError> {
+    let result = acp_commands::acp_cursor_trust_workspace_core(&state.db, params.path)
         .await
         .map_err(|e| AppCommandError::task_execution_failed(e.to_string()))?;
     Ok(Json(result))

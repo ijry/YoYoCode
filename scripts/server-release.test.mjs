@@ -24,131 +24,6 @@ const rustTests = parse(
   readFileSync(join(root, ".github/workflows/test.yml"), "utf8")
 ).jobs.rust
 
-test("sherpa manifest and lock pin the native ABI used by release jobs", () => {
-  const manifest = readFileSync(join(root, "src-tauri/Cargo.toml"), "utf8")
-  const lock = readFileSync(join(root, "src-tauri/Cargo.lock"), "utf8")
-  assert.match(manifest, /^sherpa-onnx = "=2\.0\.1"$/m)
-  for (const name of ["sherpa-onnx", "sherpa-onnx-sys"]) {
-    const entry = lock
-      .split("[[package]]")
-      .find((block) => block.includes(`name = "${name}"`))
-    assert.ok(entry, `${name} must be locked`)
-    assert.match(entry, /^version = "2\.0\.1"$/m)
-  }
-})
-
-const sherpaPlatforms = [
-  ["x86_64-unknown-linux-gnu", "Linux", "X64", "linux-x64-static-lib"],
-  ["aarch64-unknown-linux-gnu", "Linux", "ARM64", "linux-aarch64-static-lib"],
-  ["x86_64-apple-darwin", "macOS", "X64", "osx-x64-static-lib"],
-  ["aarch64-apple-darwin", "macOS", "ARM64", "osx-arm64-static-lib"],
-  ["x86_64-pc-windows-msvc", "Windows", "X64", "win-x64-static-MT-Release-lib"],
-  [
-    "aarch64-pc-windows-msvc",
-    "Windows",
-    "ARM64",
-    "win-arm64-static-MT-Release-lib",
-  ],
-]
-
-for (const [label, job] of [
-  ["desktop release", desktop],
-  ["server release", server],
-  ["Rust tests", rustTests],
-]) {
-  test(`${label} purges stale sherpa extraction caches before building`, () => {
-    const purgeStep = job.steps.find(
-      (entry) => entry.name === "Purge stale sherpa-onnx extraction caches"
-    )
-    assert.ok(
-      purgeStep,
-      "rust-cache restores can be size-pruned; the sys crate must re-extract"
-    )
-    assert.match(purgeStep.run, /sherpa-onnx-prebuilt/)
-    assert.match(purgeStep.run, /sherpa-onnx-sys-\*/)
-  })
-
-  test(`${label} exports the cached native archive to the sherpa build script`, (t) => {
-    const resolveStep = job.steps.find((entry) =>
-      entry.name?.startsWith("Resolve sherpa-onnx native archive")
-    )
-    const cacheStep = job.steps.find(
-      (entry) => entry.name === "Cache sherpa-onnx native archive"
-    )
-    assert.ok(resolveStep)
-    assert.ok(cacheStep)
-
-    for (const [target, os, arch, archive] of sherpaPlatforms) {
-      if (
-        job.strategy.matrix.include?.some((entry) => entry.target) &&
-        !job.strategy.matrix.include.some((entry) => entry.target === target)
-      )
-        continue
-
-      const dir = scratch(t)
-      const runnerTemp = join(dir, "runner temp").replaceAll("\\", "/")
-      const envFile = join(dir, "github-env").replaceAll("\\", "/")
-      const archiveDir = `${runnerTemp}/sherpa-onnx`
-      const archiveName = `sherpa-onnx-v2.0.1-${archive}.tar.bz2`
-      mkdirSync(archiveDir, { recursive: true })
-      writeFileSync(join(archiveDir, archiveName), "cached native library")
-      writeFileSync(envFile, "")
-      run(
-        "bash",
-        [
-          "-e",
-          "-o",
-          "pipefail",
-          "-c",
-          resolveStep.run.replaceAll("${{ matrix.target }}", target),
-        ],
-        dir,
-        {
-          RUNNER_OS: os,
-          RUNNER_ARCH: arch,
-          RUNNER_TEMP: runnerTemp,
-          GITHUB_ENV: envFile,
-          SHERPA_ONNX_ARCHIVE_DIR: "",
-        }
-      )
-      const exported = Object.fromEntries(
-        readFileSync(envFile, "utf8")
-          .trim()
-          .split(/\r?\n/)
-          .map((line) => {
-            const equals = line.indexOf("=")
-            return [line.slice(0, equals), line.slice(equals + 1)]
-          })
-      )
-      assert.ok(
-        exported.SHERPA_ONNX_ARCHIVE_DIR,
-        `${target}: sherpa cannot see the cached archive`
-      )
-      assert.equal(
-        readFileSync(
-          join(exported.SHERPA_ONNX_ARCHIVE_DIR, archiveName),
-          "utf8"
-        ),
-        "cached native library"
-      )
-      assert.equal(exported.SHERPA_ARCHIVE_NAME, archiveName)
-      const cachePath = cacheStep.with.path
-        .replaceAll("${{ runner.temp }}", runnerTemp)
-        .replace(/\$\{\{ env\.(\w+) \}\}/g, (_, key) => exported[key] ?? "")
-      assert.equal(
-        resolve(cachePath),
-        resolve(exported.SHERPA_ONNX_ARCHIVE_DIR)
-      )
-
-      // Each desktop matrix job builds one architecture and caches its archive.
-      if (label === "desktop release") {
-        assert.equal(exported.SHERPA_EXTRA_ARCHIVE_NAME, "")
-        assert.equal(exported.SHERPA_CACHE_KEY, archiveName)
-      }
-    }
-  })
-}
-
 test("Rust media tests provision a subtitle-capable FFmpeg on every test OS", () => {
   const macosTools = rustTests.steps.find(
     (entry) => entry.name === "Setup macOS FFmpeg media environment"
@@ -329,12 +204,11 @@ authors.workspace = true
 })
 
 test("macOS release declares microphone use and signs the main app for audio input", () => {
-  const { infoPlist } = JSON.parse(
+  const { entitlements, files } = JSON.parse(
     readFileSync(join(root, "src-tauri/tauri.macos.conf.json"), "utf8")
   ).bundle.macOS
-  assert.ok(infoPlist, "macOS bundle needs a microphone usage description")
   assert.match(
-    readFileSync(join(root, "src-tauri", infoPlist), "utf8"),
+    readFileSync(join(root, "src-tauri/Info.plist"), "utf8"),
     /<key>NSMicrophoneUsageDescription<\/key>\s*<string>\s*[^<\s][^<]*<\/string>/
   )
 
@@ -347,14 +221,18 @@ test("macOS release declares microphone use and signs the main app for audio inp
     assert.ok(configPath, "macOS release needs a signing configuration")
     const { bundle } = JSON.parse(readFileSync(join(root, configPath), "utf8"))
     assert.deepEqual(bundle.externalBin, [], "sidecars are signed separately")
-    for (const name of ["yoyocode-mcp", "yoyo-cli"]) {
+    assert.equal(
+      files["Resources/codeg-speech-NOTICE.md"],
+      "apps/codeg-speech/NOTICE.md"
+    )
+    for (const name of ["yoyocode-mcp", "yoyo-cli", "codeg-speech"]) {
       assert.ok(
         bundle.macOS.files[`MacOS/${name}`],
         `${name} must remain beside the main executable`
       )
     }
     const entitlementPlist = readFileSync(
-      join(root, "src-tauri", bundle.macOS.entitlements),
+      join(root, "src-tauri", bundle.macOS.entitlements ?? entitlements),
       "utf8"
     )
     assert.match(
@@ -510,6 +388,7 @@ test("macOS release stages sidecars at their configured bundle source paths", (t
       "yoyocode-mcp",
       "yoyocode-computer-helper",
       "yoyo-cli",
+      "codeg-speech",
     ]) {
       writeFileSync(join(bins, `${name}-${target}`), `${target}:${name}`)
     }
@@ -524,8 +403,9 @@ test("macOS release stages sidecars at their configured bundle source paths", (t
         step.run,
       ].join("\n") + "\n"
     run("bash", ["-e", "-c", script], dir, { BUILD_TARGET: target })
-    for (const name of ["yoyocode-mcp", "yoyo-cli"]) {
+    for (const name of ["yoyocode-mcp", "yoyo-cli", "codeg-speech"]) {
       const source = bundle.macOS.files[`MacOS/${name}`]
+      assert.ok(source, `missing bundle source for ${name}`)
       assert.equal(
         readFileSync(join(dir, "src-tauri", source), "utf8"),
         `${target}:${name}`
@@ -537,6 +417,7 @@ test("macOS release stages sidecars at their configured bundle source paths", (t
     assert.deepEqual(signatures, [
       "--force --options runtime --sign - src-tauri/binaries/macos-release/yoyocode-mcp",
       "--force --options runtime --sign - src-tauri/binaries/macos-release/yoyo-cli",
+      "--force --options runtime --sign - src-tauri/binaries/macos-release/codeg-speech",
     ])
   }
 })
@@ -597,6 +478,15 @@ test("CI packages one asset with a matching root and unchanged executables", (t)
   const binDir = join(dir, "src-tauri/target", matrix.target, "release")
   mkdirSync(binDir, { recursive: true })
   for (const bin of bins) writeFileSync(join(binDir, bin), "fixture")
+  mkdirSync(join(dir, "artifacts/codeg-speech"), { recursive: true })
+  writeFileSync(
+    join(dir, "artifacts/codeg-speech/codeg-speech"),
+    "fixture engine"
+  )
+  writeFileSync(
+    join(dir, "artifacts/codeg-speech/libtranscribe.so"),
+    "fixture lib"
+  )
   mkdirSync(join(dir, "out"))
   writeFileSync(join(dir, "out/index.html"), "fixture frontend")
   const step = server.steps.find((entry) => entry.name === "Package (Unix)")
@@ -611,6 +501,8 @@ test("CI packages one asset with a matching root and unchanged executables", (t)
     .split(/\r?\n/)
   for (const bin of bins) assert.ok(entries.includes(`${name}/${bin}`))
   assert.ok(entries.includes(`${name}/web/index.html`))
+  assert.ok(entries.includes(`${name}/codeg-speech/codeg-speech`))
+  assert.ok(entries.includes(`${name}/codeg-speech/libtranscribe.so`))
   assert.ok(entries.every((entry) => entry.startsWith(`${name}/`)))
   const dockerDownloads = workflow.jobs["build-docker"].steps
     .filter((entry) => entry.uses === "actions/download-artifact@v4")
@@ -639,6 +531,12 @@ test(
     ]) {
       writeFileSync(join(binDir, `${bin}.exe`), "fixture")
     }
+    mkdirSync(join(dir, "artifacts/codeg-speech"), { recursive: true })
+    writeFileSync(
+      join(dir, "artifacts/codeg-speech/codeg-speech.exe"),
+      "fixture engine"
+    )
+    writeFileSync(join(dir, "artifacts/codeg-speech/ggml.dll"), "fixture lib")
     mkdirSync(join(dir, "out"))
     writeFileSync(join(dir, "out/index.html"), "fixture frontend")
     const step = server.steps.find(
@@ -653,7 +551,7 @@ test(
       `$ErrorActionPreference = 'Stop'\n${script}\n
     $name = 'yoyocode-server-windows-x64'
     Expand-Archive -Path "dist/$name.zip" -DestinationPath "check/$name"
-    foreach ($leaf in @('yoyocode-server.exe', 'yoyocode-mcp.exe', 'yoyocode-computer-helper.exe', 'yoyo-cli.exe', 'web/index.html')) {
+    foreach ($leaf in @('yoyocode-server.exe', 'yoyocode-mcp.exe', 'yoyocode-computer-helper.exe', 'yoyo-cli.exe', 'codeg-speech/codeg-speech.exe', 'codeg-speech/ggml.dll', 'web/index.html')) {
       if (-not (Test-Path "check/$name/$name/$leaf")) { throw "Missing $name/$leaf" }
     }
   `

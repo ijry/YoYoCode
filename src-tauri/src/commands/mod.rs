@@ -50,6 +50,9 @@ pub mod custom_agents;
 pub use codeg_harness::commands::custom_skills;
 pub mod deepseek_settings;
 pub mod delegation;
+/// Direct access devices: each browser's own token, listed and removed
+/// (both runtimes; refused to a caller that came in through a relay).
+pub mod direct_devices;
 /// The settings page's "Experimental" group, "Experimental: Extensions"
 /// among it (both runtimes).
 pub mod experimental;
@@ -65,6 +68,7 @@ pub mod file_io;
 pub mod folder_commands;
 pub mod folder_links;
 pub use codeg_core::commands::folders;
+pub use codeg_acp::commands::inbox;
 pub use codeg_work::commands::forge;
 /// The `ui-render` skill and the agents it is enabled for (Skill Packs > UI).
 pub use codeg_harness::commands::generative_ui;
@@ -109,6 +113,9 @@ pub mod project_boot;
 pub mod question;
 pub mod message_queue;
 pub mod quick_messages;
+/// Relay access: relays, pairing, paired devices (both runtimes; every
+/// command is refused to a caller that itself came in through a relay).
+pub mod relay;
 #[cfg(feature = "tauri-runtime")]
 pub mod remote_proxy;
 #[cfg(feature = "tauri-runtime")]
@@ -130,13 +137,9 @@ pub use codeg_core::commands::token_usage;
 pub mod turn_window;
 pub mod usage_limits;
 pub mod version_control;
-/// Local whisper.cpp speech-to-text for the composer's voice button (both
-/// runtimes: the Tauri command and the Axum handler share `_core`).
 pub mod voice;
-/// Streaming zh+en speech-to-text (sherpa-onnx): partial transcripts while
-/// the user speaks, for locales that would otherwise wait on the full
-/// whisper recording. Same `_core` sharing as `voice`.
-pub mod voice_stream;
+#[cfg(feature = "tauri-runtime")]
+pub mod voice_mic;
 #[cfg(feature = "tauri-runtime")]
 pub mod windows;
 pub use codeg_work::commands::work_task;

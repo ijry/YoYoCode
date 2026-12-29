@@ -34,6 +34,7 @@ import {
   acpAntigravityLoginFinish,
   acpAntigravityLoginStart,
   acpAntigravitySignOut,
+  acpUpdateAgentConfig,
   type AntigravityLoginOutcome,
   type AntigravityLoginStart,
   type ProviderBindingArgs,
@@ -159,19 +160,17 @@ export const ANTIGRAVITY_GATEWAY_ENV_KEYS = [
 ] as const
 
 /**
- * The four auth method ids `agy acp` advertises at `initialize`, in its order.
+ * The three auth method ids `agy acp` advertises at `initialize`, in its order.
  * The pre-rebrand `vertex-ai` spelling is still accepted by the CLI but never
  * written by codeg — a second name for one method would render as two buttons.
  */
 export type AntigravityAuthMethod =
   | "oauth-personal"
-  | "oauth-business"
   | "gemini-api-key"
   | "agent-platform"
 
 const AUTH_METHODS: AntigravityAuthMethod[] = [
   "oauth-personal",
-  "oauth-business",
   "gemini-api-key",
   "agent-platform",
 ]
@@ -181,7 +180,11 @@ function isAuthMethod(value: string): value is AntigravityAuthMethod {
 }
 
 /** The persisted method, defaulting to the browser login — the one path that
- * needs no credential of its own, and the one most users are on. */
+ * needs no credential of its own, and the one most users are on. A row saved
+ * as Gemini Enterprise (`oauth-business`) lands there too: agy 1.5.29 made
+ * Enterprise a business plan picked after that one Google sign-in (the CLI and
+ * the launch read a stored `oauth-business` as `oauth-personal`), and the next
+ * save writes it so, dropping the project and location it kept. */
 export function inferAntigravityMethod(
   env: Record<string, string>
 ): AntigravityAuthMethod {
@@ -207,6 +210,26 @@ export function antigravityPermissionModeFromEnv(
 function knobOn(env: Record<string, string>, key: string): boolean {
   const value = (env[key] ?? "").trim().toLowerCase()
   return value === "1" || value === "true"
+}
+
+/** Whether agy pays for calls past the plan's quota with the account's AI
+ * credits. A key of the CLI's own `settings.json`, which the user's terminal
+ * `agy` shares: no flag or environment variable carries it. `agy acp` reads it
+ * since 1.6.2. */
+const AGY_USE_CREDITS_SETTING = "useG1Credits"
+
+function usesAiCredits(settingsJson: string | null | undefined): boolean {
+  if (!settingsJson) return false
+  try {
+    const settings: unknown = JSON.parse(settingsJson)
+    return (
+      typeof settings === "object" &&
+      settings !== null &&
+      (settings as Record<string, unknown>)[AGY_USE_CREDITS_SETTING] === true
+    )
+  } catch {
+    return false
+  }
 }
 
 /** A bound model provider's endpoint and key. */
@@ -237,9 +260,9 @@ export interface AntigravityFormValues {
  * path scrubs them again for the same reason; this is the half that keeps the
  * stored row honest.)
  *
- * `GOOGLE_CLOUD_PROJECT` / `GOOGLE_CLOUD_LOCATION` are kept for BOTH
- * `agent-platform` and `oauth-business`, which both read them from the
- * environment.
+ * `GOOGLE_CLOUD_PROJECT` / `GOOGLE_CLOUD_LOCATION` are kept only for
+ * `agent-platform`, the one method that reads them; Google sign-in takes a
+ * Gemini Enterprise plan's project from the plan.
  *
  * `gateway` is what happens to the two `AGY_LLM_GATEWAY_*` keys: a bound model
  * provider's endpoint and key are written to them; `"clear"` deletes both —
@@ -297,10 +320,6 @@ export function buildAntigravityEnv(
         set(GOOGLE_CLOUD_LOCATION_ENV, values.gcpLocation)
       }
     }
-    if (values.method === "oauth-business") {
-      set(GOOGLE_CLOUD_PROJECT_ENV, values.gcpProject)
-      set(GOOGLE_CLOUD_LOCATION_ENV, values.gcpLocation)
-    }
   }
 
   if (gateway !== "keep") {
@@ -321,17 +340,12 @@ export function buildAntigravityEnv(
  *
  * These mirror the server's own `auth_required` messages: `gemini-api-key`
  * needs `GEMINI_API_KEY`; `agent-platform` needs `GOOGLE_API_KEY` **or** both a
- * project and a location; Gemini Enterprise needs both `gcp.project` and
- * `gcp.location` (a partial config falls through to its no-config path).
- * `oauth-personal` needs nothing — the server opens a browser.
+ * project and a location. `oauth-personal` needs nothing — the server opens a
+ * browser.
  */
 export function antigravityIncompleteReason(
   values: AntigravityFormValues
-):
-  | "missingGeminiApiKey"
-  | "missingAgentPlatformConfig"
-  | "missingEnterpriseConfig"
-  | null {
+): "missingGeminiApiKey" | "missingAgentPlatformConfig" | null {
   const has = (value: string) => value.trim().length > 0
   switch (values.method) {
     case "gemini-api-key":
@@ -341,20 +355,9 @@ export function antigravityIncompleteReason(
       return has(values.gcpProject) && has(values.gcpLocation)
         ? null
         : "missingAgentPlatformConfig"
-    case "oauth-business":
-      return has(values.gcpProject) && has(values.gcpLocation)
-        ? null
-        : "missingEnterpriseConfig"
     default:
       return null
   }
-}
-
-/** The two methods that authenticate through Antigravity's own browser flow —
- *  and therefore the only two a machine with no browser cannot complete on its
- *  own. The API-key methods read their credential from the environment. */
-function usesBrowserSignIn(method: AntigravityAuthMethod): boolean {
-  return method === "oauth-personal" || method === "oauth-business"
 }
 
 /** A sign-in that produced a link and is waiting to be completed. */
@@ -846,6 +849,9 @@ export function AntigravityConfigPanel({
   const [disableTelemetry, setDisableTelemetry] = useState(() =>
     knobOn(agent.env, AGY_DISABLE_TELEMETRY_ENV)
   )
+  const [aiCredits, setAiCredits] = useState(() =>
+    usesAiCredits(agent.config_json)
+  )
   const [geminiApiKey, setGeminiApiKey] = useState(
     () => agent.env[GEMINI_API_KEY_ENV] ?? ""
   )
@@ -882,6 +888,7 @@ export function AntigravityConfigPanel({
       permissionMode: antigravityPermissionModeFromEnv(agent.env),
       sandbox: knobOn(agent.env, AGY_SANDBOX_ENV),
       disableTelemetry: knobOn(agent.env, AGY_DISABLE_TELEMETRY_ENV),
+      aiCredits: usesAiCredits(agent.config_json),
       geminiApiKey: agent.env[GEMINI_API_KEY_ENV] ?? "",
       googleApiKey: agent.env[GOOGLE_API_KEY_ENV] ?? "",
       gcpProject: agent.env[GOOGLE_CLOUD_PROJECT_ENV] ?? "",
@@ -892,12 +899,16 @@ export function AntigravityConfigPanel({
     }),
     [
       agent.env,
+      agent.config_json,
       agent.model_provider_id,
       agent.model_provider_protocol,
       agent.model_provider_model,
     ]
   )
   const seeded = useRef(persisted)
+  // What agy's settings file holds, as last read or written: right after a
+  // save, `persisted` is still the reading before it.
+  const storedAiCredits = useRef(persisted.aiCredits)
   const dirty = useRef(false)
   useEffect(() => {
     const previous = seeded.current
@@ -906,6 +917,7 @@ export function AntigravityConfigPanel({
       previous.permissionMode !== persisted.permissionMode ||
       previous.sandbox !== persisted.sandbox ||
       previous.disableTelemetry !== persisted.disableTelemetry ||
+      previous.aiCredits !== persisted.aiCredits ||
       previous.geminiApiKey !== persisted.geminiApiKey ||
       previous.googleApiKey !== persisted.googleApiKey ||
       previous.gcpProject !== persisted.gcpProject ||
@@ -915,11 +927,15 @@ export function AntigravityConfigPanel({
       previous.bindingModel !== persisted.bindingModel
     if (!changed) return
     seeded.current = persisted
+    if (previous.aiCredits !== persisted.aiCredits) {
+      storedAiCredits.current = persisted.aiCredits
+    }
     if (dirty.current) return
     setMethod(persisted.method)
     setPermissionMode(persisted.permissionMode)
     setSandbox(persisted.sandbox)
     setDisableTelemetry(persisted.disableTelemetry)
+    setAiCredits(persisted.aiCredits)
     setGeminiApiKey(persisted.geminiApiKey)
     setGoogleApiKey(persisted.googleApiKey)
     setGcpProject(persisted.gcpProject)
@@ -930,20 +946,41 @@ export function AntigravityConfigPanel({
     setLevelEdits({ providerId: undefined, rows: [], owned: false })
   }, [persisted])
 
-  const values: AntigravityFormValues = {
-    method,
-    permissionMode,
-    sandbox,
-    disableTelemetry,
-    geminiApiKey,
-    googleApiKey,
-    gcpProject,
-    gcpLocation,
-  }
+  // One object per set of values: `save` tells by its identity whether the
+  // form was edited while the request was out.
+  const values = useMemo<AntigravityFormValues>(
+    () => ({
+      method,
+      permissionMode,
+      sandbox,
+      disableTelemetry,
+      geminiApiKey,
+      googleApiKey,
+      gcpProject,
+      gcpLocation,
+    }),
+    [
+      method,
+      permissionMode,
+      sandbox,
+      disableTelemetry,
+      geminiApiKey,
+      googleApiKey,
+      gcpProject,
+      gcpLocation,
+    ]
+  )
   const valuesRef = useRef(values)
   useEffect(() => {
     valuesRef.current = values
   })
+
+  const aiCreditsRef = useRef(aiCredits)
+  useEffect(() => {
+    aiCreditsRef.current = aiCredits
+  })
+  // Only a Google sign-in has AI credits.
+  const offersAiCredits = !bound && method === "oauth-personal"
 
   const incomplete = antigravityIncompleteReason(values)
   // 登录启动时后端使用的是已持久化的数据库配置，而非当前表单草稿；
@@ -957,7 +994,18 @@ export function AntigravityConfigPanel({
     if (bound && (!provider || !protocol)) return
     setSavingForm(true)
     const submitted = valuesRef.current
+    const submittedCredits = aiCreditsRef.current
     try {
+      // First: the backend refuses a settings file it cannot parse, and
+      // nothing else should have been saved by then.
+      if (offersAiCredits && submittedCredits !== storedAiCredits.current) {
+        await acpUpdateAgentConfig(agent.agent_type, {
+          config_json: JSON.stringify({
+            [AGY_USE_CREDITS_SETTING]: submittedCredits,
+          }),
+        })
+        storedAiCredits.current = submittedCredits
+      }
       if (bound && provider && protocol) {
         const env = buildAntigravityEnv(agent.env, submitted, {
           url: providerUrl,
@@ -1001,10 +1049,13 @@ export function AntigravityConfigPanel({
       // Only the exact values that just landed stop counting as an unsaved
       // edit: the form stays editable while the request is in flight, so
       // anything changed since is NEWER than what was stored.
-      if (valuesRef.current === submitted) dirty.current = false
+      if (
+        valuesRef.current === submitted &&
+        aiCreditsRef.current === submittedCredits
+      ) {
+        dirty.current = false
+      }
 
-      // Storing the row is the whole save: `agy acp` owns its credential and
-      // reads no codeg-managed settings file.
       toast.success(t("toasts.antigravitySaved"))
       onSaved()
     } catch (e) {
@@ -1015,12 +1066,14 @@ export function AntigravityConfigPanel({
       if (mountedRef.current) setSavingForm(false)
     }
   }, [
+    agent.agent_type,
     agent.enabled,
     agent.env,
     agent.model_provider_id,
     bound,
     levelRows,
     levelsOwned,
+    offersAiCredits,
     onSaveEnv,
     onSaved,
     protocol,
@@ -1284,8 +1337,7 @@ export function AntigravityConfigPanel({
               </div>
             ) : null}
 
-            {method === "oauth-business" ||
-            (method === "agent-platform" && !googleApiKey.trim()) ? (
+            {method === "agent-platform" && !googleApiKey.trim() ? (
               <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-1">
                   <label
@@ -1332,14 +1384,11 @@ export function AntigravityConfigPanel({
               </p>
             ) : null}
 
-            {/* Only for personal Google sign-in: `agy acp --login`, which this
-            drives, signs a personal account in and nothing else, so for Gemini
-            Enterprise it would report a success that leaves the Enterprise
-            method unauthenticated (the CLI signs Enterprise in at session
-            start instead — see its method hint). `disabled` rather than hidden
-            while the stored row is not saved yet: the section explains the
-            headless problem, which is exactly what a user who cannot complete
-            the flow needs to read. */}
+            {/* Only for Google sign-in, the one method with a browser step and
+            a stored credential. The API-key methods read theirs from the
+            environment. `disabled` rather than hidden while the stored row is
+            not saved yet: the section explains the headless problem, which is
+            exactly what a user who cannot complete the flow needs to read. */}
             {method === "oauth-personal" ? (
               <HeadlessSignIn
                 disabled={busy || persistedIncomplete !== null}
@@ -1348,11 +1397,31 @@ export function AntigravityConfigPanel({
               />
             ) : null}
 
+            {offersAiCredits ? (
+              <label className="flex cursor-pointer items-start justify-between gap-2 border-t pt-3">
+                <span className="min-w-0">
+                  <span className="block text-xs font-medium">
+                    {t("antigravity.aiCreditsLabel")}
+                  </span>
+                  <span className="mt-0.5 block text-2xs text-muted-foreground">
+                    {t("antigravity.aiCreditsHint")}
+                  </span>
+                </span>
+                <Switch
+                  aria-label={t("antigravity.aiCreditsLabel")}
+                  checked={aiCredits}
+                  disabled={busy}
+                  onCheckedChange={(checked) => {
+                    markDirty()
+                    setAiCredits(checked)
+                  }}
+                />
+              </label>
+            ) : null}
+
             {/* Not gated on `persistedIncomplete`, unlike the sign-in beside it:
-            discarding a credential needs no project, no location and no key,
-            and a user whose stored row is half-filled is exactly the one who
-            may need to get out of the account it belongs to. */}
-            {usesBrowserSignIn(method) ? <SignOut disabled={busy} /> : null}
+            discarding a credential needs nothing saved first. */}
+            {method === "oauth-personal" ? <SignOut disabled={busy} /> : null}
           </>
         )}
 

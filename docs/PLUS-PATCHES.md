@@ -31,6 +31,16 @@ PLUS 指本仓库相对上游 [spacering-net/codeg](https://github.com/spacering
    `scripts/apply-plus-identity.mjs` 与下文「PLUS 产品身份」。
 3. **每个本地 commit 登记到下表**：同步冲突时逐条核对"这个差异还要不要"。
 
+## 0.60.0 上游同步（2026-12-29）
+
+- 合并上游正式版 `v0.60.0`（`f82f65ee0`），保留 PLUS 的消息队列、定时发送、
+  模型切换、截图、漫剧和 MCode / Tailscale Funnel 入口。漫剧配音与输入法无关。
+- 聊天、个人助手与任务输入统一使用上游语音功能，偏好设置在「语音输入」。
+  不再维护独立的识别命令、模型准备流程和下载状态栏。
+- 引擎沿用 `codeg-speech` 文件名及其配套资源。发布由 `speech.yml` 产出；
+  本地需要真实引擎时运行 `pnpm tauri:prepare-sidecars --speech`。macOS
+  发布单独签名引擎，只有主应用持有麦克风权限。
+
 ## 0.53.0 上游同步（2026-12-09）
 
 - 合并准确上游标签 `v0.53.0`，沿用其 14-member Cargo workspace，保留 PLUS
@@ -45,8 +55,7 @@ PLUS 指本仓库相对上游 [spacering-net/codeg](https://github.com/spacering
   `exec` feature 下编译；不因拆包而把原生屏幕捕获链接进主应用。
 - 保留 `.yoyocode`、`YOYOCODE_HOME`、数据库及 WAL/SHM 的旧路径迁移，写入
   `yoyocode://` 并继续读取旧 `codeg://` 链接。保留取消平铺的路由状态修复。
-- `Cargo.lock` 保留上游已有依赖的精确版本，仅补入本地功能依赖；
-  `sherpa-onnx` 精确锁定 `2.0.1`，与 CI 下载的原生语音库 ABI 一致。
+- `Cargo.lock` 保留上游已有依赖的精确版本，仅补入本地功能依赖。
 - 前端 TypeScript 与 Tailwind 扫描不进入本机链接的独立 `mcode-app`；不改动
   链接目标仓库。平铺、队列、模型切换及漫剧的本地回归测试继续保留。
 

@@ -12,9 +12,14 @@ import {
   getCodegToken,
   unauthorizedSource,
 } from "./transport/web-auth"
+import type { CallOptions } from "./transport/types"
 import { notifyWebUnauthorized } from "./transport/web-connection-store"
+import { isRelayEmbedded } from "./relay/embedded"
+import { shellUpload, type ShellUploadRequest } from "./relay/shell-upload"
+import { openAppPath, opensAppPagesInPlace } from "./relay/open-app-path"
 import { randomUUID } from "./utils"
 import { getCurrentEffectiveAppLocale } from "./i18n"
+import { openInMobileSettings } from "./mobile-settings-opener"
 import {
   DEFAULT_FORGE_COMMENT_PAGE_SIZE,
   DEFAULT_FORGE_FILES_PAGE_SIZE,
@@ -33,6 +38,12 @@ import {
 } from "./extensions/acp-compat"
 import type { FolderThemeColor } from "./theme-presets"
 import type { FollowUpIntent } from "./task-follow-up"
+import type {
+  SrnAccountState,
+  SrnAccountSummary,
+  SrnCheckTrigger,
+  SrnSignOutResult,
+} from "./srn-account/types"
 import type {
   CardClick,
   MessageCheck,
@@ -202,6 +213,7 @@ import type {
   WorktreeResolution,
   GitWorktreeRemoval,
   DbConversationSummary,
+  InboxSummary,
   MoveConversationsResult,
   ImportResult,
   ImportSelectedResult,
@@ -1381,6 +1393,18 @@ export async function acpPiAcknowledgeProjectTrust(
 /** Every decision in pi's `trust.json`, for review and revocation. */
 export async function acpPiListTrustEntries(): Promise<PiTrustEntry[]> {
   return getTransport().call("acp_pi_list_trust_entries", {})
+}
+
+/**
+ * Trust `path` for Cursor, which refuses to open a session in a folder it does
+ * not trust (`cursor_workspace_trust_required`): writes the marker Cursor's own
+ * interactive trust prompt writes. Pass the folder exactly as Cursor named it.
+ * Call it from an explicit user action only — trusting lets Cursor load the
+ * folder's own `.cursor` configuration, and the standalone `cursor-agent`
+ * honours it too. Resolves with the path now trusted.
+ */
+export async function acpCursorTrustWorkspace(path: string): Promise<string> {
+  return getTransport().call("acp_cursor_trust_workspace", { path })
 }
 
 /**
@@ -4035,6 +4059,13 @@ async function openAppWindow(
   name: string,
   resolvePath: () => Promise<{ path: string }>
 ): Promise<void> {
+  // Inside the relay Shell the page replaces the app in the Shell's frame:
+  // nothing to reserve, and no popup to be blocked.
+  if (opensAppPagesInPlace()) {
+    const { path } = await resolvePath()
+    openAppPath(path, name)
+    return
+  }
   const win = window.open("", name)
   if (!win) {
     throw new Error(
@@ -4740,10 +4771,11 @@ export type SettingsSection =
   | "collaboration"
   | "browser"
   | "computer-use"
+  | "voice"
   | "version-control"
   | "shortcuts"
   | "system"
-  // Desktop only: the web nav has no Web service page.
+  | "remote-access"
   | "web-service"
 
 interface OpenSettingsWindowOptions {
@@ -4763,6 +4795,9 @@ export async function openSettingsWindow(
       remoteConnectionId: getActiveRemoteConnectionId(),
     })
   }
+  // The phone UI has no Settings window: its Settings tab opens the page.
+  const agentType = options?.agentType ?? null
+  if (openInMobileSettings({ section: section ?? null, agentType })) return
   // Web mode: open in new window
   return openAppWindow(`settings-${section ?? "general"}`, () =>
     getTransport().call<{ path: string }>("open_settings_window", {
@@ -4806,7 +4841,7 @@ export async function openProjectBootWindow(source?: string): Promise<void> {
     })
   }
   if (typeof window !== "undefined") {
-    window.open("/project-boot", "project-boot")
+    openAppPath("/project-boot", "project-boot")
   }
 }
 
@@ -5028,6 +5063,24 @@ export async function updateConversationPinned(
   return getTransport().call("update_conversation_pinned", {
     conversationId,
     pinned,
+  })
+}
+
+/** The phone UI's inbox, as `inbox://changed` publishes it. */
+export async function getInboxSummary(): Promise<InboxSummary> {
+  return getTransport().call("get_inbox_summary")
+}
+
+/** The user saw the turn that ended at `seenTurnEndedAt` (the summary's
+ *  `turn_ended_at` as shown): move the read watermark up to it. A late or
+ *  repeated report is a no-op; a move is broadcast as a `read` change. */
+export async function markConversationRead(
+  conversationId: number,
+  seenTurnEndedAt: number
+): Promise<void> {
+  return getTransport().call("mark_conversation_read", {
+    conversationId,
+    seenTurnEndedAt,
   })
 }
 
@@ -5377,10 +5430,16 @@ export async function automationCancelRun(runId: number): Promise<void> {
 
 // Work tasks
 
+/** With `ids`, only those tasks: one asked for and not returned is gone from
+ *  the list. A server from before `ids` returns the whole list. */
 export async function workTaskList(
-  folderId?: number | null
+  folderId?: number | null,
+  ids?: readonly number[]
 ): Promise<WorkTask[]> {
-  return getTransport().call("work_task_list", { folderId: folderId ?? null })
+  return getTransport().call("work_task_list", {
+    folderId: folderId ?? null,
+    ...(ids ? { ids } : {}),
+  })
 }
 
 export async function workTaskGet(id: number): Promise<WorkTask> {
@@ -5938,185 +5997,6 @@ function arrayBufferToBase64(buf: ArrayBuffer): string {
   return btoa(binary)
 }
 
-// ── Composer voice input (local whisper.cpp) ──────────────────────────
-//
-// The renderer captures 16 kHz mono PCM and wraps it in a WAV itself. The
-// backend only persists those bytes and runs the local decoder — no audio
-// goes to any third-party service. `voice_ensure_ready` installs the decoder
-// and model on first use (no terminal command), and `voice://prepare` streams
-// progress. `needsManualInstall` is true only where no prebuilt decoder
-// exists, so the UI can explain that case without leaving a dead button.
-
-export interface VoiceTranscribeResult {
-  text: string
-  engine: string
-  model: string
-}
-
-export interface VoiceStatus {
-  available: boolean
-  binary: string | null
-  model: string | null
-  reason: string | null
-  needsManualInstall: boolean
-}
-
-/** Wire format of `VoicePrepareProgress` in `src-tauri/src/commands/voice.rs`.
- *  Stages are snake_case there because Rust serializes the enum that way. */
-export interface VoicePrepareProgress {
-  stage:
-    | "downloading_binary"
-    | "downloading_model"
-    | "extracting"
-    | "downloading_stream_model"
-    | "loading_model"
-    | "done"
-  /** -1 when the server did not send a content length. */
-  percent: number
-  message: string
-}
-
-export const VOICE_PREPARE_EVENT = "voice://prepare"
-
-export async function transcribeVoice(
-  wav: Uint8Array,
-  language: string
-): Promise<VoiceTranscribeResult> {
-  return getTransport().call("voice_transcribe", {
-    dataBase64: arrayBufferToBase64(
-      wav.buffer.slice(
-        wav.byteOffset,
-        wav.byteOffset + wav.byteLength
-      ) as ArrayBuffer
-    ),
-    language,
-  })
-}
-
-/** Download + extract the local decoder and model if they are not installed
- *  yet. Idempotent; the backend emits `voice://prepare` while it works.
- *  A full model download can take minutes, so the default web-call timeout
- *  is explicitly raised above the backend's own 15-minute ceiling. */
-export async function ensureVoiceReady(): Promise<VoiceStatus> {
-  return getTransport().call(
-    "voice_ensure_ready",
-    {},
-    { timeoutMs: 16 * 60_000 }
-  )
-}
-
-export async function getVoiceStatus(): Promise<VoiceStatus> {
-  return getTransport().call("voice_status", {})
-}
-
-/** Subscribe to first-run decoder download progress. Unsubscribe on unmount. */
-export async function listenVoicePrepare(
-  handler: (progress: VoicePrepareProgress) => void
-): Promise<() => void> {
-  return getTransport().subscribe<VoicePrepareProgress>(
-    VOICE_PREPARE_EVENT,
-    handler
-  )
-}
-
-// ── Streaming composer voice input (sherpa-onnx, zh+en) ───────────────
-//
-// The streaming engine (src-tauri/src/commands/voice_stream.rs) keeps one
-// `OnlineRecognizer` per process and one session per recording. The renderer
-// ships ~100 ms PCM16 chunks from the same recorder the whisper path uses;
-// partial transcripts come back live on `voice://partial` and the full text
-// is the return value of `voice_stream_stop`.
-
-export interface VoiceStreamStatus {
-  /** Model files installed; the recognizer may still need its first load. */
-  available: boolean
-  /** Recognizer already loaded — `startVoiceStream` is instant when true. */
-  loaded: boolean
-  modelDir: string | null
-  reason: string | null
-}
-
-export interface VoiceStreamStartResult {
-  sessionId: string
-}
-
-export interface VoiceStreamChunkResult {
-  /** Transcript so far; also broadcast on `voice://partial`. */
-  partial: string
-}
-
-export interface VoiceStreamFinal {
-  sessionId: string
-  text: string
-}
-
-export interface VoiceStreamCancelResult {
-  cancelled: boolean
-}
-
-/** Wire format of `VoicePartialEvent` in `commands/voice_stream.rs`. */
-export interface VoicePartialEvent {
-  sessionId: string
-  text: string
-  isFinal: boolean
-}
-
-export const VOICE_PARTIAL_EVENT = "voice://partial"
-
-export async function getVoiceStreamStatus(): Promise<VoiceStreamStatus> {
-  return getTransport().call("voice_stream_status", {})
-}
-
-/** Download (first use) + load the streaming model. Idempotent; progress
- *  rides the shared `voice://prepare` topic, so a cold download can take
- *  minutes and gets the same raised timeout as the whisper prepare. */
-export async function prepareVoiceStream(): Promise<VoiceStreamStatus> {
-  return getTransport().call(
-    "voice_stream_prepare",
-    {},
-    { timeoutMs: 16 * 60_000 }
-  )
-}
-
-export async function startVoiceStream(): Promise<VoiceStreamStartResult> {
-  return getTransport().call("voice_stream_start", {})
-}
-
-/** Upload one ~100 ms PCM16 chunk. Ordered by the caller; partials arrive
- *  via `voice://partial` while the user keeps talking. */
-export async function sendVoiceStreamChunk(
-  sessionId: string,
-  pcm16Base64: string
-): Promise<VoiceStreamChunkResult> {
-  return getTransport().call("voice_stream_chunk", {
-    sessionId,
-    pcm16Base64,
-  })
-}
-
-export async function stopVoiceStream(
-  sessionId: string
-): Promise<VoiceStreamFinal> {
-  return getTransport().call("voice_stream_stop", { sessionId })
-}
-
-export async function cancelVoiceStream(
-  sessionId: string
-): Promise<VoiceStreamCancelResult> {
-  return getTransport().call("voice_stream_cancel", { sessionId })
-}
-
-/** Subscribe to live partial transcripts. Filter by `sessionId`; the final
- *  `text` arrives from `stopVoiceStream`, not here. */
-export async function listenVoicePartial(
-  handler: (event: VoicePartialEvent) => void
-): Promise<() => void> {
-  return getTransport().subscribe<VoicePartialEvent>(
-    VOICE_PARTIAL_EVENT,
-    handler
-  )
-}
-
 // i18n_key values the Rust upload layer stamps via `with_i18n` and that
 // the frontend branches on. MUST stay in lockstep with the Rust
 // constants `UPLOAD_I18N_KEY_TOO_LARGE` / `UPLOAD_I18N_KEY_NOT_A_FILE`
@@ -6163,6 +6043,29 @@ export function isEmptyAttachmentError(err: unknown): boolean {
     "code" in err &&
     (err as { code?: string }).code === UPLOAD_ERROR_EMPTY
   )
+}
+
+// An upload handed to the relay Shell (see `shellUpload`), its answer read the
+// way the direct upload reads its own: a 401 raises the same dialog, another
+// failure throws the backend's error body, success parses as JSON.
+async function relayUploadJson<T>(request: ShellUploadRequest): Promise<T> {
+  const res = await shellUpload(request)
+  if (res.status === 401) {
+    notifyWebUnauthorized(
+      unauthorizedSource(res.headers.get("www-authenticate"))
+    )
+    throw new Error("Unauthorized")
+  }
+  if (res.status < 200 || res.status >= 300) {
+    let err: unknown
+    try {
+      err = JSON.parse(res.body) as unknown
+    } catch {
+      err = { code: "network_error", message: `HTTP ${res.status}` }
+    }
+    throw err
+  }
+  return JSON.parse(res.body) as T
 }
 
 // Upload a single attachment to the server.
@@ -6216,6 +6119,16 @@ export async function uploadAttachment(
         dataBase64: arrayBufferToBase64(buf),
       }
     )
+  }
+
+  if (isRelayEmbedded()) {
+    // Inside the relay Shell: the Shell streams the file through its tunnel.
+    // The backend takes `session_id` before or after the file.
+    return relayUploadJson<UploadAttachmentResult>({
+      path: "/api/upload_attachment",
+      fields: sessionId ? [["session_id", sessionId]] : [],
+      files: [{ field: "file", file }],
+    })
   }
 
   const token = getCodegToken()
@@ -6385,6 +6298,23 @@ export async function uploadWorkspaceFile(
     throw new Error(
       "uploadWorkspaceFile requires browser File input; use uploadWorkspaceLocalPathsToRemote in remote desktop mode"
     )
+  }
+
+  if (isRelayEmbedded()) {
+    // Inside the relay Shell: the Shell streams the file through its tunnel,
+    // text fields first as the backend needs them.
+    const fields: [string, string][] = [
+      ["root_path", args.rootPath],
+      ["target_path", args.targetPath],
+    ]
+    if (args.relativePath) fields.push(["relative_path", args.relativePath])
+    return relayUploadJson<UploadWorkspaceFileResult>({
+      path: "/api/upload_workspace_file",
+      fields,
+      files: [{ field: "file", file: args.file }],
+      onProgress: args.onProgress,
+      signal: args.signal,
+    })
   }
 
   return new Promise<UploadWorkspaceFileResult>((resolve, reject) => {
@@ -7128,10 +7058,14 @@ export async function cancelTailscaleFunnelOperation(): Promise<TailscaleFunnelS
   return getTransport().call("cancel_tailscale_funnel_operation")
 }
 
+/** Direct access's saved settings. */
 export interface WebServiceConfig {
   token: string | null
   port: number | null
-  autoStart: boolean
+  /** Read only: direct access was left on, so it reopens when Codeg
+   *  starts. The backend records it on every start and stop and ignores it
+   *  on update (see {@link WebServiceConfigUpdate}). */
+  readonly autoStart: boolean
   /** Saved bind host; `null`/absent means never chosen (the default). */
   host?: WebServiceHost | null
 }
@@ -7147,9 +7081,10 @@ export async function getCliAccessStatus(): Promise<CliAccessStatus> {
 
 /** Turn command-line access on or off; applied at once. */
 export async function setCliAccessEnabled(
-  enabled: boolean
+  enabled: boolean,
+  options?: CallOptions
 ): Promise<CliAccessStatus> {
-  return getTransport().call("cli_access_set_enabled", { enabled })
+  return getTransport().call("cli_access_set_enabled", { enabled }, options)
 }
 
 /** Desktop only: whether this app's `codeg-cli` is on the user's PATH. Asked
@@ -7164,8 +7099,11 @@ export async function installCliTool(): Promise<CliToolStatus> {
   return getShellTransport().call("cli_tool_install")
 }
 
+/** What an update sends: the settings without whether it is on. */
+export type WebServiceConfigUpdate = Omit<WebServiceConfig, "autoStart">
+
 export async function updateWebServiceConfig(
-  config: WebServiceConfig
+  config: WebServiceConfigUpdate
 ): Promise<WebServiceConfig> {
   return getTransport().call("update_web_service_config", { config })
 }
@@ -7402,6 +7340,98 @@ export async function listProviderModels(
   params: ProviderModelsRequest
 ): Promise<ProviderModelList> {
   return getTransport().call("list_provider_models", { params })
+}
+
+// ─── SpaceRing account (this Codeg's own) ───────────────────────────────
+// The account of the Codeg this window talks to — the desktop app's, or a
+// codeg-server's — which SpaceRing's hosted relay uses. Not Codeg Web's
+// per-browser sign-in (`lib/srn-account/web-source.ts`). The same commands
+// answer as Tauri commands and as `POST /api/<name>`; a relay refuses them.
+
+/** The account as it is (`loading` until the token store has been read). */
+export async function getSrnInstanceAccount(): Promise<SrnAccountState> {
+  return getTransport().call("srn_account")
+}
+
+/** Checks the account with SpaceRing; `user` is the person's "check
+ *  again", which is not throttled. */
+export async function checkSrnInstanceOnline(
+  trigger: SrnCheckTrigger = "user"
+): Promise<SrnAccountState> {
+  return getTransport().call("srn_check_online", { trigger })
+}
+
+/** Who is signed in, and where this page may manage the account
+ *  (`manage`) — the one account route a relay lets through. No
+ *  authorization page, no scopes, no problem: the phone UI's account card
+ *  reads it. */
+export async function srnAccountSummary(): Promise<SrnAccountSummary> {
+  return getTransport().call("srn_account_summary")
+}
+
+/** Ends the sign-in waiting for the browser, if any. `options`: a typed
+ *  access token confirming it (a device token is refused). */
+export async function cancelSrnInstanceSignIn(
+  options?: CallOptions
+): Promise<SrnAccountState> {
+  return getTransport().call("srn_cancel_sign_in", undefined, options)
+}
+
+/** Signs out. `expectedSrn`: the account shown — nothing happens if another
+ *  one is signed in by then. `options`: a typed access token confirming it
+ *  (a device token is refused). */
+export async function signOutSrnInstance(
+  expectedSrn?: number,
+  options?: CallOptions
+): Promise<SrnSignOutResult> {
+  return getTransport().call(
+    "srn_sign_out",
+    {
+      expectedSrn,
+      locale: getCurrentEffectiveAppLocale(),
+    },
+    options
+  )
+}
+
+/** Desktop: starts a sign-in in the system browser (loopback return). */
+export async function signInSrnInstanceOnDesktop(): Promise<SrnAccountState> {
+  return getTransport().call("srn_sign_in", {
+    locale: getCurrentEffectiveAppLocale(),
+  })
+}
+
+/** Desktop: opens the waiting sign-in's page in the system browser again. */
+export async function reopenSrnInstanceSignIn(): Promise<SrnAccountState> {
+  return getTransport().call("srn_reopen_sign_in")
+}
+
+export interface SrnInstanceLogin {
+  /** SpaceRing's authorization page, for this page to open. */
+  authorizeUrl: string
+}
+
+/** codeg-server: starts a sign-in that returns to `<origin>/srn-callback/`.
+ *  `origin` is this page's `window.location.origin`. */
+export async function beginSrnInstanceLogin(
+  origin: string,
+  options?: CallOptions
+): Promise<SrnInstanceLogin> {
+  return getTransport().call(
+    "srn_instance_begin_login",
+    { origin, locale: getCurrentEffectiveAppLocale() },
+    options
+  )
+}
+
+/** codeg-server: hands over the code and state SpaceRing sent the browser
+ *  back with (`/srn-callback/`'s fragment). */
+export async function completeSrnInstanceLogin(
+  code: string,
+  state: string,
+  options?: CallOptions
+): Promise<SrnAccountState> {
+  return getTransport().call("srn_instance_complete", { code, state }, options)
 }
 
 // ─── Delegation settings ───────────────────────────────────────────────
@@ -7939,6 +7969,16 @@ export async function uploadBackupWeb(
   file: File,
   onProgress?: (loaded: number, total: number) => void
 ): Promise<string> {
+  if (isRelayEmbedded()) {
+    // Inside the relay Shell: the Shell streams the archive through its
+    // tunnel (an archive over its per-file limit is refused up front).
+    const res = await relayUploadJson<{ uploadId: string }>({
+      path: "/api/backup_upload",
+      files: [{ field: "file", file }],
+      onProgress,
+    })
+    return res.uploadId
+  }
   return new Promise<string>((resolve, reject) => {
     const token = getCodegToken()
     const xhr = new XMLHttpRequest()

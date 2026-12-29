@@ -95,7 +95,7 @@ async function renderPanel(
   })
   if (expectModel !== null) {
     await waitFor(() =>
-      expect(screen.getByPlaceholderText("claude-sonnet-5-5")).toHaveValue(
+      expect(screen.getByPlaceholderText("claude-sonnet-5-6")).toHaveValue(
         expectModel
       )
     )
@@ -245,7 +245,7 @@ describe("Pi default thinking level", () => {
     const answer = pending<PiModelCatalog>()
     api.listPiModelCapabilities.mockReturnValue(answer.promise)
     await renderPanel()
-    fireEvent.change(screen.getByPlaceholderText("claude-sonnet-5-5"), {
+    fireEvent.change(screen.getByPlaceholderText("claude-sonnet-5-6"), {
       target: { value: "gpt-4" },
     })
     await act(async () => answer.resolve(ANSWERED))
@@ -457,7 +457,7 @@ describe("Pi native config source", () => {
     view.rerender(panel({ PI_CODING_AGENT_DIR: "/tmp/another-agent" }))
     await waitFor(() => expect(api.loadPiConfig).toHaveBeenCalledTimes(2))
     await waitFor(() =>
-      expect(screen.getByPlaceholderText("claude-sonnet-5-5")).toHaveValue(
+      expect(screen.getByPlaceholderText("claude-sonnet-5-6")).toHaveValue(
         "gpt-4"
       )
     )
@@ -465,7 +465,7 @@ describe("Pi native config source", () => {
 
   it("keeps unsaved edits when a change leaves the agent directory alone", async () => {
     const view = await renderPanel()
-    fireEvent.change(screen.getByPlaceholderText("claude-sonnet-5-5"), {
+    fireEvent.change(screen.getByPlaceholderText("claude-sonnet-5-6"), {
       target: { value: "gpt-5.6-sol-edited" },
     })
     view.rerender(
@@ -478,7 +478,7 @@ describe("Pi native config source", () => {
       expect(api.listPiModelCapabilities).toHaveBeenCalledTimes(2)
     )
     expect(api.loadPiConfig).toHaveBeenCalledTimes(1)
-    expect(screen.getByPlaceholderText("claude-sonnet-5-5")).toHaveValue(
+    expect(screen.getByPlaceholderText("claude-sonnet-5-6")).toHaveValue(
       "gpt-5.6-sol-edited"
     )
   })
@@ -492,7 +492,7 @@ describe("Pi native config source", () => {
     expect(
       await screen.findByText("Couldn't read Pi's settings: database is locked")
     ).toBeInTheDocument()
-    expect(screen.getByPlaceholderText("claude-sonnet-5-5")).toHaveValue("")
+    expect(screen.getByPlaceholderText("claude-sonnet-5-6")).toHaveValue("")
     await saveConfig()
     expect(api.acpUpdatePiConfig).not.toHaveBeenCalled()
   })
@@ -520,17 +520,18 @@ describe("Pi runtime minimum", () => {
     await renderPanel({ PI_ACP_PI_COMMAND: "/tmp/old-pi" })
     expect(api.acpValidatePiCommand).toHaveBeenCalledWith("/tmp/old-pi")
     expect(
-      await screen.findByText(/Codeg needs Pi 0\.81\.0 or newer/)
+      await screen.findByText(/Codeg needs Pi 0\.84\.4 or newer/)
     ).toBeInTheDocument()
   })
 
   it("flags only versions known to predate the minimum", () => {
     expect(piRuntimeIsTooOld("0.80.9")).toBe(true)
-    expect(piRuntimeIsTooOld("pi 0.81.0")).toBe(false)
+    expect(piRuntimeIsTooOld("pi 0.84.3")).toBe(true)
+    expect(piRuntimeIsTooOld("pi 0.84.4")).toBe(false)
     expect(piRuntimeIsTooOld("0.87.1")).toBe(false)
     expect(piRuntimeIsTooOld("1.0.0")).toBe(false)
     // A prerelease counts as the release it leads up to.
-    expect(piRuntimeIsTooOld("0.81.0-rc.1")).toBe(false)
+    expect(piRuntimeIsTooOld("0.84.4-rc.1")).toBe(false)
     // What pi prints without a package version (a source build): unknown.
     expect(piRuntimeIsTooOld("0.0.0")).toBe(false)
     expect(piRuntimeIsTooOld(null)).toBe(false)

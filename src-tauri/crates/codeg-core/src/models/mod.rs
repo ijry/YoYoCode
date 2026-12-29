@@ -7,6 +7,7 @@ pub mod chat_channel;
 pub mod conversation;
 pub mod folder;
 pub use codeg_history::models::message;
+pub mod inbox;
 pub mod model_provider;
 pub mod model_switch;
 pub use model_switch::{ModelSwitchInfo, ModelSwitchStatus};

@@ -84,6 +84,11 @@ pub struct ExtensionListItem {
     /// extension was granted `hooks:permission` or `permissions:respond`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_answer_permissions: Option<bool>,
+    /// Whether the extension's pages stay mounted while another page is
+    /// shown: the user's choice, else the manifest's `keepPagesAlive`.
+    /// `Some` only when the extension has a panel that opens as a page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_pages_alive: Option<bool>,
     /// For a development link.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dev: Option<DevLinkView>,
@@ -227,8 +232,9 @@ pub struct ExtensionSourcesView {
 pub struct IndexStatus {
     /// The index as stored.
     pub subscription: IndexSubscription,
-    /// The index's own `name` from the last successful fetch; shown when
-    /// the user gave the subscription no name.
+    /// The index's own `name` from the last successful fetch (in this run,
+    /// else the one kept with the subscription); shown when the user gave
+    /// the subscription no name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index_name: Option<String>,
     /// `http://`: shown as "not encrypted".
@@ -357,6 +363,7 @@ mod tests {
             update: None,
             update_checked_at_ms: None,
             auto_answer_permissions: None,
+            keep_pages_alive: None,
             dev: None,
         }
     }
@@ -374,6 +381,7 @@ mod tests {
             runs_code: true,
             high_impact: vec![HighImpact::RunsCode, HighImpact::AnswersPermissions],
             auto_answer_permissions: Some(true),
+            keep_pages_alive: Some(false),
             dev: Some(DevLinkView {
                 path: "/home/me/board".to_owned(),
                 generation: LinkGeneration::new(3),
@@ -425,6 +433,7 @@ mod tests {
             json!(["runsCode", "answersPermissions"])
         );
         assert_eq!(wire["autoAnswerPermissions"], json!(true));
+        assert_eq!(wire["keepPagesAlive"], json!(false));
         assert_eq!(
             wire["dev"],
             json!({
@@ -457,6 +466,7 @@ mod tests {
             "update",
             "updateCheckedAtMs",
             "autoAnswerPermissions",
+            "keepPagesAlive",
             "dev",
         ] {
             assert!(!keys.contains(&absent), "{absent} present");
@@ -609,6 +619,7 @@ mod tests {
                     subscription: IndexSubscription {
                         url: "https://ext.acme.dev/index.json".to_owned(),
                         name: None,
+                        index_name: None,
                         added_at_ms: 1,
                     },
                     index_name: Some("ACME".to_owned()),
@@ -621,6 +632,7 @@ mod tests {
                     subscription: IndexSubscription {
                         url: "http://10.0.4.7:8080/index.json".to_owned(),
                         name: Some("Test".to_owned()),
+                        index_name: None,
                         added_at_ms: 3,
                     },
                     index_name: None,

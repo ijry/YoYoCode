@@ -21,13 +21,18 @@ env:
   # link codeg_lib each map their own view, in parallel.
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
+# The release commit (`# Release version x.y.z`, only the version bump) runs
+# no job: what it ships was checked on the commits before it, and its own run
+# blocks nothing. It also takes a group of its own, so it cancels no run still
+# checking the commits before it.
 concurrency:
-  group: test-${{ github.ref }}
+  group: test-${{ github.ref }}${{ startsWith(github.event.head_commit.message, '# Release version') && '-release' || '' }}
   cancel-in-progress: true
 
 jobs:
   frontend:
     name: Frontend (lint + vitest + build)
+    if: ${{ !startsWith(github.event.head_commit.message, '# Release version') }}
     # Frontend tests are OS-independent (jsdom + pure TS), keep on Linux
     # to save CI minutes.
     runs-on: ubuntu-22.04
@@ -67,6 +72,17 @@ jobs:
 
       - name: Server release identity and archive compatibility
         run: node --test scripts/server-release.test.mjs scripts/server-install-download.test.mjs
+      - name: Relay Shell bundle matches its source
+        # `src-tauri/apps/codeg-relay/shell/` is committed so the relay builds
+        # without node (`include_dir!` embeds it); the crates cell below and
+        # the relay's release build would embed a stale one without noticing.
+        run: pnpm relay:shell:check
+
+      - name: Relay Shell typecheck
+        # `relay-shell/` has its own tsconfig (DOM + WebWorker, erasable
+        # syntax only) and is excluded from the app's, so `pnpm build` never
+        # typechecks it.
+        run: pnpm relay:shell:types
 
       - name: Unit tests (vitest)
         run: pnpm test
@@ -76,6 +92,7 @@ jobs:
 
   rust:
     name: Rust ${{ matrix.mode }} on ${{ matrix.os }}
+    if: ${{ !startsWith(github.event.head_commit.message, '# Release version') }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -123,16 +140,23 @@ jobs:
           - mode: crates
             # Every other workspace member: the crates split out below the
             # app's middle layer (`crates/codeg-{base,protocol,db-schema,
-            # history}`), the extension contract (`crates/codeg-extension`)
-            # and the programs `codeg-mcp`, `codeg-cli` and
-            # `yoyocode-computer-helper` (`apps/`). None of them reaches the
-            # Tauri runtime, so no system libraries are needed, and the
-            # Windows cell runs these tests too. `codeg-history/test-utils`
+            # history}`), the extension contract (`crates/codeg-extension`),
+            # the relay protocol (`crates/codeg-relay-proto`) and the programs
+            # `codeg-mcp`, `codeg-cli`, `codeg-computer-helper` and
+            # `codeg-relay` (`apps/`), and the mobile app's core
+            # (`crates/codeg-mobile-core`: its loopback proxy, computer list
+            # and pairing). The mobile app itself (`apps/codeg-mobile`) is
+            # left out: it is a Tauri app, as are its own plugins
+            # (`tauri-plugin-codeg-native`, `tauri-plugin-codeg-secrets`;
+            # mobile-check.yml builds and lints them). None of the others
+            # reaches the Tauri runtime, so no system libraries are needed, and the Windows and macOS
+            # cells run these tests too (the relay ships for Linux only, but
+            # it is kept building everywhere). `codeg-history/test-utils`
             # is the parser scaffolding (`with_base_dir`) its snapshot tests
             # use; `codeg-extension/test-utils` opens the contract's doubles
             # (`codeg_extension::testing`) to its integration tests.
-            cargo_args: "--locked --workspace --exclude codeg --exclude codeg-core --exclude codeg-acp --exclude codeg-work --exclude codeg-harness --exclude codeg-personal-agent --features codeg-history/test-utils,codeg-extension/test-utils"
-            clippy_args: "--locked --workspace --exclude codeg --exclude codeg-core --exclude codeg-acp --exclude codeg-work --exclude codeg-harness --exclude codeg-personal-agent --all-targets --features codeg-history/test-utils,codeg-extension/test-utils"
+            cargo_args: "--locked --workspace --exclude codeg --exclude codeg-core --exclude codeg-acp --exclude codeg-work --exclude codeg-harness --exclude codeg-personal-agent --exclude codeg-mobile --exclude tauri-plugin-codeg-native --exclude tauri-plugin-codeg-secrets --features codeg-history/test-utils,codeg-extension/test-utils"
+            clippy_args: "--locked --workspace --exclude codeg --exclude codeg-core --exclude codeg-acp --exclude codeg-work --exclude codeg-harness --exclude codeg-personal-agent --exclude codeg-mobile --exclude tauri-plugin-codeg-native --exclude tauri-plugin-codeg-secrets --all-targets --features codeg-history/test-utils,codeg-extension/test-utils"
     steps:
       - uses: actions/checkout@v4
 
@@ -182,68 +206,6 @@ jobs:
         with:
           workspaces: "./src-tauri -> target"
           shared-key: test-${{ matrix.os }}-${{ matrix.mode }}
-
-      - name: Resolve sherpa-onnx native archive (voice_stream)
-        # `commands/voice_stream.rs` compiles sherpa-onnx, whose build script
-        # wants the prebuilt native archive for the build target. Resolve the
-        # archive name for the host and export the cache dir; the two steps
-        # below restore it from cache or download once (~120 MB). Keep the
-        # version in lockstep with the `sherpa-onnx` pin in
-        # src-tauri/Cargo.toml — the archive name carries the version, so a
-        # bump needs this map updated.
-        shell: bash
-        run: |
-          case "$RUNNER_OS/$RUNNER_ARCH" in
-            Linux/X64)     A=sherpa-onnx-v2.0.1-linux-x64-static-lib.tar.bz2 ;;
-            Linux/ARM64)   A=sherpa-onnx-v2.0.1-linux-aarch64-static-lib.tar.bz2 ;;
-            macOS/X64)     A=sherpa-onnx-v2.0.1-osx-x64-static-lib.tar.bz2 ;;
-            macOS/ARM64)   A=sherpa-onnx-v2.0.1-osx-arm64-static-lib.tar.bz2 ;;
-            Windows/X64)   A=sherpa-onnx-v2.0.1-win-x64-static-MT-Release-lib.tar.bz2 ;;
-            Windows/ARM64) A=sherpa-onnx-v2.0.1-win-arm64-static-MT-Release-lib.tar.bz2 ;;
-            *) echo "FATAL: no sherpa-onnx archive for $RUNNER_OS/$RUNNER_ARCH" >&2; exit 1 ;;
-          esac
-          printf 'SHERPA_ARCHIVE_NAME=%s\n' "$A" >> "$GITHUB_ENV"
-          printf 'SHERPA_ONNX_ARCHIVE_DIR=%s\n' "$RUNNER_TEMP/sherpa-onnx" >> "$GITHUB_ENV"
-
-      - name: Cache sherpa-onnx native archive
-        id: sherpa_archive
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/sherpa-onnx
-          key: ${{ env.SHERPA_ARCHIVE_NAME }}
-
-      - name: Download sherpa-onnx native archive on cache miss
-        # Runs unconditionally with a per-file guard: the cache covers the
-        # whole directory atomically, and a re-run with a stale cache must
-        # still fetch whichever archive is missing.
-        shell: bash
-        run: |
-          mkdir -p "$SHERPA_ONNX_ARCHIVE_DIR"
-          if [ -s "$SHERPA_ONNX_ARCHIVE_DIR/$SHERPA_ARCHIVE_NAME" ]; then
-            echo "$SHERPA_ARCHIVE_NAME already present"
-          else
-            curl -fL --retry 3 --retry-delay 5 \
-              -o "$SHERPA_ONNX_ARCHIVE_DIR/$SHERPA_ARCHIVE_NAME" \
-              "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/$SHERPA_ARCHIVE_NAME"
-          fi
-
-      - name: Purge stale sherpa-onnx extraction caches
-        # rust-cache restores `src-tauri/target` pruned by size, and the sys
-        # crate's build script short-circuits when its extraction dir merely
-        # EXISTS (`sherpa-onnx-prebuilt/<stem>`). A partially restored tree
-        # then fails to link ("could not find native static library
-        # sherpa-onnx-c-api"). Drop the extraction + build-script outputs and
-        # let it re-extract from the archive fetched above.
-        shell: bash
-        run: |
-          rm -rf src-tauri/target/release/sherpa-onnx-prebuilt \
-                 src-tauri/target/*/release/sherpa-onnx-prebuilt \
-                 src-tauri/target/debug/sherpa-onnx-prebuilt \
-                 src-tauri/target/*/debug/sherpa-onnx-prebuilt \
-                 src-tauri/target/release/build/sherpa-onnx-sys-* \
-                 src-tauri/target/*/release/build/sherpa-onnx-sys-* \
-                 src-tauri/target/debug/build/sherpa-onnx-sys-* \
-                 src-tauri/target/*/debug/build/sherpa-onnx-sys-*
 
       - name: Install Linux desktop dependencies
         # Only the Linux desktop build needs webkit/appindicator. Windows

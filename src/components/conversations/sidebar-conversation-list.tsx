@@ -260,6 +260,14 @@ const RECENT_TIME_GROUP_ICONS: Record<RecentTimeGroupId, LucideIcon> = {
 // renders (the `byFolder` / `folderTotalCounts` memos depend on it).
 const EMPTY_CHILD_TO_PARENT: ReadonlyMap<number, number> = new Map()
 
+// The empty hint under an expanded but empty Folders / Chat / Recent section
+// (folderless, so no rail): one list row tall like every other row (virtua's
+// 32px item size), its text on the section label's inset, single-line. On a
+// first start these are all there is below the assistants, so they read as a
+// quiet, even column rather than a stack of differently-sized notes.
+const SECTION_EMPTY_HINT_CLASS =
+  "flex h-[2rem] items-center px-[0.5rem] text-[0.75rem] text-muted-foreground/60 select-none"
+
 // Shared empty container map used when "Show worktrees" is off: no repo is a
 // worktree container, so every folder renders flat. Stable reference so the
 // `containerChildren` memo (and buildRows through it) doesn't churn.
@@ -517,11 +525,13 @@ const FolderHeader = memo(function FolderHeader({
               data-scope-selected={scopeSelected || undefined}
               className={cn(
                 "group flex h-[1.9375rem] w-full items-center",
-                "rounded-full",
+                "rounded-4xl",
                 "transition-colors duration-150",
                 isDragging ? "cursor-grabbing" : "cursor-grab",
+                // `sidebar-row-selected`: re-skinned on the desktop canvas
+                // (globals.css), the drawer keeps the tint.
                 scopeSelected
-                  ? "bg-sidebar-primary/8"
+                  ? "bg-sidebar-primary/8 sidebar-row-selected"
                   : !isDragging &&
                       "hover:bg-[color-mix(in_oklab,var(--sidebar-accent),var(--sidebar-foreground)_2%)]"
               )}
@@ -540,7 +550,7 @@ const FolderHeader = memo(function FolderHeader({
                 aria-expanded={tabsFollowFolder ? undefined : expanded}
                 className={cn(
                   "relative flex h-full min-w-0 flex-1 items-center pr-[0.5rem] outline-none",
-                  "rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                  "rounded-4xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
                   "text-sidebar-foreground",
                   isDragging ? "cursor-grabbing" : "cursor-grab"
                 )}
@@ -645,7 +655,7 @@ const FolderHeader = memo(function FolderHeader({
                       title={t("awaitingCountBadge", { count: awaitingCount })}
                       className={cn(
                         "inline-flex shrink-0 items-center justify-center",
-                        "h-[0.9375rem] min-w-[1rem] rounded-[0.3125rem] px-[0.25rem]",
+                        "h-[0.9375rem] min-w-[1rem] rounded-[calc(var(--radius)*0.5)] px-[0.25rem]",
                         "text-[0.625rem] font-semibold leading-none tabular-nums",
                         "bg-violet-500/12 text-violet-700",
                         "dark:bg-violet-400/15 dark:text-violet-300"
@@ -661,7 +671,7 @@ const FolderHeader = memo(function FolderHeader({
                       title={t("runningCountBadge", { count: runningCount })}
                       className={cn(
                         "inline-flex shrink-0 items-center justify-center",
-                        "h-[0.9375rem] min-w-[1rem] rounded-[0.3125rem] px-[0.25rem]",
+                        "h-[0.9375rem] min-w-[1rem] rounded-[calc(var(--radius)*0.5)] px-[0.25rem]",
                         "text-[0.625rem] font-semibold leading-none tabular-nums",
                         "bg-amber-500/12 text-amber-700",
                         "dark:bg-amber-400/15 dark:text-amber-300"
@@ -700,7 +710,7 @@ const FolderHeader = memo(function FolderHeader({
                   aria-expanded={expanded}
                   onPointerDown={(event) => event.stopPropagation()}
                   onClick={() => onToggle(folderId)}
-                  className="flex size-6 shrink-0 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex size-6 shrink-0 items-center justify-center rounded-4xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <FolderDisclosureChevron expanded={expanded} />
                 </button>
@@ -733,7 +743,7 @@ const FolderHeader = memo(function FolderHeader({
                   // Shares the card action-icon palette: default /90 is the lightest
                   // muted shade clearing 3:1 non-text contrast (incl. on touch, where
                   // this stays visible); hover deepens to full foreground.
-                  "rounded-[0.375rem] cursor-pointer outline-none text-muted-foreground/90",
+                  "rounded-sm cursor-pointer outline-none text-muted-foreground/90",
                   "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100",
                   "transition-[opacity,color] duration-150 hover:text-sidebar-foreground"
                 )}
@@ -759,7 +769,7 @@ const FolderHeader = memo(function FolderHeader({
                   // justify-end flushes the glyph to that 0.75rem edge so the visible
                   // icon — not the transparent button box — lines up with the badges.
                   "mr-[0.375rem] flex h-6 w-6 shrink-0 items-center justify-end",
-                  "rounded-[0.375rem] cursor-pointer outline-none text-muted-foreground/90",
+                  "rounded-sm cursor-pointer outline-none text-muted-foreground/90",
                   "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100",
                   "transition-[opacity,color] duration-150 hover:text-sidebar-foreground"
                 )}
@@ -879,7 +889,7 @@ const FolderHeader = memo(function FolderHeader({
               >
                 <span
                   aria-hidden
-                  className="h-[1.125rem] w-[1.125rem] shrink-0 rounded-[0.25rem] border border-border"
+                  className="h-[1.125rem] w-[1.125rem] shrink-0 rounded border border-border"
                   style={{
                     backgroundColor: THEME_COLOR_PREVIEW[appThemeColor],
                   }}
@@ -903,7 +913,7 @@ const FolderHeader = memo(function FolderHeader({
                       aria-label={color}
                       onClick={() => onChangeColor(folderId, color)}
                       className={cn(
-                        "h-[1.125rem] w-[1.125rem] cursor-pointer rounded-[0.25rem]",
+                        "h-[1.125rem] w-[1.125rem] cursor-pointer rounded",
                         "outline-none ring-offset-1 ring-offset-popover",
                         "transition-[box-shadow,transform] duration-100 hover:scale-110",
                         active && "ring-2 ring-foreground/60"
@@ -1053,6 +1063,20 @@ export interface SidebarConversationListProps {
    *  `matchesTagFilter`). Must be referentially stable — it feeds the bucket
    *  memos. Defaults to no filter. */
   tagFilter?: TagFilter
+  /** Opening a conversation from the list: given, it is called instead of
+   *  opening a tab (the phone UI pushes the conversation's screen). Must be
+   *  referentially stable — it feeds the cards' memoized handlers. */
+  onOpenConversation?: (target: SidebarConversationTarget) => void
+  /** Starting a conversation from the list — in a folder, or a folderless
+   *  chat (`folderId: null`): given, it is called instead of opening a draft
+   *  tab. Stable, like `onOpenConversation`. */
+  onNewConversation?: (target: { folderId: number | null }) => void
+}
+
+export interface SidebarConversationTarget {
+  id: number
+  agentType: AgentType
+  folderId: number
 }
 
 export function SidebarConversationList({
@@ -1064,6 +1088,8 @@ export function SidebarConversationList({
   showWorktrees = false,
   showRecent = false,
   tagFilter = EMPTY_TAG_FILTER,
+  onOpenConversation,
+  onNewConversation,
 }: SidebarConversationListProps & {
   ref?: Ref<SidebarConversationListHandle>
 }) {
@@ -1564,6 +1590,10 @@ export function SidebarConversationList({
   const viewportRef = useRef<HTMLElement | null>(null)
   const [viewportEl, setViewportEl] = useState<HTMLElement | null>(null)
   const handleViewportRef = useCallback((element: HTMLElement | null) => {
+    // Names this scroller for the sticky-overlay mask in globals.css (see
+    // `recomputeSticky`); the element belongs to OverlayScrollbars, so it is
+    // marked here rather than through JSX.
+    element?.setAttribute("data-sidebar-list-viewport", "")
     viewportRef.current = element
     setViewportEl(element)
   }, [])
@@ -2335,6 +2365,13 @@ export function SidebarConversationList({
   // stable (passing it to `<Virtualizer onScroll>` must not re-subscribe the
   // listener) and so it never participates in the memoized render path.
   const recomputeSticky = useCallback(() => {
+    // How much of the viewport's top the overlay covers, as `--sticky-cover`
+    // on the viewport. Where the sidebar has no opaque fill to occlude with
+    // (on the desktop canvas over a background image), CSS masks that band of
+    // the viewport so rows don't scroll visibly through the overlay.
+    const setCover = (px: number) => {
+      viewportRef.current?.style.setProperty("--sticky-cover", `${px}px`)
+    }
     const handle = virtualizerRef.current
     const currentRows = rowsRef.current
     const headers = headerFlatIndicesRef.current
@@ -2344,6 +2381,7 @@ export function SidebarConversationList({
       currentRows.length === 0 ||
       headers.length === 0
     ) {
+      setCover(0)
       setStickyFolderId((prev) => (prev === null ? prev : null))
       return
     }
@@ -2354,16 +2392,18 @@ export function SidebarConversationList({
     )
     const activeHeaderIndex = ownerHeaderIndexRef.current[topIndex]
     if (activeHeaderIndex < 0) {
+      setCover(0)
       setStickyFolderId((prev) => (prev === null ? prev : null))
       return
     }
     const nextHeaderIndex = nextHeaderAfter(headers, activeHeaderIndex)
+    const headerHeight = handle.getItemSize(activeHeaderIndex) || 32
     const { visible, translateY } = computeStickyState({
       scrollOffset,
       activeHeaderOffset: handle.getItemOffset(activeHeaderIndex),
       nextHeaderOffset:
         nextHeaderIndex == null ? null : handle.getItemOffset(nextHeaderIndex),
-      headerHeight: handle.getItemSize(activeHeaderIndex) || 32,
+      headerHeight,
     })
     if (overlayRef.current) {
       overlayRef.current.style.transform = `translateY(${translateY}px)`
@@ -2371,6 +2411,7 @@ export function SidebarConversationList({
     const activeRow = currentRows[activeHeaderIndex]
     const nextFolderId =
       visible && activeRow.kind === "folder" ? activeRow.folderId : null
+    setCover(nextFolderId === null ? 0 : Math.max(0, headerHeight + translateY))
     setStickyFolderId((prev) => (prev === nextFolderId ? prev : nextFolderId))
   }, [])
 
@@ -2488,20 +2529,28 @@ export function SidebarConversationList({
   // for the card `memo` actually bailing out (see Phase 1 of the perf plan).
   const handleSelect = useCallback(
     (id: number, agentType: string, folderId: number) => {
+      if (onOpenConversation) {
+        onOpenConversation({ id, agentType: agentType as AgentType, folderId })
+        return
+      }
       // Selecting a conversation returns to the conversation workspace if a
       // workbench route (e.g. Automations) was taking over the content region.
       openConversations()
       openTab(folderId, id, agentType as Parameters<typeof openTab>[2], false)
     },
-    [openTab, openConversations]
+    [onOpenConversation, openTab, openConversations]
   )
 
   const handleDoubleClick = useCallback(
     (id: number, agentType: string, folderId: number) => {
+      if (onOpenConversation) {
+        onOpenConversation({ id, agentType: agentType as AgentType, folderId })
+        return
+      }
       openConversations()
       openTab(folderId, id, agentType as Parameters<typeof openTab>[2], true)
     },
-    [openTab, openConversations]
+    [onOpenConversation, openTab, openConversations]
   )
 
   const handleRename = useCallback(
@@ -2567,31 +2616,53 @@ export function SidebarConversationList({
     [moveRequest]
   )
 
+  const handleNewChat = useCallback(() => {
+    if (onNewConversation) {
+      onNewConversation({ folderId: null })
+      return
+    }
+    openChatModeTab()
+  }, [onNewConversation, openChatModeTab])
+
   const handleNewConversation = useCallback(() => {
-    // Starting a conversation returns to the conversation workspace if a
-    // workbench route (e.g. Automations) was taking over the content region.
-    openConversations()
     // With no active folder (all folders closed, or a cold start that recovered
     // to nothing) fall back to folderless chat mode rather than no-op — the
     // same defense the sidebar's own "New chat" row takes, so neither entry
     // point is ever a dead end.
+    if (onNewConversation) {
+      onNewConversation({ folderId: activeFolder?.id ?? null })
+      return
+    }
+    // Starting a conversation returns to the conversation workspace if a
+    // workbench route (e.g. Automations) was taking over the content region.
+    openConversations()
     if (!activeFolder) {
       openChatModeTab()
       return
     }
     openNewConversationTab(activeFolder.id, activeFolder.path)
-  }, [activeFolder, openChatModeTab, openNewConversationTab, openConversations])
+  }, [
+    activeFolder,
+    onNewConversation,
+    openChatModeTab,
+    openNewConversationTab,
+    openConversations,
+  ])
 
   const handleNewConversationForFolder = useCallback(
     (folderId: number) => {
       const folder = folderIndex.get(folderId)
       if (!folder) return
+      if (onNewConversation) {
+        onNewConversation({ folderId })
+        return
+      }
       // Starting a conversation returns to the conversation workspace if a
       // workbench route (e.g. Automations) was taking over the content region.
       openConversations()
       openNewConversationTab(folderId, folder.path)
     },
-    [folderIndex, openNewConversationTab, openConversations]
+    [folderIndex, onNewConversation, openNewConversationTab, openConversations]
   )
 
   // "Continue in a new session" — settle the old session and open a draft
@@ -3189,71 +3260,6 @@ export function SidebarConversationList({
     })
   }, [])
 
-  const showEmptyWorkspaceActions =
-    folders.length === 0 && conversations.length === 0
-
-  // The fully empty workspace's way in: under the assistants (the primary's
-  // set-up row among them), a row of the list, so both scroll as one.
-  // Nothing in the workspace yet: the assistants, then the way in.
-  const shownRows = useMemo<SidebarRow[]>(
-    () =>
-      showEmptyWorkspaceActions
-        ? [
-            ...rows.filter(
-              (r) =>
-                r.kind === "assistants" ||
-                (r.kind === "section" && r.section === "assistants")
-            ),
-            { kind: "workspace-empty" },
-          ]
-        : rows,
-    [rows, showEmptyWorkspaceActions]
-  )
-
-  const workspaceEmptyActions = (
-    <div
-      className="flex flex-col items-center justify-center gap-2 px-3 pt-6 pb-3"
-      data-sidebar-workspace-empty
-    >
-      <Button
-        variant="outline"
-        size="sm"
-        className="w-full max-w-[14rem] justify-start"
-        onClick={handleOpenFolderAction}
-      >
-        <FolderOpenDot className="h-3.5 w-3.5 mr-1.5" />
-        {tFolderDropdown("openFolder")}
-      </Button>
-      <Button
-        variant="outline"
-        size="sm"
-        className="w-full max-w-[14rem] justify-start"
-        onClick={handleOpenCloneDialog}
-      >
-        <FolderGit2 className="h-3.5 w-3.5 mr-1.5" />
-        {tFolderDropdown("cloneRepository")}
-      </Button>
-      <Button
-        variant="outline"
-        size="sm"
-        className="w-full max-w-[14rem] justify-start"
-        onClick={handleProjectBoot}
-      >
-        <Rocket className="h-3.5 w-3.5 mr-1.5" />
-        {tFolderDropdown("projectBoot")}
-      </Button>
-      <Button
-        variant="outline"
-        size="sm"
-        className="w-full max-w-[14rem] justify-start"
-        onClick={handleOpenImportWindow}
-      >
-        <Download className="h-3.5 w-3.5 mr-1.5" />
-        {t("importLocalSessions")}
-      </Button>
-    </div>
-  )
-
   // A folder's chosen colour, for the header's colour picker and for the tint
   // its TITLE takes. It used to also drive a per-row `data-theme` wrapper, which
   // re-themed every conversation card under the folder (hover pill, selection,
@@ -3453,7 +3459,6 @@ export function SidebarConversationList({
     if (row.kind === "assistants") {
       return <SidebarAssistants dialogs={rosterDialogs.api} />
     }
-    if (row.kind === "workspace-empty") return workspaceEmptyActions
     if (row.kind === "section" && row.section === "assistants") {
       return (
         <SidebarSectionHeader
@@ -3479,14 +3484,14 @@ export function SidebarConversationList({
           expanded={row.expanded}
           onToggle={toggleSection}
           // The chats section gets an always-visible New-chat button (its primary
-          // entry point, reachable even when empty). `openChatModeTab` is a stable
-          // context callback, so the memo holds. Recent gets the same
+          // entry point, reachable even when empty). `handleNewChat` is a stable
+          // callback, so the memo holds. Recent gets the same
           // affordance, but starting a conversation in the ACTIVE FOLDER — the
           // section spans folders and chats alike, and the folder is where a
           // "continue where I left off" list lands you.
           onNewChat={
             row.section === "chats"
-              ? openChatModeTab
+              ? handleNewChat
               : row.section === "recent"
                 ? handleNewConversation
                 : undefined
@@ -3595,20 +3600,18 @@ export function SidebarConversationList({
       })
     }
     if (row.kind === "empty") {
-      // A worktree / root sub-group's empty hint is indented one level so its
-      // text lines up under the (depth-1) sub-group's sessions, matching the
-      // header. A plain folder's hint stays at depth 0. Group membership adds
+      // The empty hint stands where the folder's sessions would: one level
+      // under its header, so its text lines up with theirs. A worktree / root
+      // sub-group's header is itself one level in, and group membership adds
       // another level on top, exactly as it does for the header.
       const nested =
         showWorktrees &&
         (childToParent.has(row.folderId) || containerRepoIds.has(row.folderId))
-      const depth = (nested ? 1 : 0) + groupDepth(row.folderId)
+      const depth = (nested ? 1 : 0) + groupDepth(row.folderId) + 1
       return (
-        // Full row height (h-[2rem], the fixed virtua item size) so the container
-        // connector spine stays continuous THROUGH an empty sub-group ("no
-        // conversations") instead of breaking at a shorter box. The ancestor rail
-        // spans this row; it renders nothing at depth 0 (a plain folder has no
-        // spine).
+        // Full row height (h-[2rem], the fixed virtua item size) so the folder's
+        // connector spine stays continuous THROUGH an empty folder / sub-group
+        // ("no conversations") instead of breaking at a shorter box.
         <div
           className="relative flex h-[2rem] items-center text-[0.75rem] text-muted-foreground/70"
           style={{
@@ -3628,8 +3631,10 @@ export function SidebarConversationList({
       // Folderless flat hint — no themeWrap, no conversation rail; align with the
       // section header's text inset (px-[0.5rem]) rather than the folder rail.
       return (
-        <div className="px-[0.5rem] py-[0.375rem] text-[0.75rem] text-muted-foreground/70">
-          {tagFilterActive ? tTags("filter.noMatches") : t("noChats")}
+        <div className={SECTION_EMPTY_HINT_CLASS}>
+          <span className="truncate">
+            {tagFilterActive ? tTags("filter.noMatches") : t("noChats")}
+          </span>
         </div>
       )
     }
@@ -3639,8 +3644,10 @@ export function SidebarConversationList({
       // actions (Open Folder / Clone / Import) are how you add the first folder.
       // Under a tag filter it means no folder has a match, which says so.
       return (
-        <div className="px-[0.5rem] py-[0.375rem] text-[0.75rem] text-muted-foreground/70">
-          {tagFilterActive ? tTags("filter.noMatches") : t("noFolders")}
+        <div className={SECTION_EMPTY_HINT_CLASS}>
+          <span className="truncate">
+            {tagFilterActive ? tTags("filter.noMatches") : t("noFolders")}
+          </span>
         </div>
       )
     }
@@ -3651,16 +3658,18 @@ export function SidebarConversationList({
       // the kind filter narrows the list to nothing — the hint names the
       // filter so the user knows what to undo.
       return (
-        <div className="px-[0.5rem] py-[0.375rem] text-[0.75rem] text-muted-foreground/70">
-          {tagFilterActive
-            ? tTags("filter.noMatches")
-            : recentFilter === "chats"
-              ? t("noRecentChats")
-              : recentFilter === "folders"
-                ? t("noRecentFolders")
-                : recentFilter === "cli"
-                  ? t("noRecentCli")
-                  : t("noRecent")}
+        <div className={SECTION_EMPTY_HINT_CLASS}>
+          <span className="truncate">
+            {tagFilterActive
+              ? tTags("filter.noMatches")
+              : recentFilter === "chats"
+                ? t("noRecentChats")
+                : recentFilter === "folders"
+                  ? t("noRecentFolders")
+                  : recentFilter === "cli"
+                    ? t("noRecentCli")
+                    : t("noRecent")}
+          </span>
         </div>
       )
     }
@@ -3758,7 +3767,7 @@ export function SidebarConversationList({
               // onto it — the row read as un-hovered while the cursor was still
               // inside it. Same reason the section headers put their group on
               // the row container rather than the toggle button.
-              "relative flex h-[1.9375rem] w-full items-center rounded-full text-left text-[0.75rem] text-muted-foreground/80 outline-none transition-colors duration-[120ms] group-hover/recent-more:bg-[color-mix(in_oklab,var(--sidebar-accent),var(--sidebar-foreground)_2%)] group-hover/recent-more:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+              "relative flex h-[1.9375rem] w-full items-center rounded-4xl text-left text-[0.75rem] text-muted-foreground/80 outline-none transition-colors duration-[120ms] group-hover/recent-more:bg-[color-mix(in_oklab,var(--sidebar-accent),var(--sidebar-foreground)_2%)] group-hover/recent-more:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
               // Reserved unconditionally (not just while hovered) so revealing
               // the reset icon never reflows the label under the cursor.
               showMore && row.canReset ? "pr-[1.75rem]" : "pr-[0.25rem]"
@@ -3802,7 +3811,7 @@ export function SidebarConversationList({
               onClick={resetRecentLimit}
               title={resetLabel}
               aria-label={resetLabel}
-              className="absolute top-1/2 right-[0.375rem] flex h-6 w-6 -translate-y-1/2 cursor-pointer items-center justify-end rounded-[0.375rem] text-muted-foreground/90 opacity-0 outline-none transition-[color,opacity] duration-150 group-hover/recent-more:opacity-100 hover:text-sidebar-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [@media(hover:none)]:opacity-100"
+              className="absolute top-1/2 right-[0.375rem] flex h-6 w-6 -translate-y-1/2 cursor-pointer items-center justify-end rounded-sm text-muted-foreground/90 opacity-0 outline-none transition-[color,opacity] duration-150 group-hover/recent-more:opacity-100 hover:text-sidebar-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [@media(hover:none)]:opacity-100"
             >
               <ChevronsUp className="h-[0.875rem] w-[0.875rem]" />
             </button>
@@ -3891,7 +3900,9 @@ export function SidebarConversationList({
         >
           <SubsessionAncestorRails depth={row.depth} fullHeight />
           <span className="relative flex items-center gap-1.5">
-            <Loader2 className="h-3 w-3 shrink-0 animate-spin" aria-hidden />
+            <span className="inline-flex shrink-0 animate-spin" aria-hidden>
+              <Loader2 className="h-3 w-3" />
+            </span>
             {t("loadingSubsessions")}
           </span>
         </div>
@@ -3941,7 +3952,6 @@ export function SidebarConversationList({
   const rowKey = (row: SidebarRow): string => {
     if (row.kind === "section") return `section-${row.section}`
     if (row.kind === "assistants") return "assistants"
-    if (row.kind === "workspace-empty") return "workspace-empty"
     if (row.kind === "folder-group") return `foldergroup-${row.groupId}`
     if (row.kind === "group-empty") return `groupempty-${row.groupId}`
     if (row.kind === "folder") return `folder-${row.folderId}`
@@ -3975,7 +3985,9 @@ export function SidebarConversationList({
         // z-20 keeps the refresh spinner above the sticky header overlay (z-10),
         // which lives in a later sibling and would otherwise paint over it.
         <div className="absolute top-0 left-0 right-0 flex items-center justify-center py-1 z-20 pointer-events-none">
-          <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+          <span className="inline-flex animate-spin" aria-hidden>
+            <Loader2 className="h-3.5 w-3.5 text-muted-foreground" />
+          </span>
         </div>
       )}
 
@@ -4009,7 +4021,9 @@ export function SidebarConversationList({
               <ScrollArea
                 onViewportRef={handleViewportRef}
                 className={cn(
-                  "h-full min-h-0 px-1.5 pb-1.5",
+                  // `sidebar-list-scroll`: the desktop sidebar deepens the end
+                  // padding under its foot fade (globals.css).
+                  "sidebar-list-scroll h-full min-h-0 px-1.5 pb-1.5",
                   "[overflow-anchor:none]",
                   "[--conv-rail-axis:0.875rem]"
                 )}
@@ -4034,7 +4048,7 @@ export function SidebarConversationList({
                           <div
                             key="ungroup"
                             className={cn(
-                              "flex h-[2rem] items-center rounded-full",
+                              "flex h-[2rem] items-center rounded-4xl",
                               "border border-dashed border-sidebar-border",
                               "px-[0.75rem] text-[0.75rem] text-muted-foreground/80"
                             )}
@@ -4106,7 +4120,7 @@ export function SidebarConversationList({
                   <Virtualizer
                     ref={virtualizerRef}
                     scrollRef={viewportRef}
-                    data={shownRows}
+                    data={rows}
                     itemSize={32}
                     bufferSize={400}
                     onScroll={handleVirtuaScroll}
@@ -4135,8 +4149,11 @@ export function SidebarConversationList({
                 overlay is the keyboard/AT path to toggle/act on that folder.
                 `grip:false` — reordering is driven from the in-list header,
                 whose geometry the custom drag gesture relies on. `bg-sidebar`
-                is what occludes the rows scrolling beneath it — plain app-theme
-                sidebar, exactly the colour those rows are painted on.
+                is what occludes the rows scrolling beneath it — exactly the
+                colour those rows are painted on (the canvas, on the desktop).
+                Over a background image the sidebar has no opaque colour, so
+                there the viewport masks the band this overlay covers instead
+                (`--sticky-cover`, set in `recomputeSticky`).
               */}
               {stickyFolderId !== null && (
                 <div

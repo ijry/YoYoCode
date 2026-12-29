@@ -56,6 +56,7 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer"
+import { useOverlayHostHidden } from "@/components/ui/overlay-host-hidden"
 import {
   DropdownMenu as UiDropdownMenu,
   DropdownMenuContent,
@@ -206,6 +207,8 @@ function Tabs({
   )
   return (
     <UiTabs
+      // Never wider than what holds it (`Stack` in `./json-render-block.tsx`).
+      className="max-w-full"
       value={value}
       onValueChange={(v) => {
         setValue(v)
@@ -256,8 +259,15 @@ function Dialog({
   children,
 }: BaseComponentProps<ShadcnProps<"Dialog">>) {
   const [open, setOpen] = useStateBinding<boolean>(props.openPath ?? "")
+  // Its host kept mounted but hidden (`overlay-host-hidden`, such as an
+  // extension page behind another): drawn closed, its state left open, so
+  // it is back when the host is. A dialog has no hidden mode of its own.
+  const hostHidden = useOverlayHostHidden()
   return (
-    <UiDialog open={open ?? false} onOpenChange={(v) => setOpen(v)}>
+    <UiDialog
+      open={(open ?? false) && !hostHidden}
+      onOpenChange={(v) => setOpen(v)}
+    >
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{props.title}</DialogTitle>
@@ -276,6 +286,7 @@ function Drawer({
   children,
 }: BaseComponentProps<ShadcnProps<"Drawer">>) {
   const [open, setOpen] = useStateBinding<boolean>(props.openPath ?? "")
+  // A hidden host hides it itself (`overlay-host-hidden`), left open.
   return (
     <UiDrawer open={open ?? false} onOpenChange={(v) => setOpen(v)}>
       <DrawerContent>
@@ -332,7 +343,7 @@ function Progress({ props }: BaseComponentProps<ShadcnProps<"Progress">>) {
 function Skeleton({ props }: BaseComponentProps<ShadcnProps<"Skeleton">>) {
   return (
     <UiSkeleton
-      className={props.rounded ? "rounded-full" : undefined}
+      className={props.rounded ? "rounded-4xl" : undefined}
       style={{
         width: props.width ?? "100%",
         height: props.height ?? "1.25rem",
