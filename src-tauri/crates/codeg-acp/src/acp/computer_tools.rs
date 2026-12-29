@@ -287,6 +287,52 @@ mod tests {
         );
     }
 
+    #[test]
+    fn launch_result_can_return_new_windows_without_breaking_empty_or_refused_results() {
+        let launched = serde_json::to_value(ComputerLaunchOutcome {
+            app: Some(crate::computer::types::AgentAppRef {
+                key: "com.apple.TextEdit".into(),
+                name: "TextEdit".into(),
+                pid: 42,
+            }),
+            windows: vec![AgentWindowSummary {
+                target_id: "w9".into(),
+                app: crate::computer::types::AgentAppRef {
+                    key: "com.apple.TextEdit".into(),
+                    name: "TextEdit".into(),
+                    pid: 42,
+                },
+                bounds: Default::default(),
+                on_screen: true,
+                minimized: None,
+                hidden: None,
+                whole_app: false,
+                whole_screen: true,
+                level: GrantLevel::Control,
+                title: Some("notes.txt".into()),
+                note: None,
+            }],
+            error: None,
+            note: Some("launched".into()),
+        })
+        .unwrap();
+        assert_eq!(launched["windows"][0]["targetId"], "w9");
+        assert_eq!(launched["windows"][0]["wholeScreen"], true);
+        assert_eq!(launched["windows"][0]["level"], "control");
+        assert_eq!(launched["windows"][0]["title"], "notes.txt");
+
+        let empty = serde_json::to_value(ComputerLaunchOutcome::default()).unwrap();
+        assert!(empty.get("windows").is_none());
+
+        let refused = serde_json::to_value(ComputerLaunchOutcome::refused(
+            ERROR_UNAVAILABLE,
+            "not available",
+        ))
+        .unwrap();
+        assert_eq!(refused["error"], ERROR_UNAVAILABLE);
+        assert!(refused.get("windows").is_none());
+    }
+
     /// The front is the default only while the person allows it at all; the
     /// choice is kept for when they allow it again. The words that end a
     /// background refusal say which way it is.

@@ -143,6 +143,10 @@ impl ComputerAppsOutcome {
 pub struct ComputerLaunchOutcome {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub app: Option<crate::computer::types::AgentAppRef>,
+    /// Windows discovered immediately after a successful launch. Empty when
+    /// the application has not created a window yet or enumeration failed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub windows: Vec<AgentWindowSummary>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -153,6 +157,7 @@ impl ComputerLaunchOutcome {
     pub fn refused(error: &str, note: impl Into<String>) -> Self {
         Self {
             app: None,
+            windows: Vec::new(),
             error: Some(error.to_string()),
             note: Some(note.into()),
         }
