@@ -115,6 +115,45 @@ describe("computer store", () => {
     expect(state().shared.map((w) => w.targetId)).toEqual(["w1"])
   })
 
+  it("tracks new screen-derived windows and clears them when screen sharing ends", () => {
+    const sharedWindow = {
+      targetId: "w-new",
+      appName: "Calculator",
+      appKey: "com.apple.Calculator",
+      title: "Calculator",
+      level: "control" as const,
+      grantedAt: 2,
+      lastUsedAt: 2,
+      wholeScreen: true,
+    }
+    act(() =>
+      setComputerStateSince(
+        {
+          shared: [sharedWindow],
+          apps: [],
+          screen: {
+            level: "control",
+            grantedAt: 2,
+            lastUsedAt: 2,
+            windows: 1,
+          },
+        },
+        computerStoreMark()
+      )
+    )
+    expect(state().shared).toEqual([sharedWindow])
+    expect(state().sharedScreen?.windows).toBe(1)
+
+    act(() =>
+      setComputerStateSince(
+        { shared: [], apps: [], screen: undefined },
+        computerStoreMark()
+      )
+    )
+    expect(state().shared).toEqual([])
+    expect(state().sharedScreen).toBeNull()
+  })
+
   /** A fetched list is only as new as the moment the fetch began: an event
    * that landed since is newer, and wins. */
   /** The applications shared as a whole come with the state; a window's own
