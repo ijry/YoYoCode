@@ -143,8 +143,17 @@ jobs:
               ref: commitSha,
             });
 
-            const releaseBody =
-              commit.commit.message?.trim() || "_No commit message._";
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const releaseNotesPath = path.join(
+              process.env.GITHUB_WORKSPACE,
+              "docs",
+              "releasing",
+              `${tag}.md`,
+            );
+            const releaseBody = fs.existsSync(releaseNotesPath)
+              ? fs.readFileSync(releaseNotesPath, "utf8").trim()
+              : commit.commit.message?.trim() || "_No commit message._";
             let release;
 
             try {

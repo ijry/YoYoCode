@@ -36,6 +36,17 @@ test("Linux speech package verification follows the injected product name", () =
   )
 })
 
+test("release drafts use the versioned release notes document", () => {
+  const createDraft = workflow.jobs["create-draft-release"].steps.find(
+    (step) => step.name === "Create or reuse draft release"
+  )
+  assert.ok(createDraft, "release workflow must create its draft")
+  assert.match(
+    createDraft.with?.script ?? "",
+    /"docs",\s+"releasing",\s+`\$\{tag\}\.md`/
+  )
+})
+
 test("Rust media tests provision a subtitle-capable FFmpeg on every test OS", () => {
   const macosTools = rustTests.steps.find(
     (entry) => entry.name === "Setup macOS FFmpeg media environment"
