@@ -813,8 +813,9 @@ jobs:
           set -euo pipefail
           bundles="$PWD/src-tauri/target/${{ matrix.target }}/release/bundle"
           work="$(mktemp -d)"
+          product_name="$(node -p 'require("./src-tauri/tauri.conf.json").productName')"
           check() {
-            local dir="$1/usr/lib/codeg/yoyocode-speech"
+            local dir="$1/usr/lib/$product_name/yoyocode-speech"
             ls -la "$dir"
             if [ ! -s "$dir/yoyocode-speech" ] || [ ! -x "$dir/yoyocode-speech" ]; then
               echo "FATAL: no executable speech engine in $dir"

@@ -24,6 +24,18 @@ const rustTests = parse(
   readFileSync(join(root, ".github/workflows/test.yml"), "utf8")
 ).jobs.rust
 
+test("Linux speech package verification follows the injected product name", () => {
+  const verification = desktop.steps.find(
+    (step) => step.name === "Verify the speech engine in the Linux packages"
+  )
+  assert.ok(verification, "release must inspect the packaged speech engine")
+  assert.match(verification.run ?? "", /product_name=.*tauri\.conf\.json/)
+  assert.match(
+    verification.run ?? "",
+    /\$1\/usr\/lib\/\$product_name\/yoyocode-speech/
+  )
+})
+
 test("Rust media tests provision a subtitle-capable FFmpeg on every test OS", () => {
   const macosTools = rustTests.steps.find(
     (entry) => entry.name === "Setup macOS FFmpeg media environment"
