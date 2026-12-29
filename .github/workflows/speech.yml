@@ -52,11 +52,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # macos-26-intel is the available x64 macOS image. macos-latest
+          # jobs have been canceled in the queue without a runner.
           - name: "macOS x64"
-            runner: "macos-latest"
+            runner: "macos-26-intel"
             target: "x86_64-apple-darwin"
           - name: "macOS arm64"
-            runner: "macos-latest"
+            runner: "macos-26-intel"
             target: "aarch64-apple-darwin"
           - name: "Linux x64"
             runner: "ubuntu-22.04"
