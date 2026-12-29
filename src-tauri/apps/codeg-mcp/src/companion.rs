@@ -4218,6 +4218,48 @@ pub fn render_computer_launch_result(outcome: &Value) -> Value {
         text.push(' ');
         text.push_str(note);
     }
+    if let Some(windows) = outcome.get("windows").and_then(Value::as_array) {
+        if windows.is_empty() {
+            text.push_str(
+                " No window was ready yet; call computer_list_windows to discover it when it appears.",
+            );
+        } else {
+            text.push_str(" Discovered windows:");
+            for window in windows {
+                let target_id = window
+                    .get("targetId")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let app = window
+                    .get("app")
+                    .and_then(|app| app.get("name"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let level = window
+                    .get("level")
+                    .and_then(Value::as_str)
+                    .unwrap_or("none");
+                let title = window
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .filter(|title| !title.is_empty())
+                    .map(|title| format!(" — {title}"))
+                    .unwrap_or_default();
+                let scope = if window
+                    .get("wholeScreen")
+                    .and_then(Value::as_bool)
+                    == Some(true)
+                {
+                    ", shared with the entire screen"
+                } else if window.get("wholeApp").and_then(Value::as_bool) == Some(true) {
+                    ", shared with its whole application"
+                } else {
+                    ""
+                };
+                text.push_str(&format!("\n  {target_id}  {app}  [{level}{scope}]{title}"));
+            }
+        }
+    }
     json!({
         "content": [{ "type": "text", "text": text }],
         "isError": false,
@@ -9092,6 +9134,28 @@ mod tests {
         }));
         assert_eq!(refused["isError"], false);
         assert_eq!(refused["content"][0]["text"], "Window w2 is not shared");
+    }
+
+    #[test]
+    fn a_launch_result_lists_windows_discovered_and_shared_by_screen() {
+        let out = render_computer_launch_result(&json!({
+            "app": { "key": "com.example.App", "name": "App", "pid": 42 },
+            "windows": [
+                {
+                    "targetId": "w9",
+                    "app": { "key": "com.example.App", "name": "App", "pid": 42 },
+                    "level": "control",
+                    "wholeScreen": true,
+                    "title": "notes.txt"
+                }
+            ],
+            "note": "launched"
+        }));
+        let text = out["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("w9"), "{text}");
+        assert!(text.contains("shared with the entire screen"), "{text}");
+        assert!(text.contains("notes.txt"), "{text}");
+        assert_eq!(out["isError"], false);
     }
 
     /// The window listing says, per window, whether it is shared, never

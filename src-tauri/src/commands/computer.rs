@@ -409,6 +409,29 @@ fn blocklist_of(config: &ComputerToolsConfig) -> Blocklist {
     Blocklist::configured(&config.blocklist, &config.blocklist_removed)
 }
 
+/// Keep only windows the launch response may safely hand to the agent. With a
+/// PID, identity is exact; without one, the backend's application key/name is
+/// the best available identity. Unshared windows never cross this boundary.
+fn filter_launched_window_summaries(
+    windows: Vec<AgentWindowSummary>,
+    pid: u32,
+    key: &str,
+    name: &str,
+) -> Vec<AgentWindowSummary> {
+    windows
+        .into_iter()
+        .filter(|window| window.level.allows(GrantLevel::Read))
+        .filter(|window| {
+            if pid != 0 {
+                window.app.pid == pid
+            } else {
+                (!key.is_empty() && window.app.key == key)
+                    || (!name.is_empty() && window.app.name == name)
+            }
+        })
+        .collect()
+}
+
 /// What a share is decided by: see `ComputerService::policy`.
 struct SharingPolicy {
     enabled: bool,
@@ -1931,13 +1954,11 @@ impl ComputerService {
             Ok(raw) => {
                 self.record_app(&raw.name, ComputerAction::Launch, ActivityOutcome::Done);
                 let pid = raw.pid.unwrap_or(0);
-                let windows = if pid == 0 {
-                    Vec::new()
-                } else {
-                    self.observe_agent_windows(Some(pid), stop, &config)
-                        .await
-                        .unwrap_or_default()
-                };
+                let discovered = self
+                    .observe_agent_windows((pid != 0).then_some(pid), stop, &config)
+                    .await
+                    .unwrap_or_default();
+                let windows = filter_launched_window_summaries(discovered, pid, &key, &raw.name);
                 ComputerLaunchOutcome {
                     app: Some(AgentAppRef {
                         key,
@@ -2871,6 +2892,39 @@ mod tests {
 
     /// A tree is cut on a line boundary, never mid-line, and a cap of 0 or
     /// one the tree fits under leaves it whole.
+    #[test]
+    fn launch_window_summaries_filter_to_readable_launched_app_windows() {
+        let app_window = |target_id: &str, level: GrantLevel, pid: u32, key: &str, name: &str| {
+            AgentWindowSummary {
+                target_id: target_id.into(),
+                app: AgentAppRef {
+                    key: key.into(),
+                    name: name.into(),
+                    pid,
+                },
+                bounds: Rect::default(),
+                on_screen: true,
+                minimized: None,
+                hidden: None,
+                whole_app: false,
+                whole_screen: true,
+                level,
+                title: None,
+                note: None,
+            }
+        };
+        let windows = vec![
+            app_window("w1", GrantLevel::Control, 42, "com.example.App", "App"),
+            app_window("w2", GrantLevel::None, 42, "com.example.App", "App"),
+            app_window("w3", GrantLevel::Control, 99, "com.example.Other", "Other"),
+        ];
+        let result = filter_launched_window_summaries(windows, 0, "com.example.App", "App");
+        assert_eq!(
+            result.iter().map(|w| w.target_id.as_str()).collect::<Vec<_>>(),
+            ["w1"]
+        );
+    }
+
     #[test]
     fn trees_are_cut_between_lines() {
         let tree = "- [0] AXWindow\n  - [1] AXButton \"Save\"\n  - [2] AXButton \"Cancel\"\n";
