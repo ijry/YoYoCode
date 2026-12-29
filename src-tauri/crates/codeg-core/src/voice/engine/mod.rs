@@ -1,4 +1,4 @@
-//! The engine process: `codeg-speech`, one model, started when a recording
+//! The engine process: `yoyocode-speech`, one model, started when a recording
 //! needs it and let go when idle.
 //!
 //! - [`host`]: the task that owns the process and the queue in front of it,
@@ -25,6 +25,15 @@ use self::host::{Host, Msg, Shared};
 use self::machine::{LocalMachine, Machine, Program};
 use super::types::{
     LoadedModel, PartialText, Transcript, VoiceError, VoiceErrorCode, MAX_RECORDING_SAMPLES,
+};
+
+/// The launcher and the server updater must agree on the installed engine.
+/// Its Cargo package is still `codeg-speech`, not the program to look up.
+pub const SPEECH_DIR: &str = "yoyocode-speech";
+pub const SPEECH_PROGRAM: &str = if cfg!(windows) {
+    "yoyocode-speech.exe"
+} else {
+    SPEECH_DIR
 };
 
 /// The model a recording needs and how to run it.

@@ -5,10 +5,10 @@
       "binaries/yoyocode-mcp",
       "binaries/yoyocode-computer-helper",
       "binaries/yoyo-cli",
-      "binaries/codeg-speech"
+      "binaries/yoyocode-speech"
     ],
     "resources": {
-      "apps/codeg-speech/NOTICE.md": "codeg-speech-NOTICE.md"
+      "apps/codeg-speech/NOTICE.md": "yoyocode-speech-NOTICE.md"
     }
   }
 }

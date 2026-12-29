@@ -14,12 +14,12 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Child;
 
 use super::link::{Ended, Link, Running};
-use super::lock;
+use super::{lock, SPEECH_DIR, SPEECH_PROGRAM};
 use crate::db::service::app_metadata_service;
 use crate::voice::types::{VoiceError, VoiceErrorCode};
 
 /// Names the engine program, for tests and unusual installations.
-const PROGRAM_ENV: &str = "CODEG_SPEECH_BIN";
+const PROGRAM_ENV: &str = "YOYOCODE_SPEECH_BIN";
 
 /// `app_metadata` key: the [`CpuOnly`]s by model.
 const CPU_ONLY_KEY: &str = "voice_input_cpu_only";
@@ -47,12 +47,6 @@ pub(super) trait Machine: Send + Sync {
 
 // ── the program ─────────────────────────────────────────────────────────────
 
-const PROGRAM: &str = if cfg!(windows) {
-    "codeg-speech.exe"
-} else {
-    "codeg-speech"
-};
-
 /// Where the engine program is.
 #[derive(Default)]
 pub(super) struct Program {
@@ -64,7 +58,7 @@ impl Program {
         let _ = self.resource_dir.set(dir);
     }
 
-    /// `CODEG_SPEECH_BIN`, else next to this program (a sidecar, a server
+    /// `YOYOCODE_SPEECH_BIN`, else next to this program (a sidecar, a server
     /// archive, `target/<profile>`) or in the desktop's resources, else on
     /// the `PATH`.
     pub fn locate(&self) -> Option<PathBuf> {
@@ -77,17 +71,23 @@ impl Program {
             .ok()
             .and_then(|exe| exe.parent().map(Path::to_path_buf));
         let mut dirs = beside.iter().chain(self.resource_dir.get());
-        dirs.find_map(|dir| program_in(dir))
-            .or_else(|| which::which(PROGRAM).ok().filter(|path| is_program(path)))
+        dirs.find_map(|dir| program_in(dir)).or_else(|| {
+            which::which(SPEECH_PROGRAM)
+                .ok()
+                .filter(|path| is_program(path))
+        })
     }
 }
 
 /// In a directory of its own, with the libraries it loads (Windows x64,
 /// Linux, every server archive), or as a single file.
 fn program_in(dir: &Path) -> Option<PathBuf> {
-    [dir.join("codeg-speech").join(PROGRAM), dir.join(PROGRAM)]
-        .into_iter()
-        .find(|path| is_program(path))
+    [
+        dir.join(SPEECH_DIR).join(SPEECH_PROGRAM),
+        dir.join(SPEECH_PROGRAM),
+    ]
+    .into_iter()
+    .find(|path| is_program(path))
 }
 
 /// An empty file is the placeholder a build without the engine leaves
@@ -467,18 +467,34 @@ mod tests {
     }
 
     #[test]
+    fn ignores_the_upstream_speech_program() {
+        let upstream = format!("codeg-speech{}", std::env::consts::EXE_SUFFIX);
+        for nested in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let parent = if nested {
+                dir.path().join("codeg-speech")
+            } else {
+                dir.path().to_owned()
+            };
+            put(&parent.join(&upstream), "upstream");
+            assert_eq!(program_in(dir.path()), None);
+        }
+    }
+
+    #[test]
     fn the_program_is_a_file_or_in_a_directory_of_its_own() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(program_in(dir.path()), None);
 
         let single = tempfile::tempdir().unwrap();
-        let program = single.path().join(PROGRAM);
+        let name = format!("yoyocode-speech{}", std::env::consts::EXE_SUFFIX);
+        let program = single.path().join(&name);
         put(&program, "");
         assert_eq!(program_in(single.path()), None, "a build's placeholder");
         put(&program, "x");
         assert_eq!(program_in(single.path()), Some(program));
 
-        let program = dir.path().join("codeg-speech").join(PROGRAM);
+        let program = dir.path().join("yoyocode-speech").join(&name);
         put(&program, "x");
         assert_eq!(program_in(dir.path()), Some(program));
     }
@@ -486,16 +502,20 @@ mod tests {
     #[test]
     fn the_resource_directory_is_searched() {
         let dir = tempfile::tempdir().unwrap();
-        let program = dir.path().join("codeg-speech").join(PROGRAM);
+        let program = dir.path().join("yoyocode-speech").join(SPEECH_PROGRAM);
         put(&program, "x");
         let place = Program::default();
         place.set_resource_dir(dir.path().to_path_buf());
-        temp_env::with_var_unset(PROGRAM_ENV, || {
-            assert_eq!(place.locate(), Some(program.clone()));
-        });
         let named = dir.path().join("elsewhere");
         put(&named, "x");
-        temp_env::with_var(PROGRAM_ENV, Some(&named), || {
+        temp_env::with_vars(
+            [
+                ("CODEG_SPEECH_BIN", Some(&named)),
+                ("YOYOCODE_SPEECH_BIN", None),
+            ],
+            || assert_eq!(place.locate(), Some(program.clone())),
+        );
+        temp_env::with_var("YOYOCODE_SPEECH_BIN", Some(&named), || {
             assert_eq!(place.locate(), Some(named.clone()));
         });
     }

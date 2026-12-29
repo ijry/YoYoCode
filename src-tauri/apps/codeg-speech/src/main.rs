@@ -1,11 +1,11 @@
-//! `codeg-speech`: speech recognition as a process of its own, driven by
+//! `yoyocode-speech`: speech recognition as a process of its own, driven by
 //! codeg over stdin and stdout (`codeg_protocol::speech`). It ends when its
 //! stdin does. Its log lines go to stderr, and never hold audio or text.
 //!
 //! Built with the `engine` feature it is the real thing; without, the
 //! stand-in the tests drive ([`fake`]).
 //!
-//! `codeg-speech --self-test --model <gguf> [--vad <gguf>] --wav <16 kHz mono
+//! `yoyocode-speech --self-test --model <gguf> [--vad <gguf>] --wav <16 kHz mono
 //! 16-bit wav> [--cpu]` recognises one file and prints the backend and the
 //! text; anything but 0 means no text came out. Releases check themselves
 //! with it.
@@ -35,7 +35,7 @@ fn main() {
         self_test::Options::parse(&args).and_then(|options| engine::self_test(&options))
     };
     if let Err(e) = &ended {
-        eprintln!("codeg-speech: {e}");
+        eprintln!("yoyocode-speech: {e}");
     }
     engine::leave(ended.is_err().into())
 }
@@ -43,11 +43,11 @@ fn main() {
 #[cfg(not(feature = "engine"))]
 fn main() {
     if std::env::args().len() > 1 {
-        eprintln!("codeg-speech: this build has no engine");
+        eprintln!("yoyocode-speech: this build has no engine");
         std::process::exit(2);
     }
     if let Err(e) = fake::run(std::io::stdin().lock(), std::io::stdout().lock()) {
-        eprintln!("codeg-speech: {e}");
+        eprintln!("yoyocode-speech: {e}");
         std::process::exit(1);
     }
 }

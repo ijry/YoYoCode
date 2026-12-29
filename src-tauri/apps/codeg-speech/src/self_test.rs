@@ -16,7 +16,7 @@ pub struct Options {
     pub cpu: bool,
 }
 
-const USAGE: &str = "usage: codeg-speech --self-test --model <gguf> [--vad <gguf>] \
+const USAGE: &str = "usage: yoyocode-speech --self-test --model <gguf> [--vad <gguf>] \
                      --wav <16 kHz mono 16-bit wav> [--cpu]";
 
 impl Options {

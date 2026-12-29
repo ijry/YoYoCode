@@ -7,7 +7,7 @@ publish = false
 description = "Codeg's speech recognition on this machine, as a process of its own"
 
 [[bin]]
-name = "codeg-speech"
+name = "yoyocode-speech"
 path = "src/main.rs"
 
 [features]

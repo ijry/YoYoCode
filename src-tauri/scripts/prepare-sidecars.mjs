@@ -20,9 +20,9 @@
 //   5. Only when asked, stages the speech engine: `--speech` builds it here
 //      (`build-speech.mjs`; needs cmake and a C++ compiler, on Linux and
 //      Windows x64 the Vulkan SDK too), `--speech-from <dir>` takes what
-//      `speech.yml` built. It goes to `binaries/codeg-speech-<triple>{.exe}`
+//      `speech.yml` built. It goes to `binaries/yoyocode-speech-<triple>{.exe}`
 //      where it is one file (macOS, Windows on ARM), a sidecar like the
-//      others, and to the directory `binaries/codeg-speech/` where it comes
+//      others, and to the directory `binaries/yoyocode-speech/` where it comes
 //      with libraries (Linux, Windows x64), a bundle resource. Without either
 //      flag what is staged stays as it is, and a codeg without an engine says
 //      so; `build.rs` keeps the empty places Tauri insists on.
@@ -76,7 +76,7 @@ const SIDECARS = [
 const BIN_NAMES = SIDECARS.map(({ binary }) => binary)
 const HELPER = "yoyocode-computer-helper"
 const HELPER_APP = join(BINARIES_DIR, `${HELPER}.app`)
-const SPEECH = "codeg-speech"
+const SPEECH = "yoyocode-speech"
 
 function log(msg) {
   console.log(`[prepare-sidecars] ${msg}`)
@@ -289,8 +289,7 @@ async function main() {
   } else if (speech) {
     requireCmake()
     const { buildSpeech } = await import("./build-speech.mjs")
-    const out = join(SRC_TAURI, "target", "speech", "dist")
-    buildSpeech({ target, out })
+    const out = buildSpeech({ target })
     stageSpeech(out, target, ext)
   }
 }

@@ -96,8 +96,8 @@ syncBuiltinESMExports()
     args.push("--speech-from", artifact)
   }
   if (stale) {
-    mkdirSync(join(crate, "binaries", "codeg-speech"), { recursive: true })
-    writeFileSync(join(crate, "binaries", "codeg-speech", stale), "old")
+    mkdirSync(join(crate, "binaries", "yoyocode-speech"), { recursive: true })
+    writeFileSync(join(crate, "binaries", "yoyocode-speech", stale), "old")
   }
   const result = spawnSync(
     process.execPath,
@@ -183,7 +183,7 @@ describe("speech engine staging", () => {
   it("stages none unless asked, and leaves what is there", () => {
     const { result, crate, commands } = prepare({ stale: "libold.so" })
     expect(result.status, result.stdout + result.stderr).toBe(0)
-    expect(readdirSync(join(crate, "binaries", "codeg-speech"))).toEqual([
+    expect(readdirSync(join(crate, "binaries", "yoyocode-speech"))).toEqual([
       "libold.so",
     ])
     expect(readFileSync(commands, "utf8")).not.toContain("codeg-speech")
@@ -192,33 +192,39 @@ describe("speech engine staging", () => {
   // macOS does the same, but a macOS target also signs the helper's app.
   it("stages one file as a sidecar for Windows on ARM", () => {
     const target = "aarch64-pc-windows-msvc"
-    const engine = ["codeg-speech.exe"]
+    const engine = ["yoyocode-speech.exe"]
     const { result, crate } = prepare({ target, engine })
     expect(result.status, result.stdout + result.stderr).toBe(0)
-    const staged = join(crate, "binaries", `codeg-speech-${target}.exe`)
-    expect(readFileSync(staged, "utf8")).toBe("engine:codeg-speech.exe")
-    expect(existsSync(join(crate, "binaries", "codeg-speech"))).toBe(false)
+    const staged = join(crate, "binaries", `yoyocode-speech-${target}.exe`)
+    expect(readFileSync(staged, "utf8")).toBe("engine:yoyocode-speech.exe")
+    expect(existsSync(join(crate, "binaries", "yoyocode-speech"))).toBe(false)
   })
 
   it.each([
-    ["x86_64-unknown-linux-gnu", ["codeg-speech", "libggml.so.0"]],
-    ["aarch64-unknown-linux-gnu", ["codeg-speech", "libggml.so.0"]],
-    ["x86_64-pc-windows-msvc", ["codeg-speech.exe", "ggml.dll"]],
+    ["x86_64-unknown-linux-gnu", ["yoyocode-speech", "libggml.so.0"]],
+    ["aarch64-unknown-linux-gnu", ["yoyocode-speech", "libggml.so.0"]],
+    ["x86_64-pc-windows-msvc", ["yoyocode-speech.exe", "ggml.dll"]],
   ])("stages a directory with its libraries for %s", (target, engine) => {
     const { result, crate } = prepare({ target, engine, stale: "libold.so" })
     expect(result.status, result.stdout + result.stderr).toBe(0)
-    const dir = join(crate, "binaries", "codeg-speech")
+    const dir = join(crate, "binaries", "yoyocode-speech")
     // Whole: a library of an older build would be loaded with the others.
     expect(readdirSync(dir).sort()).toEqual([...engine].sort())
     if (process.platform !== "win32" && target.includes("linux")) {
-      expect(statSync(join(dir, "codeg-speech")).mode & 0o111).toBe(0o111)
+      expect(statSync(join(dir, "yoyocode-speech")).mode & 0o111).toBe(0o111)
     }
+  })
+
+  it("rejects an upstream engine rather than bundling the wrong process", () => {
+    const { result } = prepare({ engine: ["codeg-speech", "libggml.so.0"] })
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("no yoyocode-speech in")
   })
 
   it("fails on an artifact without the program", () => {
     const { result } = prepare({ engine: ["libggml.so.0"] })
     expect(result.status).toBe(1)
-    expect(result.stderr).toContain("no codeg-speech in")
+    expect(result.stderr).toContain("no yoyocode-speech in")
   })
 })
 

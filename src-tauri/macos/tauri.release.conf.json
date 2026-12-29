@@ -6,7 +6,7 @@
       "files": {
         "MacOS/yoyocode-mcp": "binaries/macos-release/yoyocode-mcp",
         "MacOS/yoyo-cli": "binaries/macos-release/yoyo-cli",
-        "MacOS/codeg-speech": "binaries/macos-release/codeg-speech"
+        "MacOS/yoyocode-speech": "binaries/macos-release/yoyocode-speech"
       }
     }
   }

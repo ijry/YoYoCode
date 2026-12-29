@@ -1,8 +1,8 @@
 name: Speech engine
 
-# Builds `codeg-speech`, the speech recognition program, with its C++ engine
+# Builds `yoyocode-speech`, the speech recognition program, with its C++ engine
 # for the six platforms, runs each once on a real recording, and leaves them
-# as the artifacts `codeg-speech-<target>`. Publishes nothing and needs no
+# as the artifacts `yoyocode-speech-<target>`. Publishes nothing and needs no
 # secret. release.yml calls it and puts the artifacts into what it ships.
 #
 # The engine changes rarely and takes long to build, so a result is cached
@@ -85,8 +85,8 @@ jobs:
         name: Look for this engine already built
         uses: actions/cache/restore@v4
         with:
-          path: dist/codeg-speech
-          key: codeg-speech-${{ matrix.target }}-${{ needs.key.outputs.key }}
+          path: dist/yoyocode-speech
+          key: yoyocode-speech-${{ matrix.target }}-${{ needs.key.outputs.key }}
 
       - name: Install Rust stable
         if: steps.built.outputs.cache-hit != 'true'
@@ -171,7 +171,7 @@ jobs:
       - name: Build
         if: steps.built.outputs.cache-hit != 'true'
         shell: bash
-        run: node src-tauri/scripts/build-speech.mjs --target ${{ matrix.target }} --out dist/codeg-speech
+        run: node src-tauri/scripts/build-speech.mjs --target ${{ matrix.target }} --out dist/yoyocode-speech
 
       # What the program and its libraries link must be the system's or lie
       # beside them; the build machine has more installed than a user does.
@@ -183,12 +183,12 @@ jobs:
           # The Vulkan SDK sets it, and a user has no such thing: the libraries
           # must be found by what the files themselves say.
           unset LD_LIBRARY_PATH
-          cd dist/codeg-speech
+          cd dist/yoyocode-speech
           ls -la
           bad=0
           case "${{ matrix.target }}" in
             *linux*)
-              for file in codeg-speech *.so*; do
+              for file in yoyocode-speech *.so*; do
                 missing="$(ldd "./$file" | grep 'not found' || true)"
                 if [ -n "$missing" ]; then
                   echo "FATAL: $file: $missing"
@@ -197,13 +197,13 @@ jobs:
               done
               # Only the Vulkan library may need Vulkan: without it that one
               # does not load, and the CPU is used.
-              for file in codeg-speech *.so*; do
+              for file in yoyocode-speech *.so*; do
                 if [ "$file" != libggml-vulkan.so ] && readelf -d "$file" | grep -q 'libvulkan'; then
                   echo "FATAL: $file links libvulkan"
                   bad=1
                 fi
               done
-              ldd ./codeg-speech | grep -E 'libtranscribe\.so.* => .*/codeg-speech/'
+              ldd ./yoyocode-speech | grep -E 'libtranscribe\.so.* => .*/yoyocode-speech/'
               ;;
             *windows*)
               for file in *.exe *.dll; do
@@ -223,9 +223,9 @@ jobs:
               done
               ;;
             *apple-darwin*)
-              outside="$(otool -L codeg-speech | tail -n +2 | grep -Ev '^[[:space:]]+(/usr/lib/|/System/Library/)' || true)"
+              outside="$(otool -L yoyocode-speech | tail -n +2 | grep -Ev '^[[:space:]]+(/usr/lib/|/System/Library/)' || true)"
               if [ -n "$outside" ]; then
-                echo "FATAL: codeg-speech links outside the system: $outside"
+                echo "FATAL: yoyocode-speech links outside the system: $outside"
                 bad=1
               fi
               ;;
@@ -278,7 +278,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          time dist/codeg-speech/codeg-speech --self-test --cpu \
+          time dist/yoyocode-speech/yoyocode-speech --self-test --cpu \
             --model models/asr.gguf --vad models/vad.gguf \
             --wav src-tauri/apps/codeg-speech/testdata/self-test.wav | tee out.txt
           grep -iE '^text: .*(warning|backend)' out.txt
@@ -292,7 +292,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          time dist/codeg-speech/codeg-speech --self-test \
+          time dist/yoyocode-speech/yoyocode-speech --self-test \
             --model models/asr.gguf --vad models/vad.gguf \
             --wav src-tauri/apps/codeg-speech/testdata/self-test.wav | tee out.txt
           grep -iE '^text: .*(warning|backend)' out.txt
@@ -305,11 +305,11 @@ jobs:
         run: |
           $dir = Join-Path $env:RUNNER_TEMP "语音 引擎"
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
-          Copy-Item -Recurse dist/codeg-speech (Join-Path $dir "程序")
+          Copy-Item -Recurse dist/yoyocode-speech (Join-Path $dir "程序")
           Copy-Item models/asr.gguf (Join-Path $dir "模型.gguf")
           Copy-Item models/vad.gguf (Join-Path $dir "断句.gguf")
           Copy-Item src-tauri/apps/codeg-speech/testdata/self-test.wav (Join-Path $dir "录音.wav")
-          $out = & (Join-Path $dir "程序/codeg-speech.exe") --self-test `
+          $out = & (Join-Path $dir "程序/yoyocode-speech.exe") --self-test `
             --model (Join-Path $dir "模型.gguf") --vad (Join-Path $dir "断句.gguf") `
             --wav (Join-Path $dir "录音.wav") | Out-String
           Write-Host $out
@@ -320,16 +320,16 @@ jobs:
         if: steps.built.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
-          path: dist/codeg-speech
-          key: codeg-speech-${{ matrix.target }}-${{ needs.key.outputs.key }}
+          path: dist/yoyocode-speech
+          key: yoyocode-speech-${{ matrix.target }}-${{ needs.key.outputs.key }}
 
       # Artifacts lose the executable bit; whoever takes one sets it again
       # (prepare-sidecars.mjs, release.yml's packaging).
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
-          name: codeg-speech-${{ matrix.target }}
-          path: dist/codeg-speech
+          name: yoyocode-speech-${{ matrix.target }}
+          path: dist/yoyocode-speech
           if-no-files-found: error
           overwrite: true
           retention-days: 7

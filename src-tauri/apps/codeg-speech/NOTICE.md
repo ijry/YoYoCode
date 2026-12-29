@@ -2,7 +2,7 @@
 
 Codeg's voice input is built with, or downloads, the following works.
 
-## In the speech recognition program (`codeg-speech`)
+## In the speech recognition program (`yoyocode-speech`)
 
 | Work | License | Copyright |
 |---|---|---|

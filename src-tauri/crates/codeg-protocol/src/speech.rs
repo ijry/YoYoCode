@@ -1,4 +1,4 @@
-//! What codeg and its speech engine process (`codeg-speech`) say to each
+//! What codeg and its speech engine process (`yoyocode-speech`) say to each
 //! other over the child's stdin and stdout.
 //!
 //! One frame is an 8-byte head — the JSON's length and the audio's length in

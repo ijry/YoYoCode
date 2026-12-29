@@ -203,7 +203,7 @@ jobs:
 
   # The speech recognition program, with its C++ engine: built and tested by
   # speech.yml, or taken from its cache when nothing in it changed. Comes back
-  # as the artifacts `codeg-speech-<target>`.
+  # as the artifacts `yoyocode-speech-<target>`.
   speech:
     uses: ./.github/workflows/speech.yml
     permissions:
@@ -448,20 +448,20 @@ jobs:
       # apply to this cargo invocation.
       #
       # The speech engine comes from the `speech` job. macOS and Windows on
-      # ARM: one more sidecar file, `binaries/codeg-speech-<triple>{.exe}`.
+      # ARM: one more sidecar file, `binaries/yoyocode-speech-<triple>{.exe}`.
       # Linux and Windows x64: the program with its libraries, in
-      # `binaries/codeg-speech/`, bundled as a resource directory
+      # `binaries/yoyocode-speech/`, bundled as a resource directory
       # (`tauri.linux.conf.json`, `tauri.windows.conf.json`).
       - name: Download the speech engine
         uses: actions/download-artifact@v4
         with:
-          name: codeg-speech-${{ matrix.target }}
-          path: artifacts/codeg-speech
+          name: yoyocode-speech-${{ matrix.target }}
+          path: artifacts/yoyocode-speech
 
       - name: Stage sidecars for Tauri bundle
         if: matrix.target != 'aarch64-apple-darwin'
         shell: bash
-        run: pnpm tauri:prepare-sidecars --target ${{ matrix.target }} --speech-from artifacts/codeg-speech
+        run: pnpm tauri:prepare-sidecars --target ${{ matrix.target }} --speech-from artifacts/yoyocode-speech
 
       # On the Intel runner the arm64 sidecars are themselves a cross build.
       - name: Stage macOS arm64 sidecars (cross)
@@ -470,7 +470,7 @@ jobs:
         env:
           CC_aarch64_apple_darwin: clang
           CXX_aarch64_apple_darwin: clang++
-        run: pnpm tauri:prepare-sidecars --target aarch64-apple-darwin --speech-from artifacts/codeg-speech
+        run: pnpm tauri:prepare-sidecars --target aarch64-apple-darwin --speech-from artifacts/yoyocode-speech
 
       - name: Verify sidecars landed
         shell: bash
@@ -491,13 +491,13 @@ jobs:
           # real engine by now.
           case "${{ matrix.target }}" in
             *apple-darwin* | aarch64-pc-windows-msvc)
-              speech="src-tauri/binaries/codeg-speech-${{ matrix.target }}${ext}"
+              speech="src-tauri/binaries/yoyocode-speech-${{ matrix.target }}${ext}"
               ;;
             *)
-              speech="src-tauri/binaries/codeg-speech/codeg-speech${ext}"
-              ls -la src-tauri/binaries/codeg-speech
+              speech="src-tauri/binaries/yoyocode-speech/yoyocode-speech${ext}"
+              ls -la src-tauri/binaries/yoyocode-speech
               for library in transcribe ggml ggml-base ggml-cpu ggml-vulkan; do
-                if ! ls src-tauri/binaries/codeg-speech | grep -qE "^(lib)?${library}[^/]*\.(so|dll)"; then
+                if ! ls src-tauri/binaries/yoyocode-speech | grep -qE "^(lib)?${library}[^/]*\.(so|dll)"; then
                   echo "FATAL: the speech engine's ${library} library is missing"
                   exit 1
                 fi
@@ -722,7 +722,7 @@ jobs:
           set -euo pipefail
           bin_dir="src-tauri/binaries"
           mkdir -p "$bin_dir/macos-release"
-          for bin in yoyocode-mcp yoyo-cli codeg-speech; do
+          for bin in yoyocode-mcp yoyo-cli yoyocode-speech; do
             staged="$bin_dir/macos-release/$bin"
             install -m 0755 "$bin_dir/$bin-$BUILD_TARGET" "$staged"
             codesign --force --options runtime --sign - "$staged"
@@ -814,19 +814,19 @@ jobs:
           bundles="$PWD/src-tauri/target/${{ matrix.target }}/release/bundle"
           work="$(mktemp -d)"
           check() {
-            local dir="$1/usr/lib/codeg/codeg-speech"
+            local dir="$1/usr/lib/codeg/yoyocode-speech"
             ls -la "$dir"
-            if [ ! -s "$dir/codeg-speech" ] || [ ! -x "$dir/codeg-speech" ]; then
+            if [ ! -s "$dir/yoyocode-speech" ] || [ ! -x "$dir/yoyocode-speech" ]; then
               echo "FATAL: no executable speech engine in $dir"
               exit 1
             fi
             # An arm64 program does not load on this x64 machine.
             if [ "${{ matrix.target }}" = "x86_64-unknown-linux-gnu" ]; then
-              if ldd "$dir/codeg-speech" | grep 'not found'; then
+              if ldd "$dir/yoyocode-speech" | grep 'not found'; then
                 echo "FATAL: the speech engine does not find its libraries in $dir"
                 exit 1
               fi
-              ldd "$dir/codeg-speech" | grep -E 'libtranscribe\.so.* => .*/codeg-speech/'
+              ldd "$dir/yoyocode-speech" | grep -E 'libtranscribe\.so.* => .*/yoyocode-speech/'
             fi
           }
           dpkg-deb -x "$(ls "$bundles"/deb/*.deb)" "$work/deb"
@@ -889,7 +889,7 @@ jobs:
       #     Apple Events: every agent's shell runs as codeg for TCC. Without
       #     the one it has, the hardened runtime denies voice input the
       #     microphone and no prompt ever appears. yoyocode-mcp, yoyo-cli and
-      #     codeg-speech may carry the same one and no other: Tauri signs all
+      #     yoyocode-speech may carry the same one and no other: Tauri signs all
       #     of `bundle.externalBin` with the app's entitlements, and
       #     notarizes in the same step, so there is no moment to sign them
       #     again without it. They never open a microphone, and as codeg's
@@ -899,7 +899,7 @@ jobs:
       #   * codeg satisfies the requirement compiled into the helper, and the
       #     helper the one compiled into codeg — otherwise the two refuse each
       #     other and computer use cannot start;
-      #   * codeg, yoyocode-mcp, yoyo-cli and codeg-speech reference no
+      #   * codeg, yoyocode-mcp, yoyo-cli and yoyocode-speech reference no
       #     Accessibility /
       #     event-posting /
       #     screen-capture API: holding or using those is the helper's job
@@ -913,7 +913,7 @@ jobs:
       #     `server-bin`, which `tauri build` leaves off), and its `yoyocode-mcp`
       #     and `yoyo-cli` are the sidecars prepare-sidecars built from their
       #     own packages (`apps/`), which link no WebKit;
-      #   * its `codeg-speech` is the engine speech.yml tested, not the empty
+      #   * its `yoyocode-speech` is the engine speech.yml tested, not the empty
       #     file a build without it leaves, and it says in every language why
       #     it asks for the microphone.
       - name: Verify computer-use signing and symbols (macOS)
@@ -943,22 +943,22 @@ jobs:
             echo "FATAL: yoyocode-server is in the desktop bundle; its binary target must need server-bin"
             exit 1
           fi
-          for sidecar in yoyocode-mcp yoyo-cli codeg-speech; do
+          for sidecar in yoyocode-mcp yoyo-cli yoyocode-speech; do
             if otool -L "$app/Contents/MacOS/$sidecar" | grep -q 'WebKit'; then
               echo "FATAL: $sidecar links WebKit: tauri build's own copy replaced the sidecar"
               exit 1
             fi
           done
-          if [ ! -s "$app/Contents/MacOS/codeg-speech" ]; then
+          if [ ! -s "$app/Contents/MacOS/yoyocode-speech" ]; then
             echo "FATAL: the bundle has no speech engine"
             exit 1
           fi
           # `--self-test` with nothing to test: the engine explains its usage
           # and exits 1, a stand-in without an engine exits 2.
           code=0
-          "$app/Contents/MacOS/codeg-speech" --self-test || code=$?
+          "$app/Contents/MacOS/yoyocode-speech" --self-test || code=$?
           if [ "$code" -ne 1 ]; then
-            echo "FATAL: codeg-speech is not the engine, or does not start (exit $code)"
+            echo "FATAL: yoyocode-speech is not the engine, or does not start (exit $code)"
             exit 1
           fi
           plutil -extract NSMicrophoneUsageDescription raw "$app/Contents/Info.plist"
@@ -967,7 +967,7 @@ jobs:
               "$app/Contents/Resources/$(basename "$strings")/InfoPlist.strings"
           done
           microphone="com.apple.security.device.audio-input"
-          for path in "$app/Contents/MacOS/codeg" "$app/Contents/MacOS/yoyocode-mcp" "$app/Contents/MacOS/yoyo-cli" "$app/Contents/MacOS/codeg-speech" "$helper_app"; do
+          for path in "$app/Contents/MacOS/codeg" "$app/Contents/MacOS/yoyocode-mcp" "$app/Contents/MacOS/yoyo-cli" "$app/Contents/MacOS/yoyocode-speech" "$helper_app"; do
             name="$(basename "$path")"
             if ! codesign -dv "$path" 2>&1 | grep -q 'flags=0x[0-9a-f]*(runtime)'; then
               echo "FATAL: $name is not signed with the hardened runtime"
@@ -977,8 +977,8 @@ jobs:
               | grep -oE '<key>[^<]*</key>' | sed -E 's|</?key>||g' || true)"
             case "$name:$entitlements" in
               "codeg:$microphone") ;;
-              "yoyocode-mcp:" | "yoyo-cli:" | "codeg-speech:") ;;
-              "yoyocode-mcp:$microphone" | "yoyo-cli:$microphone" | "codeg-speech:$microphone") ;;
+              "yoyocode-mcp:" | "yoyo-cli:" | "yoyocode-speech:") ;;
+              "yoyocode-mcp:$microphone" | "yoyo-cli:$microphone" | "yoyocode-speech:$microphone") ;;
               "yoyocode-computer-helper.app:") ;;
               *)
                 echo "FATAL: $name carries the entitlements [$entitlements], not the ones it must (see above)"
@@ -990,7 +990,7 @@ jobs:
           codesign --verify --strict -R="${YOYOCODE_COMPUTER_PEER_REQUIREMENT}" "$app/Contents/MacOS/codeg"
           codesign --verify --strict -R="${YOYOCODE_COMPUTER_HELPER_REQUIREMENT}" "$helper_app"
           deny='^_(CGEventPost|CGEventPostToPid|CGEventPostToPSN|CGEventTapCreate|CGEventTapCreateForPid|CGEventTapCreateForPSN|CGWindowListCreateImage|CGWindowListCreateImageFromArray|CGDisplayCreateImage|CGDisplayCreateImageForRect|CGDisplayStreamCreate|CGDisplayStreamCreateWithDispatchQueue|CGRequestScreenCaptureAccess|CGRequestPostEventAccess|AXIsProcessTrustedWithOptions|AXUIElement[A-Za-z]*|AXObserver[A-Za-z]*)$|^_OBJC_CLASS_\$_SC(ShareableContent|Stream|ScreenshotManager|ContentFilter|ContentSharingPicker)$'
-          for bin in codeg yoyocode-mcp yoyo-cli codeg-speech; do
+          for bin in codeg yoyocode-mcp yoyo-cli yoyocode-speech; do
             hits="$(nm -u "$app/Contents/MacOS/$bin" | grep -E "$deny" || true)"
             if [ "$bin" = codeg ]; then
               hits="$(printf '%s\n' "$hits" | grep -vx '_CGEventTapCreate' || true)"
@@ -1110,7 +1110,7 @@ jobs:
               echo "$helper_requirement" >&2
               exit 1
             fi
-            speech="$app/Contents/MacOS/codeg-speech"
+            speech="$app/Contents/MacOS/yoyocode-speech"
             test -s "$speech" && test -x "$speech" || exit 1
             test "$(lipo -archs "$speech")" = "$want_arch"
             if [ "$(uname -m)" = "$want_arch" ]; then
@@ -1123,21 +1123,21 @@ jobs:
               plutil -extract NSMicrophoneUsageDescription raw \
                 "$app/Contents/Resources/$(basename "$strings")/InfoPlist.strings"
             done
-            for sidecar in yoyocode-mcp yoyo-cli codeg-speech; do
+            for sidecar in yoyocode-mcp yoyo-cli yoyocode-speech; do
               if otool -L "$app/Contents/MacOS/$sidecar" | grep -q 'WebKit'; then
                 echo "FATAL: $sidecar links WebKit: tauri build's own copy replaced the sidecar"
                 exit 1
               fi
             done
             for path in "$app/Contents/MacOS/yoyocode-mcp" \
-              "$app/Contents/MacOS/yoyo-cli" "$app/Contents/MacOS/codeg-speech" "$helper_app"; do
+              "$app/Contents/MacOS/yoyo-cli" "$app/Contents/MacOS/yoyocode-speech" "$helper_app"; do
               if codesign -d --entitlements - --xml "$path" 2>/dev/null | grep -q '<key>'; then
                 echo "FATAL: $(basename "$path") carries entitlements"
                 exit 1
               fi
             done
             deny='^_(CGEventPost|CGEventPostToPid|CGEventPostToPSN|CGEventTapCreate|CGEventTapCreateForPid|CGEventTapCreateForPSN|CGWindowListCreateImage|CGWindowListCreateImageFromArray|CGDisplayCreateImage|CGDisplayCreateImageForRect|CGDisplayStreamCreate|CGDisplayStreamCreateWithDispatchQueue|CGRequestScreenCaptureAccess|CGRequestPostEventAccess|AXIsProcessTrustedWithOptions|AXUIElement[A-Za-z]*|AXObserver[A-Za-z]*)$|^_OBJC_CLASS_\$_SC(ShareableContent|Stream|ScreenshotManager|ContentFilter|ContentSharingPicker)$'
-            for bin in "$BIN" yoyocode-mcp yoyo-cli codeg-speech; do
+            for bin in "$BIN" yoyocode-mcp yoyo-cli yoyocode-speech; do
               hits="$(nm -u "$app/Contents/MacOS/$bin" | grep -E "$deny" || true)"
               if [ "$bin" = "$BIN" ]; then
                 hits="$(printf '%s\n' "$hits" | grep -vx '_CGEventTapCreate' || true)"
@@ -1332,8 +1332,8 @@ jobs:
       - name: Download the speech engine
         uses: actions/download-artifact@v4
         with:
-          name: codeg-speech-${{ matrix.target }}
-          path: artifacts/codeg-speech
+          name: yoyocode-speech-${{ matrix.target }}
+          path: artifacts/yoyocode-speech
 
       # macOS holds what a person grants the server — Full Disk Access and the
       # other privacy permissions — to its designated requirement. Rust leaves
@@ -1485,14 +1485,14 @@ jobs:
           done
           # The speech engine, the same way. It opens no microphone (codeg
           # hands it the audio), so it needs no entitlement either.
-          speech="artifacts/codeg-speech/codeg-speech"
+          speech="artifacts/yoyocode-speech/yoyocode-speech"
           chmod +x "$speech"
           codesign --force --options runtime --timestamp \
-            --identifier codeg-speech \
+            --identifier yoyocode-speech \
             --sign "$APPLE_SIGNING_IDENTITY" "$speech"
-          codesign --verify --strict -R="identifier \"codeg-speech\" and ${anchor}" "$speech"
+          codesign --verify --strict -R="identifier \"yoyocode-speech\" and ${anchor}" "$speech"
           if codesign -d --entitlements - --xml "$speech" 2>/dev/null | grep -q '<key>'; then
-            echo "FATAL: codeg-speech carries entitlements; the server's executables must carry none"
+            echo "FATAL: yoyocode-speech carries entitlements; the server's executables must carry none"
             exit 1
           fi
           "$dir/yoyocode-server" --version
@@ -1543,8 +1543,8 @@ jobs:
           # The speech engine, in a directory of its own on every platform:
           # the program and, on Linux, the libraries it loads from there. The
           # artifact it came in dropped its executable bit.
-          cp -r artifacts/codeg-speech dist/${{ matrix.artifact }}/codeg-speech
-          chmod +x dist/${{ matrix.artifact }}/codeg-speech/codeg-speech
+          cp -r artifacts/yoyocode-speech dist/${{ matrix.artifact }}/yoyocode-speech
+          chmod +x dist/${{ matrix.artifact }}/yoyocode-speech/yoyocode-speech
           cp -r out dist/${{ matrix.artifact }}/web
           tar czf "dist/${{ matrix.artifact }}.tar.gz" -C dist "${{ matrix.artifact }}"
 
@@ -1558,7 +1558,7 @@ jobs:
           Copy-Item src-tauri/target/${{ matrix.target }}/release/yoyocode-computer-helper.exe dist/${{ matrix.artifact }}/
           Copy-Item src-tauri/target/${{ matrix.target }}/release/yoyo-cli.exe dist/${{ matrix.artifact }}/
           # The speech engine: the program and the libraries beside it.
-          Copy-Item -Recurse artifacts/codeg-speech dist/${{ matrix.artifact }}/codeg-speech
+          Copy-Item -Recurse artifacts/yoyocode-speech dist/${{ matrix.artifact }}/yoyocode-speech
           Copy-Item -Recurse out dist/${{ matrix.artifact }}/web
           Compress-Archive -Path "dist/${{ matrix.artifact }}" -DestinationPath "dist/${{ matrix.artifact }}.zip"
 
@@ -1572,13 +1572,13 @@ jobs:
           test -x "dist/${{ matrix.artifact }}/yoyocode-mcp"
           test -x "dist/${{ matrix.artifact }}/yoyocode-computer-helper"
           test -x "dist/${{ matrix.artifact }}/yoyo-cli"
-          test -s "dist/${{ matrix.artifact }}/codeg-speech/codeg-speech"
+          test -s "dist/${{ matrix.artifact }}/yoyocode-speech/yoyocode-speech"
           # Read back from the archive itself, which is what an update
           # unpacks: the bit must be set there, and the updater takes no
           # links.
           listing="$(tar tvzf "dist/${{ matrix.artifact }}.tar.gz")"
-          grep -E '^-rwx.* ${{ matrix.artifact }}/codeg-speech/codeg-speech$' <<< "$listing"
-          if grep -E '^[lh].*codeg-speech' <<< "$listing"; then
+          grep -E '^-rwx.* ${{ matrix.artifact }}/yoyocode-speech/yoyocode-speech$' <<< "$listing"
+          if grep -E '^[lh].*yoyocode-speech' <<< "$listing"; then
             echo "FATAL: the archive carries the speech engine's libraries as links"
             exit 1
           fi
@@ -1595,10 +1595,10 @@ jobs:
             # Its libraries load and it has an engine: with nothing to test
             # it exits 1, a stand-in without an engine 2.
             code=0
-            "dist/${{ matrix.artifact }}/codeg-speech/codeg-speech" --self-test || code=$?
+            "dist/${{ matrix.artifact }}/yoyocode-speech/yoyocode-speech" --self-test || code=$?
             test "$code" -eq 1
           else
-            echo "skipping yoyocode-mcp --help, yoyo-cli --version and codeg-speech on cross-target ${{ matrix.target }}"
+            echo "skipping yoyocode-mcp --help, yoyo-cli --version and yoyocode-speech on cross-target ${{ matrix.target }}"
           fi
 
       - name: Smoke test packaged artifact (Windows)
@@ -1626,9 +1626,9 @@ jobs:
           # Its libraries load and it has an engine: with nothing to test it
           # exits 1, a stand-in without an engine 2.
           $PSNativeCommandUseErrorActionPreference = $false
-          & "dist/${{ matrix.artifact }}/codeg-speech/codeg-speech.exe" --self-test
+          & "dist/${{ matrix.artifact }}/yoyocode-speech/yoyocode-speech.exe" --self-test
           if ($LASTEXITCODE -ne 1) {
-            throw "codeg-speech.exe is not the engine, or does not start (exit $LASTEXITCODE)"
+            throw "yoyocode-speech.exe is not the engine, or does not start (exit $LASTEXITCODE)"
           }
           $help = & "dist/${{ matrix.artifact }}/yoyocode-mcp.exe" --help
           if ($help -notlike "*yoyocode-mcp --parent-connection-id*") {
@@ -1784,17 +1784,17 @@ jobs:
           cp artifacts/linux-arm64/yoyocode-server dist/arm64/yoyocode-server
           cp artifacts/linux-arm64/yoyocode-mcp dist/arm64/yoyocode-mcp
           cp artifacts/linux-arm64/yoyo-cli dist/arm64/yoyo-cli
-          cp -r artifacts/linux-x64/codeg-speech dist/amd64/codeg-speech
-          cp -r artifacts/linux-arm64/codeg-speech dist/arm64/codeg-speech
+          cp -r artifacts/linux-x64/yoyocode-speech dist/amd64/yoyocode-speech
+          cp -r artifacts/linux-arm64/yoyocode-speech dist/arm64/yoyocode-speech
           cp -r artifacts/linux-x64/web dist/web
           chmod +x dist/amd64/yoyocode-server dist/amd64/yoyocode-mcp dist/amd64/yoyo-cli \
                    dist/arm64/yoyocode-server dist/arm64/yoyocode-mcp dist/arm64/yoyo-cli \
-                   dist/amd64/codeg-speech/codeg-speech dist/arm64/codeg-speech/codeg-speech
+                   dist/amd64/yoyocode-speech/yoyocode-speech dist/arm64/yoyocode-speech/yoyocode-speech
           # Fail fast if any companion went missing — Docker would otherwise
           # produce an image where delegation silently degrades, or without
           # the yoyo-cli its docs promise.
           for f in dist/amd64/yoyocode-mcp dist/arm64/yoyocode-mcp dist/amd64/yoyo-cli dist/arm64/yoyo-cli \
-                   dist/amd64/codeg-speech/codeg-speech dist/arm64/codeg-speech/codeg-speech; do
+                   dist/amd64/yoyocode-speech/yoyocode-speech dist/arm64/yoyocode-speech/yoyocode-speech; do
             test -x "$f" || { echo "FATAL: $f missing or non-exec"; exit 1; }
           done
 
@@ -1831,7 +1831,7 @@ jobs:
           docker run --rm codeg-smoke:local yoyo-cli --version | grep -F 'yoyo-cli '
           docker run --rm codeg-smoke:local yoyo-cli --help | grep -F 'Usage: yoyo-cli'
           docker run --rm codeg-smoke:local sh -c \
-            '/usr/local/bin/codeg-speech/codeg-speech --self-test; test "$?" -eq 1'
+            '/usr/local/bin/yoyocode-speech/yoyocode-speech --self-test; test "$?" -eq 1'
 
       - name: Extract version from tag
         id: version
@@ -1856,7 +1856,7 @@ jobs:
             docker run --rm --platform "linux/${arch}" "$image" yoyo-cli --version | grep -F "yoyo-cli ${VERSION}"
             docker run --rm --platform "linux/${arch}" "$image" yoyocode-mcp --help | grep -F 'yoyocode-mcp --parent-connection-id'
             docker run --rm --platform "linux/${arch}" "$image" sh -c \
-              '/usr/local/bin/codeg-speech/codeg-speech --self-test; test "$?" -eq 1'
+              '/usr/local/bin/yoyocode-speech/yoyocode-speech --self-test; test "$?" -eq 1'
 
             name="codeg-rehearsal-${arch}"
             docker run -d --name "$name" --platform "linux/${arch}" \

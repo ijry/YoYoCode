@@ -15,8 +15,8 @@
 ; runs goes with it (the driver lives in the user's cache, not here, but is
 ; the helper's child and has no business outliving it).
 ;
-; codeg-speech.exe, voice input's engine, is codeg's own child too and ends
-; with it, as loosely. On x64 it lies in codeg-speech\ with the libraries it
+; yoyocode-speech.exe, voice input's engine, is codeg's own child too and ends
+; with it, as loosely. On x64 it lies in yoyocode-speech\ with the libraries it
 ; loads, on ARM it is one file beside codeg.exe.
 ;
 ; Stop the companion, helper and engine processes running from $INSTDIR
@@ -144,10 +144,10 @@
   ${EndIf}
 !macroend
 
-; Ends the yoyocode-mcp, yoyocode-computer-helper and codeg-speech processes
+; Ends the yoyocode-mcp, yoyocode-computer-helper and yoyocode-speech processes
 ; running from $INSTDIR, and the processes they started.
 !macro CODEG_STOP_SIDECARS
-  DetailPrint "Stopping yoyocode-mcp, yoyocode-computer-helper and codeg-speech processes running from $INSTDIR..."
+  DetailPrint "Stopping yoyocode-mcp, yoyocode-computer-helper and yoyocode-speech processes running from $INSTDIR..."
   System::Call 'kernel32::GetCurrentProcessId() i .r4'
   System::Call 'kernel32::CreateToolhelp32Snapshot(i ${CODEG_TH32CS_SNAPPROCESS}, i 0) p .r0'
   ${If} $0 P<> -1
@@ -158,13 +158,13 @@
         System::Call '*$1(i, i, i .r3, p, i, i, i, i, i, &w260 .r5)'
         ${If} $5 == "yoyocode-mcp.exe"
         ${OrIf} $5 == "yoyocode-computer-helper.exe"
-        ${OrIf} $5 == "codeg-speech.exe"
+        ${OrIf} $5 == "yoyocode-speech.exe"
           System::Call 'kernel32::OpenProcess(i ${CODEG_PROCESS_STOP_ACCESS}, i 0, i r3) p .r6'
           ${If} $6 P<> 0
             System::Call 'kernel32::QueryFullProcessImageNameW(p r6, i 0, w .r7, *i ${NSIS_MAX_STRLEN}) i .r9'
             ${If} $9 <> 0
               ${If} $7 == "$INSTDIR\$5"
-              ${OrIf} $7 == "$INSTDIR\codeg-speech\$5"
+              ${OrIf} $7 == "$INSTDIR\yoyocode-speech\$5"
                 DetailPrint "Stopping $7 (process $3)"
                 System::Call 'kernel32::GetProcessTimes(p r6, *l .r8, *l, *l, *l) i .r9'
                 System::Call 'kernel32::TerminateProcess(p r6, i 1)'
@@ -214,12 +214,12 @@
 ; one is still in use (see above).
 !macro CODEG_CLEAR_SPEECH_LIBRARIES
   System::Call 'kernel32::GetTickCount() i .R8'
-  FindFirst $R6 $R7 "$INSTDIR\codeg-speech\*.dll"
+  FindFirst $R6 $R7 "$INSTDIR\yoyocode-speech\*.dll"
   ${DoWhile} $R7 != ""
     ClearErrors
-    Delete "$INSTDIR\codeg-speech\$R7"
+    Delete "$INSTDIR\yoyocode-speech\$R7"
     ${If} ${Errors}
-      Rename "$INSTDIR\codeg-speech\$R7" "$INSTDIR\codeg-speech\$R7.$R8.old"
+      Rename "$INSTDIR\yoyocode-speech\$R7" "$INSTDIR\yoyocode-speech\$R7.$R8.old"
     ${EndIf}
     FindNext $R6 $R7
   ${Loop}
@@ -235,8 +235,8 @@
   Delete "$INSTDIR\yoyocode-mcp.exe.*.old"
   Delete "$INSTDIR\yoyocode-computer-helper.exe.*.old"
   Delete "$INSTDIR\yoyo-cli.exe.*.old"
-  Delete "$INSTDIR\codeg-speech.exe.*.old"
-  Delete "$INSTDIR\codeg-speech\*.old"
+  Delete "$INSTDIR\yoyocode-speech.exe.*.old"
+  Delete "$INSTDIR\yoyocode-speech\*.old"
   Delete "$INSTDIR\bin\yoyo-cli.exe.*.old"
 !macroend
 
@@ -387,8 +387,8 @@ FunctionEnd
     !insertmacro CODEG_MOVE_ASIDE_IF_IN_USE "yoyocode-mcp.exe"
     !insertmacro CODEG_MOVE_ASIDE_IF_IN_USE "yoyocode-computer-helper.exe"
     !insertmacro CODEG_MOVE_ASIDE_IF_IN_USE "yoyo-cli.exe"
-    !insertmacro CODEG_MOVE_ASIDE_IF_IN_USE "codeg-speech.exe"
-    !insertmacro CODEG_MOVE_ASIDE_IF_IN_USE "codeg-speech\codeg-speech.exe"
+    !insertmacro CODEG_MOVE_ASIDE_IF_IN_USE "yoyocode-speech.exe"
+    !insertmacro CODEG_MOVE_ASIDE_IF_IN_USE "yoyocode-speech\yoyocode-speech.exe"
     !insertmacro CODEG_CLEAR_SPEECH_LIBRARIES
   ${EndIf}
   ${If} $UpdateMode = 1

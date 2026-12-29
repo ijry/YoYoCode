@@ -37,7 +37,9 @@ PLUS 指本仓库相对上游 [spacering-net/codeg](https://github.com/spacering
   模型切换、截图、漫剧和 MCode / Tailscale Funnel 入口。漫剧配音与输入法无关。
 - 聊天、个人助手与任务输入统一使用上游语音功能，偏好设置在「语音输入」。
   不再维护独立的识别命令、模型准备流程和下载状态栏。
-- 引擎沿用 `codeg-speech` 文件名及其配套资源。发布由 `speech.yml` 产出；
+- 保留上游包名 `codeg-speech`，进程和独立安装目录改为 `yoyocode-speech`，
+  防止与上游同机安装时互相覆盖或误停进程。指定引擎路径用 `YOYOCODE_SPEECH_BIN`，
+  不读取上游的 `CODEG_SPEECH_BIN`。发布由 `speech.yml` 产出；
   本地需要真实引擎时运行 `pnpm tauri:prepare-sidecars --speech`。macOS
   发布单独签名引擎，只有主应用持有麦克风权限。
 

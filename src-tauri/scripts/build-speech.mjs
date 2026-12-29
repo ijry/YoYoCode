@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 //
-// Build `codeg-speech` with its engine and gather what ships of it.
+// Build `yoyocode-speech` with its engine and gather what ships of it.
 //
 //   node build-speech.mjs [--target <triple>] [--out <dir>] [--no-vulkan]
 //   node build-speech.mjs --cache-key
 //
-// `--out` (default `target/speech/dist`) gets the program and, on Linux and
-// Windows x64, the libraries it loads from its own directory. macOS and
+// `--out` (default `target/speech/yoyocode-speech`) gets the program and,
+// on Linux and Windows x64, its libraries in the same directory. macOS and
 // Windows on ARM get one file. `--no-vulkan` leaves the GPU backend, and the
 // Vulkan SDK it needs, out of a Linux or Windows x64 build.
 //
@@ -34,9 +34,10 @@ import { fileURLToPath } from "node:url"
 import process from "node:process"
 
 const SRC_TAURI = resolve(dirname(fileURLToPath(import.meta.url)), "..")
-const NAME = "codeg-speech"
+const PACKAGE = "codeg-speech"
+const BINARY = "yoyocode-speech"
 // A target directory of its own. The desktop build puts the engine's
-// *directory* at `target/<profile>/codeg-speech`, where cargo would put the
+// *directory* at `target/<profile>/yoyocode-speech`, where cargo would put the
 // program, and on Windows x64 this build's RUSTFLAGS differ from everyone
 // else's, which would rebuild the shared one each way.
 const TARGET_DIR = join(SRC_TAURI, "target", "speech")
@@ -47,7 +48,7 @@ function die(msg) {
 }
 
 function parseArgs(argv) {
-  const args = { target: null, out: null, vulkan: true, cacheKey: false }
+  const args = { target: null, vulkan: true, cacheKey: false }
   for (let i = 0; i < argv.length; i++) {
     const [flag, inline] = argv[i].split(/=(.*)/s)
     const value = () => {
@@ -125,7 +126,7 @@ export function lockedPackages(lock, root) {
 }
 
 function cacheKey() {
-  const app = join(SRC_TAURI, "apps", NAME)
+  const app = join(SRC_TAURI, "apps", PACKAGE)
   const protocol = join(SRC_TAURI, "crates", "codeg-protocol")
   const files = [
     ...filesUnder(app).filter((path) => !path.includes("testdata")),
@@ -140,7 +141,7 @@ function cacheKey() {
     hash.update(`${path.slice(SRC_TAURI.length)}\n`).update(readFileSync(path))
   }
   const lock = readFileSync(join(SRC_TAURI, "Cargo.lock"), "utf8")
-  hash.update(lockedPackages(lock, NAME).join("\n"))
+  hash.update(lockedPackages(lock, PACKAGE).join("\n"))
   return hash.digest("hex").slice(0, 24)
 }
 
@@ -174,7 +175,7 @@ function build(target, vulkan) {
       "--release",
       "--locked",
       "-p",
-      NAME,
+      PACKAGE,
       "--features",
       "engine",
       "--target",
@@ -250,7 +251,7 @@ function vcRuntime() {
 
 function gather(built, target, vulkan, out) {
   const windows = target.includes("windows")
-  const program = `${NAME}${windows ? ".exe" : ""}`
+  const program = `${BINARY}${windows ? ".exe" : ""}`
   // Emptied first, so an older build leaves no library behind; but only what
   // an earlier run filled.
   if (existsSync(out) && readdirSync(out).length > 0) {
@@ -262,7 +263,7 @@ function gather(built, target, vulkan, out) {
   if (!windows) chmodSync(join(out, program), 0o755)
 
   if (hasLibraries(target)) {
-    const libraries = join(built, `${NAME}-libs`)
+    const libraries = join(built, `${PACKAGE}-libs`)
     const names = shippedLibraries(readdirSync(libraries))
     const needed = ["transcribe", "ggml", "ggml-base", "ggml-cpu"]
     if (vulkan) needed.push("ggml-vulkan")
@@ -284,15 +285,20 @@ function gather(built, target, vulkan, out) {
     }
   }
 
-  const notice = join(SRC_TAURI, "apps", NAME, "NOTICE.md")
+  const notice = join(SRC_TAURI, "apps", PACKAGE, "NOTICE.md")
   if (existsSync(notice)) copyFileSync(notice, join(out, "NOTICE.md"))
 }
 
-/** Build for `target` and fill `out`. */
-export function buildSpeech({ target, out, vulkan = true }) {
-  console.log(`[build-speech] building ${NAME} with its engine for ${target}`)
+/** Return the staged directory. Keep upstream's `target/speech/dist` intact. */
+export function buildSpeech({
+  target,
+  out = join(TARGET_DIR, BINARY),
+  vulkan = true,
+}) {
+  console.log(`[build-speech] building ${BINARY} with its engine for ${target}`)
   gather(build(target, vulkan), target, vulkan, out)
   console.log(`[build-speech] ${out}: ${readdirSync(out).join(", ")}`)
+  return out
 }
 
 if (
@@ -305,7 +311,7 @@ if (
   } else {
     buildSpeech({
       target: args.target ?? hostTriple(),
-      out: args.out ?? join(TARGET_DIR, "dist"),
+      out: args.out,
       vulkan: args.vulkan,
     })
   }

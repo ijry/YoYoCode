@@ -145,7 +145,7 @@ FROM rust:slim-bookworm AS speech
 RUN apt-get update && apt-get install -y --no-install-recommends cmake make g++ nodejs && rm -rf /var/lib/apt/lists/*
 WORKDIR /app/src-tauri
 COPY src-tauri/ ./
-RUN node scripts/build-speech.mjs --no-vulkan --out /out/codeg-speech
+RUN node scripts/build-speech.mjs --no-vulkan --out /out/yoyocode-speech
 
 # Stage 4: Runtime
 FROM node:24-bookworm-slim
@@ -173,8 +173,8 @@ COPY --from=backend /app/src-tauri/target/release/yoyocode-mcp /usr/local/bin/yo
 # yoyo-cli: `docker exec <container> yoyo-cli run …` finds this server through
 # its discovery file under CODEG_DATA_DIR (/data/cli).
 COPY --from=backend /app/src-tauri/target/release/yoyo-cli /usr/local/bin/yoyo-cli
-# The server looks for the speech engine in `codeg-speech/` beside itself.
-COPY --from=speech /out/codeg-speech /usr/local/bin/codeg-speech
+# The server looks for the speech engine in `yoyocode-speech/` beside itself.
+COPY --from=speech /out/yoyocode-speech /usr/local/bin/yoyocode-speech
 COPY --from=frontend /app/out /app/web
 
 ENV CODEG_STATIC_DIR=/app/web

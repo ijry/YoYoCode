@@ -4,12 +4,12 @@
     "externalBin": [
       "binaries/yoyocode-mcp",
       "binaries/yoyo-cli",
-      "binaries/codeg-speech"
+      "binaries/yoyocode-speech"
     ],
     "macOS": {
       "files": {
         "Helpers/yoyocode-computer-helper.app": "binaries/yoyocode-computer-helper.app",
-        "Resources/codeg-speech-NOTICE.md": "apps/codeg-speech/NOTICE.md",
+        "Resources/yoyocode-speech-NOTICE.md": "apps/codeg-speech/NOTICE.md",
         "Resources/en.lproj": "macos/lproj/en.lproj",
         "Resources/zh-Hans.lproj": "macos/lproj/zh-Hans.lproj",
         "Resources/zh-Hant.lproj": "macos/lproj/zh-Hant.lproj",

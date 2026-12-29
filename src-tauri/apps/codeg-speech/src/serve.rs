@@ -520,7 +520,7 @@ impl Worker<'_> {
         let speech = match &mut self.vad {
             None => Vec::new(),
             Some(vad) => vad.feed(pcm).unwrap_or_else(|e| {
-                eprintln!("codeg-speech: voice activity: {e}; going on without");
+                eprintln!("yoyocode-speech: voice activity: {e}; going on without");
                 pending.go_blind();
                 self.vad = None;
                 Vec::new()

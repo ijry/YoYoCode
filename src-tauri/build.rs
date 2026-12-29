@@ -118,9 +118,9 @@ fn write_placeholder(path: &std::path::Path) {
 fn ensure_speech_placeholder() {
     let triple = std::env::var("TARGET").unwrap_or_default();
     let staged = if triple.contains("apple-darwin") {
-        std::path::PathBuf::from(format!("binaries/codeg-speech-{triple}"))
+        std::path::PathBuf::from(format!("binaries/yoyocode-speech-{triple}"))
     } else {
-        std::path::PathBuf::from("binaries/codeg-speech")
+        std::path::PathBuf::from("binaries/yoyocode-speech")
     };
     println!("cargo:rerun-if-changed={}", staged.display());
     if staged.exists() {

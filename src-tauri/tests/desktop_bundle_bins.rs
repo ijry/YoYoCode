@@ -13,7 +13,7 @@
 //! targets of this package: each is the binary of a workspace package of its
 //! own under `apps/`, which `tauri build` never compiles, built by
 //! `scripts/prepare-sidecars.mjs` instead. So is the speech engine
-//! (`codeg-speech`), which that script only stages when asked to.
+//! (`yoyocode-speech`), which that script only stages when asked to.
 
 use std::path::Path;
 
@@ -130,7 +130,7 @@ fn every_sidecar_is_a_workspace_package_of_its_own() {
         ("codeg-mcp", "yoyocode-mcp"),
         ("codeg-computer-helper", "yoyocode-computer-helper"),
         ("codeg-cli", "yoyo-cli"),
-        ("codeg-speech", "codeg-speech"),
+        ("codeg-speech", "yoyocode-speech"),
     ] {
         assert!(
             !root_bins.contains(&binary),
@@ -140,7 +140,7 @@ fn every_sidecar_is_a_workspace_package_of_its_own() {
         assert_eq!(package, sidecar);
         assert!(
             bins.iter().any(|b| b == binary),
-            "apps/{sidecar} builds no `{sidecar}` binary: {bins:?}"
+            "apps/{sidecar} builds no `{binary}` binary: {bins:?}"
         );
     }
 }
@@ -208,7 +208,7 @@ fn the_speech_engine_is_bundled_the_way_each_platform_has_it() {
             .map(|bin| bin.as_str().unwrap().to_string())
             .collect()
     };
-    let one_file = "binaries/codeg-speech".to_string();
+    let one_file = "binaries/yoyocode-speech".to_string();
     let common = sidecars("tauri.conf.json");
     assert!(!common.contains(&one_file), "a sidecar on every platform");
     assert!(sidecars("tauri.macos.conf.json").contains(&one_file));
@@ -220,15 +220,15 @@ fn the_speech_engine_is_bundled_the_way_each_platform_has_it() {
     for config in ["tauri.linux.conf.json", "tauri.windows.conf.json"] {
         let resources = &bundle(config)["resources"];
         assert_eq!(
-            resources["binaries/codeg-speech"].as_str(),
-            Some("codeg-speech/"),
+            resources["binaries/yoyocode-speech"].as_str(),
+            Some("yoyocode-speech/"),
             "{config}: {resources}"
         );
     }
 
     let build = read("build.rs");
-    assert!(build.contains(r#"format!("binaries/codeg-speech-{triple}")"#));
-    assert!(build.contains(r#"PathBuf::from("binaries/codeg-speech")"#));
+    assert!(build.contains(r#"format!("binaries/yoyocode-speech-{triple}")"#));
+    assert!(build.contains(r#"PathBuf::from("binaries/yoyocode-speech")"#));
     assert!(
         read("../.github/workflows/release.yml").contains(
             "matrix.target == 'aarch64-pc-windows-msvc' && \

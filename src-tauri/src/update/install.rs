@@ -1,6 +1,6 @@
 //! Download → verify → extract → atomic swap of the server bundle
 //! (`yoyocode-server` + `yoyocode-mcp` + `web/`, and `yoyocode-computer-helper`,
-//! `yoyo-cli` and the speech engine, `codeg-speech/`, where the release
+//! `yoyo-cli` and the speech engine, `yoyocode-speech/`, where the release
 //! ships them).
 //!
 //! The running worker performs the swap, keeping a `.bak` of each artifact,
@@ -17,6 +17,7 @@ use serde::Serialize;
 
 use crate::app_error::AppCommandError;
 use crate::update::{verify, version};
+use crate::voice::engine::{SPEECH_DIR, SPEECH_PROGRAM};
 
 /// Reject absurdly large archives outright. Server bundles are tens of MB;
 /// this is a guard against a hostile/corrupt `Content-Length` driving an
@@ -92,14 +93,6 @@ fn cli_bin_filename() -> &'static str {
     }
 }
 
-fn speech_bin_filename() -> &'static str {
-    if cfg!(windows) {
-        "codeg-speech.exe"
-    } else {
-        "codeg-speech"
-    }
-}
-
 struct Targets {
     server_bin: PathBuf,
     mcp_bin: PathBuf,
@@ -159,17 +152,13 @@ fn resolve_targets() -> Result<Targets, AppCommandError> {
     })
 }
 
-/// The speech engine's directory, beside the server and in the archive.
-const SPEECH_DIR: &str = "codeg-speech";
-
 /// Where this server's speech engine belongs.
 pub(super) fn speech_dir() -> Result<PathBuf, AppCommandError> {
     Ok(resolve_targets()?.speech_dir)
 }
 
 pub(super) fn has_speech_engine(dir: &Path) -> bool {
-    std::fs::metadata(dir.join(speech_bin_filename()))
-        .is_ok_and(|meta| meta.is_file() && meta.len() > 0)
+    std::fs::metadata(dir.join(SPEECH_PROGRAM)).is_ok_and(|meta| meta.is_file() && meta.len() > 0)
 }
 
 /// The engine unpacked at `new_src` put in place at `target`, the previous
@@ -180,7 +169,7 @@ pub(super) fn replace_speech_dir(target: &Path, new_src: &Path) -> Result<(), Ap
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let program = new_src.join(speech_bin_filename());
+        let program = new_src.join(SPEECH_PROGRAM);
         std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755))
             .map_err(AppCommandError::io)?;
     }
@@ -2156,7 +2145,7 @@ mod tests {
             helper_bin: dir.join("yoyocode-computer-helper.exe"),
             cli_bin: dir.join("yoyo-cli.exe"),
             web_dir: dir.join("web"),
-            speech_dir: dir.join("codeg-speech"),
+            speech_dir: dir.join("yoyocode-speech"),
         }
     }
 
@@ -2447,7 +2436,7 @@ mod tests {
             helper_bin: bindir.join("yoyocode-computer-helper"),
             cli_bin: bindir.join("yoyo-cli"),
             web_dir,
-            speech_dir: bindir.join("codeg-speech"),
+            speech_dir: bindir.join("yoyocode-speech"),
         }
     }
 
@@ -2633,7 +2622,7 @@ mod tests {
                 helper: &helper,
                 cli: &cli,
                 web: &web,
-                speech: &bundle.join("codeg-speech"),
+                speech: &bundle.join("yoyocode-speech"),
             },
         )
     }
@@ -2646,12 +2635,12 @@ mod tests {
     /// after it.
     fn write_engine(dir: &Path, release: &str) {
         std::fs::create_dir_all(dir).unwrap();
-        std::fs::write(dir.join(speech_bin_filename()), release).unwrap();
+        std::fs::write(dir.join(SPEECH_PROGRAM), release).unwrap();
         std::fs::write(dir.join(format!("lib{release}.so")), release).unwrap();
     }
 
     fn engine(dir: &Path) -> Vec<u8> {
-        read(&dir.join(speech_bin_filename()))
+        read(&dir.join(SPEECH_PROGRAM))
     }
 
     /// The speech engine is swapped whole — a library only the old release
@@ -2662,14 +2651,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (targets, bundle) = second_update(dir.path());
         write_engine(&targets.speech_dir, "B");
-        write_engine(&bundle.join("codeg-speech"), "C");
+        write_engine(&bundle.join("yoyocode-speech"), "C");
         swap(&targets, &bundle).unwrap();
         assert_eq!(engine(&targets.speech_dir), b"C");
         assert!(!targets.speech_dir.join("libB.so").exists());
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let program = targets.speech_dir.join(speech_bin_filename());
+            let program = targets.speech_dir.join(SPEECH_PROGRAM);
             let mode = std::fs::metadata(program).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o755);
         }
@@ -2690,7 +2679,7 @@ mod tests {
             if had_engine {
                 write_engine(&targets.speech_dir, "B");
             }
-            write_engine(&bundle.join("codeg-speech"), "C");
+            write_engine(&bundle.join("yoyocode-speech"), "C");
             std::fs::remove_file(bundle.join("yoyocode-server")).unwrap();
             assert!(swap(&targets, &bundle).is_err());
             if had_engine {
@@ -2708,7 +2697,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (targets, bundle) = second_update(dir.path());
         write_engine(&targets.speech_dir, "B");
-        write_engine(&bundle.join("codeg-speech"), "");
+        write_engine(&bundle.join("yoyocode-speech"), "");
         swap(&targets, &bundle).unwrap();
         assert_eq!(engine(&targets.speech_dir), b"B");
         assert!(!bak_path(&targets.speech_dir).exists());
@@ -2738,7 +2727,7 @@ mod tests {
     fn a_running_speech_engine_is_replaced_and_restored() {
         let dir = tempfile::tempdir().unwrap();
         let targets = targets_in(dir.path());
-        let program = targets.speech_dir.join(speech_bin_filename());
+        let program = targets.speech_dir.join(SPEECH_PROGRAM);
         std::fs::create_dir_all(&targets.speech_dir).unwrap();
         let running = running_copy(&program);
         let new = dir.path().join("new");
@@ -3450,9 +3439,9 @@ mod tests {
             "the executables are signed after they went into the archive"
         );
         // The speech engine too, which is archived from where it is signed.
-        let engine = "artifacts/codeg-speech/codeg-speech";
+        let engine = "artifacts/yoyocode-speech/yoyocode-speech";
         assert!(script.contains(&format!("speech=\"{engine}\"")), "{script}");
         assert!(script.contains("--sign \"$APPLE_SIGNING_IDENTITY\" \"$speech\""));
-        assert!(run_of(&steps[archive]).contains("cp -r artifacts/codeg-speech "));
+        assert!(run_of(&steps[archive]).contains("cp -r artifacts/yoyocode-speech "));
     }
 }

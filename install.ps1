@@ -275,7 +275,7 @@ $Changing = @(
     (Join-Path $InstallDir "yoyocode-server.exe"),
     (Join-Path $InstallDir "yoyocode-mcp.exe"),
     (Join-Path $InstallDir "yoyocode-computer-helper.exe"),
-    (Join-Path (Join-Path $InstallDir "codeg-speech") "codeg-speech.exe")
+    (Join-Path (Join-Path $InstallDir "yoyocode-speech") "yoyocode-speech.exe")
 )
 if ($Cleanup) {
     # A yoyo-cli is never stopped for this: a run in progress is the user's.
@@ -340,11 +340,11 @@ if ($HelperProcesses) {
     Start-Sleep -Seconds 1
 }
 
-# codeg-speech.exe, voice input's engine, likewise ends with its yoyocode-server,
+# yoyocode-speech.exe, voice input's engine, likewise ends with its yoyocode-server,
 # and holds its libraries until it has.
-$SpeechProcesses = Get-RunningFrom "codeg-speech"
+$SpeechProcesses = Get-RunningFrom "yoyocode-speech"
 if ($SpeechProcesses) {
-    Write-Host "Stopping running codeg-speech process(es)..."
+    Write-Host "Stopping running yoyocode-speech process(es)..."
     $SpeechProcesses | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 1
 }
@@ -472,12 +472,12 @@ if (Test-Path $WebSrc) {
     Copy-Item $WebSrc -Destination $WebDir -Recurse
 }
 
-# codeg-speech\: voice input's engine, the program and the libraries it loads
+# yoyocode-speech\: voice input's engine, the program and the libraries it loads
 # from its own folder, when the release ships it. Replaced whole, since the
 # engine loads every backend library it finds there and would load an old one
 # too; a release without it (a downgrade) has no use for the one left there.
-$SpeechSrc = Join-Path $ArtifactDir "codeg-speech"
-$SpeechDir = Join-Path $InstallDir "codeg-speech"
+$SpeechSrc = Join-Path $ArtifactDir "yoyocode-speech"
+$SpeechDir = Join-Path $InstallDir "yoyocode-speech"
 $SpeechInstalled = $false
 if (Test-Path -LiteralPath $SpeechDir) { Remove-Item -LiteralPath $SpeechDir -Recurse -Force }
 if (Test-Path -LiteralPath $SpeechSrc -PathType Container) {
@@ -610,7 +610,7 @@ if ($CliStatus -eq "installed") {
     Write-Host "yoyo-cli    removed: this release has none"
 }
 if ($SpeechInstalled) {
-    Write-Host "codeg-speech installed to $SpeechDir\"
+    Write-Host "yoyocode-speech installed to $SpeechDir\"
 }
 Write-Host "Version: $InstalledVer"
 

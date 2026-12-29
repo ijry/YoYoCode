@@ -32,8 +32,8 @@ COPY dist/${TARGETARCH}/yoyocode-mcp /usr/local/bin/yoyocode-mcp
 # its discovery file under CODEG_DATA_DIR (/data/cli).
 COPY dist/${TARGETARCH}/yoyo-cli /usr/local/bin/yoyo-cli
 # Voice input's speech engine: the program and the libraries it loads from
-# its own directory. The server looks for `codeg-speech/` beside itself.
-COPY dist/${TARGETARCH}/codeg-speech /usr/local/bin/codeg-speech
+# its own directory. The server looks for `yoyocode-speech/` beside itself.
+COPY dist/${TARGETARCH}/yoyocode-speech /usr/local/bin/yoyocode-speech
 COPY dist/web /app/web
 
 ENV CODEG_STATIC_DIR=/app/web

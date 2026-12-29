@@ -203,6 +203,19 @@ authors.workspace = true
   )
 })
 
+test("installers only manage the YoYoCode speech engine", () => {
+  const read = (file) => readFileSync(join(root, file), "utf8")
+  const windows = read("install.ps1")
+  const desktop = read("src-tauri/windows/installer-hooks.nsh")
+  const unix = read("install.sh")
+  assert.ok(windows.includes('Get-RunningFrom "yoyocode-speech"'))
+  assert.ok(desktop.includes('$5 == "yoyocode-speech.exe"'))
+  assert.ok(unix.includes('chmod +x "$_speech_staged/yoyocode-speech"'))
+  for (const script of [windows, desktop, unix]) {
+    assert.doesNotMatch(script, /\bcodeg-speech\b/)
+  }
+})
+
 test("macOS release declares microphone use and signs the main app for audio input", () => {
   const { entitlements, files } = JSON.parse(
     readFileSync(join(root, "src-tauri/tauri.macos.conf.json"), "utf8")
@@ -222,10 +235,10 @@ test("macOS release declares microphone use and signs the main app for audio inp
     const { bundle } = JSON.parse(readFileSync(join(root, configPath), "utf8"))
     assert.deepEqual(bundle.externalBin, [], "sidecars are signed separately")
     assert.equal(
-      files["Resources/codeg-speech-NOTICE.md"],
+      files["Resources/yoyocode-speech-NOTICE.md"],
       "apps/codeg-speech/NOTICE.md"
     )
-    for (const name of ["yoyocode-mcp", "yoyo-cli", "codeg-speech"]) {
+    for (const name of ["yoyocode-mcp", "yoyo-cli", "yoyocode-speech"]) {
       assert.ok(
         bundle.macOS.files[`MacOS/${name}`],
         `${name} must remain beside the main executable`
@@ -388,7 +401,7 @@ test("macOS release stages sidecars at their configured bundle source paths", (t
       "yoyocode-mcp",
       "yoyocode-computer-helper",
       "yoyo-cli",
-      "codeg-speech",
+      "yoyocode-speech",
     ]) {
       writeFileSync(join(bins, `${name}-${target}`), `${target}:${name}`)
     }
@@ -403,7 +416,7 @@ test("macOS release stages sidecars at their configured bundle source paths", (t
         step.run,
       ].join("\n") + "\n"
     run("bash", ["-e", "-c", script], dir, { BUILD_TARGET: target })
-    for (const name of ["yoyocode-mcp", "yoyo-cli", "codeg-speech"]) {
+    for (const name of ["yoyocode-mcp", "yoyo-cli", "yoyocode-speech"]) {
       const source = bundle.macOS.files[`MacOS/${name}`]
       assert.ok(source, `missing bundle source for ${name}`)
       assert.equal(
@@ -417,7 +430,7 @@ test("macOS release stages sidecars at their configured bundle source paths", (t
     assert.deepEqual(signatures, [
       "--force --options runtime --sign - src-tauri/binaries/macos-release/yoyocode-mcp",
       "--force --options runtime --sign - src-tauri/binaries/macos-release/yoyo-cli",
-      "--force --options runtime --sign - src-tauri/binaries/macos-release/codeg-speech",
+      "--force --options runtime --sign - src-tauri/binaries/macos-release/yoyocode-speech",
     ])
   }
 })
@@ -478,13 +491,13 @@ test("CI packages one asset with a matching root and unchanged executables", (t)
   const binDir = join(dir, "src-tauri/target", matrix.target, "release")
   mkdirSync(binDir, { recursive: true })
   for (const bin of bins) writeFileSync(join(binDir, bin), "fixture")
-  mkdirSync(join(dir, "artifacts/codeg-speech"), { recursive: true })
+  mkdirSync(join(dir, "artifacts/yoyocode-speech"), { recursive: true })
   writeFileSync(
-    join(dir, "artifacts/codeg-speech/codeg-speech"),
+    join(dir, "artifacts/yoyocode-speech/yoyocode-speech"),
     "fixture engine"
   )
   writeFileSync(
-    join(dir, "artifacts/codeg-speech/libtranscribe.so"),
+    join(dir, "artifacts/yoyocode-speech/libtranscribe.so"),
     "fixture lib"
   )
   mkdirSync(join(dir, "out"))
@@ -501,8 +514,8 @@ test("CI packages one asset with a matching root and unchanged executables", (t)
     .split(/\r?\n/)
   for (const bin of bins) assert.ok(entries.includes(`${name}/${bin}`))
   assert.ok(entries.includes(`${name}/web/index.html`))
-  assert.ok(entries.includes(`${name}/codeg-speech/codeg-speech`))
-  assert.ok(entries.includes(`${name}/codeg-speech/libtranscribe.so`))
+  assert.ok(entries.includes(`${name}/yoyocode-speech/yoyocode-speech`))
+  assert.ok(entries.includes(`${name}/yoyocode-speech/libtranscribe.so`))
   assert.ok(entries.every((entry) => entry.startsWith(`${name}/`)))
   const dockerDownloads = workflow.jobs["build-docker"].steps
     .filter((entry) => entry.uses === "actions/download-artifact@v4")
@@ -531,12 +544,15 @@ test(
     ]) {
       writeFileSync(join(binDir, `${bin}.exe`), "fixture")
     }
-    mkdirSync(join(dir, "artifacts/codeg-speech"), { recursive: true })
+    mkdirSync(join(dir, "artifacts/yoyocode-speech"), { recursive: true })
     writeFileSync(
-      join(dir, "artifacts/codeg-speech/codeg-speech.exe"),
+      join(dir, "artifacts/yoyocode-speech/yoyocode-speech.exe"),
       "fixture engine"
     )
-    writeFileSync(join(dir, "artifacts/codeg-speech/ggml.dll"), "fixture lib")
+    writeFileSync(
+      join(dir, "artifacts/yoyocode-speech/ggml.dll"),
+      "fixture lib"
+    )
     mkdirSync(join(dir, "out"))
     writeFileSync(join(dir, "out/index.html"), "fixture frontend")
     const step = server.steps.find(
@@ -551,7 +567,7 @@ test(
       `$ErrorActionPreference = 'Stop'\n${script}\n
     $name = 'yoyocode-server-windows-x64'
     Expand-Archive -Path "dist/$name.zip" -DestinationPath "check/$name"
-    foreach ($leaf in @('yoyocode-server.exe', 'yoyocode-mcp.exe', 'yoyocode-computer-helper.exe', 'yoyo-cli.exe', 'codeg-speech/codeg-speech.exe', 'codeg-speech/ggml.dll', 'web/index.html')) {
+    foreach ($leaf in @('yoyocode-server.exe', 'yoyocode-mcp.exe', 'yoyocode-computer-helper.exe', 'yoyo-cli.exe', 'yoyocode-speech/yoyocode-speech.exe', 'yoyocode-speech/ggml.dll', 'web/index.html')) {
       if (-not (Test-Path "check/$name/$name/$leaf")) { throw "Missing $name/$leaf" }
     }
   `

@@ -4,7 +4,7 @@
 //! takes the audio in pieces and has it recognized by the engine the settings
 //! name:
 //!
-//! - on this machine ([`engine`]): a child process, `codeg-speech`, running a
+//! - on this machine ([`engine`]): a child process, `yoyocode-speech`, running a
 //!   model the user downloaded ([`models`]);
 //! - in the cloud ([`cloud`]): an OpenAI-compatible `/audio/transcriptions`
 //!   of one of the user's model providers.

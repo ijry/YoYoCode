@@ -23,7 +23,7 @@ pub fn run(
 ) -> io::Result<()> {
     // A thread that dies would leave the others waiting for it.
     std::panic::set_hook(Box::new(|panic| {
-        eprintln!("codeg-speech: {panic}");
+        eprintln!("yoyocode-speech: {panic}");
         leave(101);
     }));
     let events = Events::new(writer);
@@ -117,7 +117,7 @@ fn load(request: &LoadRequest, token: &CancelToken, events: &Events) -> Result<L
     events.progress();
     let vad = request.vad_path.as_deref().and_then(|path| {
         let vad = load_vad(path);
-        vad.inspect_err(|e| eprintln!("codeg-speech: voice activity: {e}; going on without"))
+        vad.inspect_err(|e| eprintln!("yoyocode-speech: voice activity: {e}; going on without"))
             .ok()
     });
 

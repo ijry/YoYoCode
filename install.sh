@@ -634,20 +634,20 @@ elif [ -e "$CLI_DST" ] && ! is_desktop_file "$CLI_DST"; then
   priv_run rm -f "$CLI_DST"
   CLI_STATUS="removed"
 fi
-# codeg-speech: voice input's engine, a directory of its own (the program and,
+# yoyocode-speech: voice input's engine, a directory of its own (the program and,
 # on Linux, the libraries it loads from there), when the release ships it.
 # Replaced whole, since the engine loads every backend library it finds
 # beside it and would load an old one too. Nothing is stopped for it: an
 # engine ends with the server that started it, and one still ending keeps the
 # files it has open.
-SPEECH_SRC="${TMP_DIR}/${ARTIFACT}/codeg-speech"
-SPEECH_DST="${INSTALL_DIR}/codeg-speech"
+SPEECH_SRC="${TMP_DIR}/${ARTIFACT}/yoyocode-speech"
+SPEECH_DST="${INSTALL_DIR}/yoyocode-speech"
 SPEECH_STATUS="absent"
 if [ -d "$SPEECH_SRC" ]; then
-  _speech_staged="${INSTALL_DIR}/.codeg-speech.new"
+  _speech_staged="${INSTALL_DIR}/.yoyocode-speech.new"
   priv_run rm -rf "$_speech_staged"
   priv_run cp -r "$SPEECH_SRC" "$_speech_staged"
-  priv_run chmod +x "$_speech_staged/codeg-speech"
+  priv_run chmod +x "$_speech_staged/yoyocode-speech"
   priv_run rm -rf "$SPEECH_DST"
   priv_run mv "$_speech_staged" "$SPEECH_DST"
   SPEECH_STATUS="installed"
@@ -737,7 +737,7 @@ case "$CLI_STATUS" in
   removed) echo "yoyo-cli    removed: this release has none" ;;
 esac
 if [ "$SPEECH_STATUS" = "installed" ]; then
-  echo "codeg-speech installed to ${SPEECH_DST}/"
+  echo "yoyocode-speech installed to ${SPEECH_DST}/"
 fi
 INSTALLED_VER=$("${INSTALL_DIR}/yoyocode-server" --version 2>/dev/null || echo "${TARGET_VER}")
 echo "Version: ${INSTALLED_VER}"

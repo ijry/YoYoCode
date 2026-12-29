@@ -1,7 +1,7 @@
 //! The speech engine of a server upgraded in place from a version older than
 //! voice input. Such a version's updater puts the files it knows in place and
 //! leaves the rest of the archive, so the new server comes up without its
-//! `codeg-speech/`. It then fetches the directory itself: the archive of the
+//! `yoyocode-speech/`. It then fetches the directory itself: the archive of the
 //! very version that runs, over the same signed path an update takes, and of
 //! it only that directory.
 
@@ -12,9 +12,10 @@ use tokio::sync::Mutex;
 
 use super::{install, version};
 use crate::app_error::AppCommandError;
+use crate::voice::engine::SPEECH_DIR;
 
 /// Fetch the engine in the background if an upgrade left it out. For
-/// `codeg-server` to call once at startup, with `AppState::system_op_lock`.
+/// `yoyocode-server` to call once at startup, with `AppState::system_op_lock`.
 ///
 /// Does nothing where the server was not upgraded in place: a server built
 /// here, or an image built without the engine, is meant to be as it is. When
@@ -48,7 +49,7 @@ async fn restore(dir: &Path, data_dir: &Path, lock: &Mutex<()>) -> Result<(), Ap
         &version::release_base(running),
         asset,
         running,
-        &data_dir.join(format!(".codeg-speech-{}", std::process::id())),
+        &data_dir.join(format!(".{SPEECH_DIR}-{}", std::process::id())),
         &|_, _, _| {},
     )
     .await?;
@@ -64,7 +65,7 @@ fn put_in_place(dir: &Path, bundle: &Path) -> Result<(), AppCommandError> {
     if install::has_speech_engine(dir) {
         return Ok(());
     }
-    let unpacked = bundle.join("codeg-speech");
+    let unpacked = bundle.join(SPEECH_DIR);
     if !install::has_speech_engine(&unpacked) {
         return Err(AppCommandError::not_found(
             "The release archive has no speech engine",
@@ -80,9 +81,9 @@ mod tests {
     use super::*;
 
     const PROGRAM: &str = if cfg!(windows) {
-        "codeg-speech.exe"
+        "yoyocode-speech.exe"
     } else {
-        "codeg-speech"
+        "yoyocode-speech"
     };
 
     fn write(dir: &Path, program: &str) {
@@ -94,19 +95,19 @@ mod tests {
     fn only_a_missing_engine_is_put_in_place() {
         let root = tempfile::tempdir().unwrap();
         let bundle = root.path().join("bundle");
-        let dir = root.path().join("bin").join("codeg-speech");
+        let dir = root.path().join("bin").join("yoyocode-speech");
 
         // An archive of a release without it.
         std::fs::create_dir_all(&bundle).unwrap();
         assert!(put_in_place(&dir, &bundle).is_err());
         assert!(!dir.exists());
 
-        write(&bundle.join("codeg-speech"), "fetched");
+        write(&bundle.join("yoyocode-speech"), "fetched");
         // An empty file is none, and nothing to keep a backup of.
         write(&dir, "");
         put_in_place(&dir, &bundle).unwrap();
         assert_eq!(std::fs::read(dir.join(PROGRAM)).unwrap(), b"fetched");
-        assert!(!root.path().join("bin").join("codeg-speech.bak").exists());
+        assert!(!root.path().join("bin").join("yoyocode-speech.bak").exists());
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
