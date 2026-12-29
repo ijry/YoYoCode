@@ -102,7 +102,8 @@ use crate::computer::targets::{
     SharedScreen, SharedWindow, Staleness, TargetTable, WindowIdentity, SCREEN_TARGET_ID,
 };
 use crate::computer::types::{
-    ActDelivery, ActReport, AgentAppRef, AgentAppSummary, AgentScreen, ComputerActRequest, Rect,
+    ActDelivery, ActReport, AgentAppRef, AgentAppSummary, AgentScreen, AgentWindowSummary,
+    ComputerActRequest, Rect,
     VerifyOutcome, VerifyRequest, WindowCapture, WindowSnapshot, MAX_HOLD_MS, MAX_KEY_REPEAT,
 };
 use crate::web::event_bridge::{EventEmitter, WebEventBroadcaster};
@@ -1339,6 +1340,34 @@ impl ComputerService {
         }
     }
 
+    /// Refresh the authoritative window table for an agent. A screen share
+    /// is applied by `TargetTable::observe` to newly discovered windows, so
+    /// this single path keeps list, launch refresh, and state events aligned.
+    async fn observe_agent_windows(
+        &self,
+        pid: Option<u32>,
+        stop: u64,
+        config: &ComputerToolsConfig,
+    ) -> Result<Vec<AgentWindowSummary>, Refusal> {
+        let blocklist = blocklist_of(config);
+        let windows = self
+            .backend
+            .list_windows(pid)
+            .await
+            .map_err(|e| self.backend_read_refusal(None, e, stop))?;
+        self.sweep().await;
+        if self.stopped_since(stop) {
+            return Err(stopped());
+        }
+        let (entries, ended) = self.targets.observe(&windows, pid);
+        self.announce(&ended);
+        Ok(entries
+            .iter()
+            .filter(|e| e.worth_listing())
+            .map(|e| e.agent_summary(&self.me, &blocklist))
+            .collect())
+    }
+
     pub async fn agent_list_windows(&self, pid: Option<u32>) -> ComputerWindowsOutcome {
         let _turn = self.turn.lock().await;
         let stop = self.stop_count();
@@ -1346,39 +1375,19 @@ impl ComputerService {
             Ok(config) => config,
             Err(r) => return ComputerWindowsOutcome::refused(r.slug, r.note),
         };
-        let blocklist = blocklist_of(&config);
-        let listed = self.backend.list_windows(pid).await;
-        // Grants that have already ended by the rules as they are now must
-        // not show — neither as a level nor as a title.
-        self.sweep().await;
-        // A Stop that came while the helper was listing, or since, cuts this
-        // off too; nothing below waits on anything.
-        if self.stopped_since(stop) {
-            return ComputerWindowsOutcome::refused(ERROR_STOPPED, STOPPED_NOTE);
-        }
-        match listed {
-            Ok(windows) => {
-                let (entries, ended) = self.targets.observe(&windows, pid);
-                self.announce(&ended);
-                ComputerWindowsOutcome {
-                    windows: entries
-                        .iter()
-                        .filter(|e| e.worth_listing())
-                        .map(|e| e.agent_summary(&self.me, &blocklist))
-                        .collect(),
-                    screen: self.targets.shared_screen().map(|screen| AgentScreen {
-                        target_id: SCREEN_TARGET_ID.to_string(),
-                        level: screen.level,
-                    }),
-                    input: Some(config.input_policy()),
-                    error: None,
-                    note: None,
-                }
-            }
-            Err(e) => {
-                let r = self.backend_read_refusal(None, e, stop);
-                ComputerWindowsOutcome::refused(r.slug, r.note)
-            }
+        let windows = match self.observe_agent_windows(pid, stop, &config).await {
+            Ok(windows) => windows,
+            Err(r) => return ComputerWindowsOutcome::refused(r.slug, r.note),
+        };
+        ComputerWindowsOutcome {
+            windows,
+            screen: self.targets.shared_screen().map(|screen| AgentScreen {
+                target_id: SCREEN_TARGET_ID.to_string(),
+                level: screen.level,
+            }),
+            input: Some(config.input_policy()),
+            error: None,
+            note: None,
         }
     }
 
@@ -1921,12 +1930,21 @@ impl ComputerService {
         match self.backend.launch_app(found, stop).await {
             Ok(raw) => {
                 self.record_app(&raw.name, ComputerAction::Launch, ActivityOutcome::Done);
+                let pid = raw.pid.unwrap_or(0);
+                let windows = if pid == 0 {
+                    Vec::new()
+                } else {
+                    self.observe_agent_windows(Some(pid), stop, &config)
+                        .await
+                        .unwrap_or_default()
+                };
                 ComputerLaunchOutcome {
                     app: Some(AgentAppRef {
                         key,
                         name: raw.name,
-                        pid: raw.pid.unwrap_or(0),
+                        pid,
                     }),
+                    windows,
                     error: None,
                     note: Some(LAUNCHED_NOTE.to_string()),
                 }

@@ -3510,6 +3510,16 @@ mod tests {
         assert_eq!(granted.len(), 1);
         assert_eq!(granted[0].target_id, listed[4].target_id);
         assert_eq!(table.shared().len(), 3);
+        let new_window = table.get(&listed[4].target_id).unwrap();
+        let new_grant = new_window.grant.as_ref().unwrap();
+        assert_eq!(new_grant.scope, GrantScope::Screen);
+        assert_eq!(new_grant.level, GrantLevel::Read);
+        assert!(table
+            .shared()
+            .iter()
+            .find(|window| window.target_id == listed[4].target_id)
+            .is_some_and(|window| window.whole_screen && !window.whole_app));
+        assert_eq!(table.get(&listed[2].target_id).unwrap().grant, None);
 
         // The same sharing at another level keeps what its windows read.
         let epoch = table.get(&ids[0]).unwrap().epoch;
