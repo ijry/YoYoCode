@@ -100,6 +100,8 @@
 ; AffinityMask, BasePriority, UniqueProcessId, InheritedFromUniqueProcessId.
 !define CODEG_PROCESS_BASIC_INFORMATION "i, p, p, i, p, p"
 !define CODEG_PROCESS_BASIC_INFORMATION_SIZE 24
+; The executable name used by pre-YoYoCode installations.
+!define CODEG_LEGACY_MAINBINARYNAME "codeg"
 
 ; Ends the processes that process $3 started, $4 (this installer) aside.
 ; The snapshot is a moment old, and the id it gives may belong to another
@@ -231,6 +233,7 @@
   ; copy left (see CODEG_RESTORE_APP).
   ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
     Delete "$INSTDIR\${MAINBINARYNAME}.exe.*.old"
+    Delete "$INSTDIR\${CODEG_LEGACY_MAINBINARYNAME}.exe.*.old"
   ${EndIf}
   Delete "$INSTDIR\yoyocode-mcp.exe.*.old"
   Delete "$INSTDIR\yoyocode-computer-helper.exe.*.old"
@@ -256,6 +259,7 @@
       ${DoWhile} $2 <> 0
         System::Call '*$1(i, i, i .r3, p, i, i, i, i, i, &w260 .r6)'
         ${If} $6 == "${MAINBINARYNAME}.exe"
+        ${OrIf} $6 == "${CODEG_LEGACY_MAINBINARYNAME}.exe"
           System::Call 'kernel32::ProcessIdToSessionId(i r3, *i .r7) i .r8'
           ${If} $8 <> 0
           ${AndIf} $7 = $5
@@ -263,7 +267,13 @@
             ${If} $6 P<> 0
               System::Call 'kernel32::QueryFullProcessImageNameW(p r6, i 0, w .r7, *i ${NSIS_MAX_STRLEN}) i .r8'
               ${If} $8 <> 0
-              ${AndIf} $7 == "$INSTDIR\${MAINBINARYNAME}.exe"
+              StrCpy $CodegAppMatch 0
+              ${If} $7 == "$INSTDIR\${MAINBINARYNAME}.exe"
+                StrCpy $CodegAppMatch 1
+              ${ElseIf} $7 == "$INSTDIR\${CODEG_LEGACY_MAINBINARYNAME}.exe"
+                StrCpy $CodegAppMatch 1
+              ${EndIf}
+              ${If} $CodegAppMatch = 1
                 ; What is left of the 15 seconds.
                 System::Call 'kernel32::GetTickCount() i .r8'
                 IntOp $8 $8 - $9
@@ -276,6 +286,7 @@
                   System::Call 'kernel32::TerminateProcess(p r6, i 1)'
                   System::Call 'kernel32::WaitForSingleObject(p r6, i 5000)'
                 ${EndIf}
+              ${EndIf}
               ${EndIf}
               System::Call 'kernel32::CloseHandle(p r6)'
             ${EndIf}
@@ -308,6 +319,7 @@
 ; codeg.exe, and where CODEG_CLEAR_APP_FOR_CHECK moved it, if it did.
 Var CodegApp
 Var CodegAppAside
+Var CodegAppMatch
 
 ; In an update, right before Tauri's check: until Restart Manager finds
 ; nothing using codeg.exe, 100 retries, 100 ms apart. Then codeg.exe is
@@ -396,9 +408,19 @@ FunctionEnd
   ${EndIf}
 !macroend
 
+!macro CODEG_REMOVE_LEGACY_APP
+  ; Once the new main binary is present, remove the old desktop executable.
+  ; If an old process is still running, move it aside first so the install can
+  ; finish; the aside is cleaned on this or the next install.
+  ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+    !insertmacro CODEG_MOVE_ASIDE_IF_IN_USE "${CODEG_LEGACY_MAINBINARYNAME}.exe"
+    Delete "$INSTDIR\${CODEG_LEGACY_MAINBINARYNAME}.exe"
+  ${EndIf}
+!macroend
 !macro NSIS_HOOK_POSTINSTALL
   ; codeg.exe's own write can fail and be skipped.
   !insertmacro CODEG_RESTORE_APP
+  !insertmacro CODEG_REMOVE_LEGACY_APP
   CreateDirectory "$INSTDIR\bin"
   !insertmacro CODEG_MOVE_ASIDE_IF_IN_USE "bin\yoyo-cli.exe"
   ClearErrors
@@ -416,6 +438,7 @@ FunctionEnd
 
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro CODEG_STOP_SIDECARS
+  !insertmacro CODEG_REMOVE_LEGACY_APP
   !insertmacro CODEG_DELETE_ASIDE
 !macroend
 
@@ -443,3 +466,5 @@ FunctionEnd
 ; plain uninstall. Leaving a stale Run value behind after an uninstall is
 ; cosmetic (Windows ignores an entry whose target is gone), so it wins over
 ; losing the user's setting on upgrade.
+
+\n

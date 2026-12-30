@@ -172,9 +172,9 @@ resolve_priv() {
   return 1
 }
 
-# Whether $1 belongs to the codeg desktop app: installed by its deb/rpm package,
-# or inside a codeg.app bundle (a symlink the user made into one counts, by the
-# file it resolves to). Such a file is never removed or overwritten here, only
+# Whether $1 belongs to the YoYoCode desktop app: installed by its deb/rpm package,
+# or inside a YoYoCode.app (or legacy codeg.app) bundle. A symlink into one counts
+# by the file it resolves to. Such a file is never removed or overwritten here, only
 # reported: the desktop's `yoyocode-mcp` and `yoyo-cli` are its own, and
 # deleting them would break the desktop app — `/usr/bin/yoyocode-mcp` from the deb
 # included, which an install dir later on PATH than /usr/bin used to remove.
@@ -182,7 +182,7 @@ is_desktop_file() {
   local real
   real="$(canon_path "$1")"
   case "$real" in
-    */codeg.app/Contents/MacOS/*) return 0 ;;
+    */YoYoCode.app/Contents/MacOS/*|*/codeg.app/Contents/MacOS/*) return 0 ;;
   esac
   if command -v dpkg >/dev/null 2>&1 && dpkg -S "$real" >/dev/null 2>&1; then
     return 0
@@ -191,7 +191,7 @@ is_desktop_file() {
     return 0
   fi
   # What the desktop app writes for its own terminals and agents, in
-  # `<data dir>/cli/bin/` — first on PATH in a codeg terminal: a shim with its
+  # `<data dir>/cli/bin/` — first on PATH in a YoYoCode terminal: a shim with its
   # marker as the second line, or an AppImage's copy, told by the SHA-256 the
   # app recorded beside it.
   if [ "$(sed -n '2{p;q;}' "$real" 2>/dev/null)" = "$DESKTOP_SHIM_MARKER" ]; then
@@ -612,8 +612,8 @@ fi
 # yoyo-cli: the command-line client (`yoyo-cli run …`), installed when the
 # release ships it. Renamed over the target like the helper: a CLI still
 # running keeps its file (no `text file busy`), and a symlink at the target is
-# replaced rather than written through — `cp` onto the link a desktop user
-# made into `codeg.app` would overwrite the app's own binary. A target that IS
+# replaced rather than written through — `cp` onto a link into `YoYoCode.app`
+# or legacy `codeg.app` would overwrite the app's own binary. A target that IS
 # the desktop app's (that link, or the deb's) is left alone: it is the same
 # program, and the user chose it.
 CLI_DST="${INSTALL_DIR}/yoyo-cli"

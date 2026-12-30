@@ -149,6 +149,42 @@ test("desktop identity writes the full PLUS version by default so updaters see i
   )
 })
 
+test("desktop identity names the YoYoCode main executable and keeps a legacy migration hook", (t) => {
+  const dir = identityFixture(t)
+  run(
+    process.execPath,
+    ["scripts/apply-plus-identity.mjs", "--iteration", "1"],
+    dir
+  )
+  const conf = JSON.parse(
+    readFileSync(join(dir, "src-tauri/tauri.conf.json"), "utf8")
+  )
+  assert.equal(conf.productName, "YoYoCode")
+  assert.equal(conf.mainBinaryName, "YoYoCode")
+  assert.deepEqual(conf.plugins.updater.endpoints, [
+    "https://github.com/ijry/YoYoCode/releases/latest/download/latest.json",
+  ])
+  assert.equal(
+    conf.plugins.updater.pubkey,
+    "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEY5OTQ5NzFCOUM0RjA1NjIKUldSaUJVK2NHNWVVK1RSVnNpK2Q4am0zS1B3cnR1Sy91Mzd4UVl3OTJzTzhlSVM0VElaSk0wL04K"
+  )
+
+  const hook = readFileSync(
+    join(root, "src-tauri/windows/installer-hooks.nsh"),
+    "utf8"
+  )
+  assert.match(hook, /CODEG_LEGACY_MAINBINARYNAME/)
+  assert.match(hook, /codeg\.exe/)
+  assert.match(hook, /CODEG_REMOVE_LEGACY_APP/)
+
+  const installer = readFileSync(join(root, "install.ps1"), "utf8")
+  assert.match(installer, /YoYoCode\.exe/)
+  assert.match(installer, /codeg\.exe/)
+
+  const unixInstaller = readFileSync(join(root, "install.sh"), "utf8")
+  assert.match(unixInstaller, /\*\/YoYoCode\.app\/Contents\/MacOS\/\*/)
+  assert.match(unixInstaller, /\*\/codeg\.app\/Contents\/MacOS\/\*/)
+})
 test("safe mode remains an explicit escape hatch back to a pure three-part version", (t) => {
   const dir = identityFixture(t)
   run(

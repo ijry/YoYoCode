@@ -179,8 +179,9 @@ pub(super) fn replace_speech_dir(target: &Path, new_src: &Path) -> Result<(), Ap
 /// Whether the update may put the bundle's `yoyo-cli` at `target`: when
 /// nothing is there, or a file — what `install.sh` and the Docker image put
 /// there. A symlink stays: it is the desktop app's command (a `yoyo-cli`
-/// linked into `codeg.app`, which `install.sh` leaves alone too) or one the
-/// user made, and replacing it would take away the program they chose.
+/// linked into `YoYoCode.app` (or legacy `codeg.app`), which `install.sh`
+/// leaves alone too) or one the user made, and replacing it would take away the
+/// program they chose.
 fn cli_is_ours_to_replace(target: &Path) -> bool {
     !std::fs::symlink_metadata(target).is_ok_and(|meta| meta.file_type().is_symlink())
 }
@@ -3311,16 +3312,18 @@ mod tests {
     #[test]
     fn a_linked_cli_is_left_alone() {
         let dir = tempfile::tempdir().unwrap();
-        let app = dir.path().join("codeg.app/Contents/MacOS");
-        std::fs::create_dir_all(&app).unwrap();
-        std::fs::write(app.join("yoyo-cli"), b"desktop").unwrap();
-        let target = dir.path().join("yoyo-cli");
-        std::os::unix::fs::symlink(app.join("yoyo-cli"), &target).unwrap();
-        assert!(!cli_is_ours_to_replace(&target));
+        for bundle in ["YoYoCode.app", "codeg.app"] {
+            let app = dir.path().join(bundle).join("Contents/MacOS");
+            std::fs::create_dir_all(&app).unwrap();
+            std::fs::write(app.join("yoyo-cli"), b"desktop").unwrap();
+            let target = dir.path().join(format!("{bundle}.yoyo-cli"));
+            std::os::unix::fs::symlink(app.join("yoyo-cli"), &target).unwrap();
+            assert!(!cli_is_ours_to_replace(&target), "{bundle}");
 
-        // A dangling link is someone's choice all the same.
-        std::fs::remove_file(app.join("yoyo-cli")).unwrap();
-        assert!(!cli_is_ours_to_replace(&target));
+            // A dangling link is someone's choice all the same.
+            std::fs::remove_file(app.join("yoyo-cli")).unwrap();
+            assert!(!cli_is_ours_to_replace(&target), "{bundle}");
+        }
     }
 
     #[cfg(unix)]

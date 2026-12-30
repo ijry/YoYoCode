@@ -206,6 +206,7 @@ function main() {
   }
 
   conf.productName = PLUS_PRODUCT_NAME
+  conf.mainBinaryName = PLUS_PRODUCT_NAME
   conf.identifier = PLUS_IDENTIFIER
   conf.version = injectedVersion
   conf.plugins = conf.plugins || {}

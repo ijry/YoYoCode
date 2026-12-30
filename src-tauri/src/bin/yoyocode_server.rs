@@ -1140,11 +1140,19 @@ fn has_desktop_session() -> bool {
     }
 }
 
-/// Whether `exe` sits beside the desktop app's `codeg.exe`.
+/// Main executable names accepted for a desktop installation. `codeg.exe`
+/// remains during the one-time migration from older YoYoCode releases.
+#[cfg(any(windows, test))]
+const DESKTOP_MAIN_EXECUTABLES: [&str; 2] = ["YoYoCode.exe", "codeg.exe"];
+
+/// Whether `exe` sits beside the desktop app's main executable.
 #[cfg(any(windows, test))]
 fn beside_the_desktop_app(exe: &std::path::Path) -> bool {
-    exe.parent()
-        .is_some_and(|dir| dir.join("codeg.exe").is_file())
+    exe.parent().is_some_and(|dir| {
+        DESKTOP_MAIN_EXECUTABLES
+            .iter()
+            .any(|name| dir.join(name).is_file())
+    })
 }
 
 fn default_data_dir() -> PathBuf {
@@ -1167,6 +1175,9 @@ mod tests {
         std::fs::write(dir.path().join("yoyocode-mcp.exe"), b"").unwrap();
         std::fs::create_dir(dir.path().join("codeg")).unwrap();
         assert!(!beside_the_desktop_app(&exe));
+        std::fs::write(dir.path().join("YoYoCode.exe"), b"").unwrap();
+        assert!(beside_the_desktop_app(&exe));
+        std::fs::remove_file(dir.path().join("YoYoCode.exe")).unwrap();
         std::fs::write(dir.path().join("codeg.exe"), b"").unwrap();
         assert!(beside_the_desktop_app(&exe));
     }

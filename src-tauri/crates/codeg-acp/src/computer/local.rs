@@ -138,7 +138,7 @@ pub fn helper_file_name() -> &'static str {
 }
 
 /// The helper that shipped with the running executable: inside
-/// [`HELPER_APP`] when codeg runs from an app bundle on macOS, next to it
+/// [`HELPER_APP`] when YoYoCode runs from an app bundle on macOS, next to it
 /// otherwise — the install directory, or `target/<profile>/` in development
 /// (the build copies it there). Deliberately no `PATH` lookup: a helper found
 /// somewhere else is not the one that shipped. A debug build also honours
@@ -159,7 +159,7 @@ pub fn locate_helper_binary() -> Option<PathBuf> {
     candidate.is_file().then_some(candidate)
 }
 
-/// Where the helper of a codeg running as `exe` is, on macOS (`mac`) or
+/// Where the helper of YoYoCode running as `exe` is, on macOS (`mac`) or
 /// elsewhere.
 fn helper_for(exe: &Path, mac: bool) -> Option<PathBuf> {
     let dir = exe.parent()?;
@@ -1686,6 +1686,14 @@ mod tests {
         assert_eq!(
             helper_for(bundled, false).unwrap(),
             Path::new("/Applications/codeg.app/Contents/MacOS").join(name)
+        );
+        let yoyocode = Path::new("/Applications/YoYoCode.app/Contents/MacOS/YoYoCode");
+        assert_eq!(
+            helper_for(yoyocode, true).unwrap(),
+            Path::new("/Applications/YoYoCode.app/Contents/Helpers")
+                .join(HELPER_APP)
+                .join("Contents/MacOS")
+                .join(name)
         );
         for unbundled in [
             "/src/codeg/src-tauri/target/debug/codeg",

@@ -31,11 +31,10 @@ pub const CODEG_BUNDLE_ID: &str = "net.lingyun.yoyocode";
 /// An upstream Codeg installation running alongside YoYoCode is also protected.
 const UPSTREAM_CODEG_BUNDLE_ID: &str = "app.codeg";
 
-/// The file names codeg's executable goes by, matched on any process's path
-/// for the same reason, where an application has no bundle identifier to
-/// know it by: on Windows, a development build next to the installed one is
-/// otherwise just another executable.
-pub const CODEG_EXECUTABLES: &[&str] = &["codeg.exe", "codeg"];
+/// The current and legacy file names the YoYoCode executable goes by, matched
+/// on any process's path where there is no bundle identifier: on Windows, a
+/// development build next to the installed one is otherwise just another app.
+pub const CODEG_EXECUTABLES: &[&str] = &["YoYoCode.exe", "YoYoCode", "codeg.exe", "codeg"];
 
 /// A grant in force on one window.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -829,6 +828,8 @@ mod tests {
                 Some(r"C:\Users\me\codeg\src-tauri\target\debug\codeg.exe"),
             ),
             app(400, None, Some(r"C:\Program Files\codeg\CODEG.EXE")),
+            app(400, None, Some(r"C:\Program Files\YoYoCode\YoYoCode.exe")),
+            app(400, None, Some("/Applications/YoYoCode.app/Contents/MacOS/YoYoCode")),
             app(400, None, Some("/usr/bin/codeg")),
         ] {
             assert_eq!(

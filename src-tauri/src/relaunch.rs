@@ -179,6 +179,12 @@ mod tests {
         );
         assert_eq!(
             app_bundle(Path::new(
+                "/Applications/YoYoCode.app/Contents/MacOS/YoYoCode"
+            )),
+            Some(Path::new("/Applications/YoYoCode.app"))
+        );
+        assert_eq!(
+            app_bundle(Path::new(
                 "/Users/me/Apps/Codeg Beta.APP/Contents/MacOS/codeg"
             )),
             Some(Path::new("/Users/me/Apps/Codeg Beta.APP"))

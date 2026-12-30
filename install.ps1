@@ -16,7 +16,7 @@ $Repo = "ijry/YoYoCode"
 $Artifact = "yoyocode-server-windows-x64"
 
 # Where the server goes when no -InstallDir is given. Not
-# $env:LOCALAPPDATA\codeg: the codeg desktop app installs itself there for
+# $env:LOCALAPPDATA\codeg: the YoYoCode desktop app installs itself there for
 # one user, and it ships yoyocode-mcp.exe, yoyocode-computer-helper.exe and web\
 # of its own, which each installer would replace with its own. Earlier
 # versions of this script installed the server there all the same. A server
@@ -25,10 +25,33 @@ $Artifact = "yoyocode-server-windows-x64"
 $DefaultDir = Join-Path $env:LOCALAPPDATA "yoyocode-server"
 $LegacyDir = Join-Path $env:LOCALAPPDATA "codeg"
 $MoveFrom = ""
+$DesktopMainNames = @("YoYoCode.exe", "codeg.exe")
+function Test-DesktopMain([string]$Dir) {
+    foreach ($name in $DesktopMainNames) {
+        if (Test-Path -LiteralPath (Join-Path $Dir $name) -PathType Leaf) {
+            return $true
+        }
+    }
+    return $false
+}
+# A desktop app folder's bin\ is the desktop's too: it holds the copy of its
+# yoyo-cli.exe that goes on PATH.
+function Test-DesktopBinDir([string]$Dir) {
+    try {
+        $Dir = $Dir.TrimEnd('\', '/')
+        if (-not $Dir -or (Split-Path -Leaf $Dir) -ne "bin") { return $false }
+        $parent = Split-Path -Parent $Dir
+        return [bool]($parent -and (Test-DesktopMain $parent))
+    } catch {
+        # A PATH entry no path command can read is no desktop app's.
+        return $false
+    }
+}
+
 if (-not $InstallDir) {
     $InstallDir = $DefaultDir
     if (Test-Path -LiteralPath (Join-Path $LegacyDir "yoyocode-server.exe") -PathType Leaf) {
-        if (Test-Path -LiteralPath (Join-Path $LegacyDir "codeg.exe") -PathType Leaf) {
+        if (Test-DesktopMain $LegacyDir) {
             $MoveFrom = $LegacyDir
         } else {
             $InstallDir = $LegacyDir
@@ -39,25 +62,12 @@ if (-not $InstallDir) {
 # relative path — not from the process's directory, which .NET's path
 # functions use and which PowerShell does not move.
 $InstallDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallDir)
-# A desktop app folder's bin\ is the desktop's too: it holds the copy of its
-# yoyo-cli.exe that goes on PATH.
-function Test-DesktopBinDir([string]$Dir) {
-    try {
-        $Dir = $Dir.TrimEnd('\', '/')
-        if (-not $Dir -or (Split-Path -Leaf $Dir) -ne "bin") { return $false }
-        $parent = Split-Path -Parent $Dir
-        return [bool]($parent -and (Test-Path -LiteralPath (Join-Path $parent "codeg.exe") -PathType Leaf))
-    } catch {
-        # A PATH entry no path command can read is no desktop app's.
-        return $false
-    }
-}
-if (Test-Path -LiteralPath (Join-Path $InstallDir "codeg.exe") -PathType Leaf) {
-    Write-Error "$InstallDir holds the codeg desktop app, whose yoyocode-mcp.exe, yoyocode-computer-helper.exe, yoyo-cli.exe and web\ the server's would replace. Install yoyocode-server in a folder of its own (by default $DefaultDir)."
+if (Test-DesktopMain $InstallDir) {
+    Write-Error "$InstallDir holds the YoYoCode desktop app, whose yoyocode-mcp.exe, yoyocode-computer-helper.exe, yoyo-cli.exe and web\ the server's would replace. Install yoyocode-server in a folder of its own (by default $DefaultDir)."
     exit 1
 }
 if (Test-DesktopBinDir $InstallDir) {
-    Write-Error "$InstallDir is the codeg desktop app's bin\ folder, whose yoyo-cli.exe the server's would replace. Install yoyocode-server in a folder of its own (by default $DefaultDir)."
+    Write-Error "$InstallDir is the YoYoCode desktop app's bin\ folder, whose yoyo-cli.exe the server's would replace. Install yoyocode-server in a folder of its own (by default $DefaultDir)."
     exit 1
 }
 
@@ -178,7 +188,7 @@ foreach ($dir in $pathDirs) {
     # In the desktop app's folder only a yoyocode-server.exe is a server's
     # leftover: the yoyocode-mcp.exe and yoyo-cli.exe there are the desktop
     # app's own, and so is everything in its bin\ folder.
-    $desktopDir = Test-Path -LiteralPath (Join-Path $dir "codeg.exe") -PathType Leaf
+    $desktopDir = Test-DesktopMain $dir
     $desktopBin = Test-DesktopBinDir $dir
     foreach ($name in $ScannedBins) {
         foreach ($leaf in @("$name.exe", $name)) {
@@ -541,7 +551,7 @@ if ($Cleanup -and $PathConflicts.Count -gt 0) {
 
 if ($CliStatus -eq "installed" -and $DesktopShadows.Count -gt 0) {
     Write-Host ""
-    Write-Host "Kept (they belong to the codeg desktop app, and come before $InstallDir on PATH):"
+    Write-Host "Kept (they belong to the YoYoCode desktop app, and come before $InstallDir on PATH):"
     foreach ($c in $DesktopShadows) {
         Write-Host "  $c  (typing 'yoyo-cli' runs this one, the same program)"
     }
@@ -578,7 +588,7 @@ if ($MoveFrom) {
         Write-Host "Keeping $OldBin (-NoCleanup); remove it so 'yoyocode-server' runs the new install."
     }
     Write-Host ""
-    Write-Host "yoyocode-server moved from $MoveFrom to ${InstallDir}: the codeg desktop app is installed"
+    Write-Host "yoyocode-server moved from $MoveFrom to ${InstallDir}: the YoYoCode desktop app is installed"
     Write-Host "in $MoveFrom, and the two would keep replacing each other's files."
     Write-Host "If a service, scheduled task or shortcut starts $OldBin, or CODEG_STATIC_DIR"
     Write-Host "points to $MoveFrom\web, point it at $InstallDir instead."
