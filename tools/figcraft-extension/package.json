@@ -1,0 +1,21 @@
+{
+  "name": "@yoyocode/figcraft-extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sync-tools": "node scripts/sync-tools.mjs",
+    "build": "node scripts/build.mjs",
+    "build:figcraft": "node scripts/build.mjs --build-figcraft",
+    "validate": "node scripts/verify-package.mjs && codeg-cli extension validate dist",
+    "test": "vitest run --config vitest.config.ts",
+    "dev": "codeg-cli extension dev dist"
+  },
+  "devDependencies": {
+    "@spacering-net/codeg-extension": "^1.6.0",
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.28.2",
+    "typescript": "~5.8.3",
+    "vitest": "^4.1.12"
+  }
+}
