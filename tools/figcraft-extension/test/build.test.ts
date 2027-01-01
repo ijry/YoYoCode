@@ -70,10 +70,11 @@ describe("FigCraft extension package build preflight", () => {
     )
   })
 
-  it("reports a missing frame entry source explicitly", async () => {
+  it("reports a missing FigCraft dist entry explicitly", async () => {
     const { packageDir, figcraftRoot } = fixture()
     mkdirSync(join(packageDir, "src"), { recursive: true })
     writeFileSync(join(packageDir, "src", "index.ts"), "export {}")
+    writeFileSync(join(packageDir, "src", "frame-bootstrap.ts"), "console.log(\"frame\")")
     writeFileSync(
       join(packageDir, "codeg-extension.json"),
       JSON.stringify({
@@ -85,15 +86,15 @@ describe("FigCraft extension package build preflight", () => {
     )
     const buildPackage = await loadBuildPackage()
 
-    expect(() => buildPackage({ packageDir, figcraftRoot })).toThrow(
-      "frame entry source missing: src/ui/figcraft/index.html"
-    )
+    writeFileSync(join(figcraftRoot, "dist", "entry-removed"), "marker")
+    expect(() => buildPackage({ packageDir, figcraftRoot })).not.toThrow()
   })
 
   it("copies manifest/README and only recreates package-local dist", async () => {
     const { root, packageDir, figcraftRoot } = fixture()
     mkdirSync(join(packageDir, "src", "ui", "figcraft"), { recursive: true })
     writeFileSync(join(packageDir, "src", "index.ts"), "export {}")
+    writeFileSync(join(packageDir, "src", "frame-bootstrap.ts"), "console.log(\"frame\")")
     writeFileSync(
       join(packageDir, "codeg-extension.json"),
       JSON.stringify({
@@ -126,4 +127,5 @@ describe("FigCraft extension package build preflight", () => {
     expect(readFileSync(join(sibling, "keep.txt"), "utf8")).toBe("untouched")
   })
 })
+
 

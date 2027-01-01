@@ -9,7 +9,8 @@ import {
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { createRequire } from "node:module"
-import { spawnFileSync } from "node:child_process"
+import { spawnSync } from "node:child_process"
+import { adaptFigCraftUi } from "./adapt-figcraft-ui.mjs"
 
 const PACKAGE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const require = createRequire(import.meta.url)
@@ -47,10 +48,6 @@ function buildPackage(options = {}) {
   const manifest = readManifest(packageDir)
   const runtimeSource = join(packageDir, "src", "index.ts")
   requireFile(runtimeSource, "runtime entry source missing: src/index.ts")
-  for (const panel of manifest.contributes?.panels ?? []) {
-    if (panel.ui !== "frame" || typeof panel.entry !== "string") continue
-    requireFile(join(packageDir, "src", panel.entry), `frame entry source missing: src/${panel.entry}`)
-  }
   requireFile(join(root, "plugin.json"), "FigCraft plugin.json missing")
   requireFile(join(root, "dist"), "FigCraft dist missing")
 
@@ -62,16 +59,20 @@ function buildPackage(options = {}) {
     cpSync(join(packageDir, file), join(outDir, file))
   }
   buildRuntime(packageDir, outDir, runtimeSource)
-  for (const panel of manifest.contributes?.panels ?? []) {
-    if (panel.ui !== "frame" || typeof panel.entry !== "string") continue
-    const source = join(packageDir, "src", panel.entry)
-    const target = join(outDir, panel.entry)
-    mkdirSync(dirname(target), { recursive: true })
-    cpSync(source, target)
-  }
   const figcraftTarget = join(outDir, "ui", "figcraft")
   mkdirSync(figcraftTarget, { recursive: true })
   cpSync(join(root, "dist"), figcraftTarget, { recursive: true })
+  const esbuild = require("esbuild")
+  const frameBundle = esbuild.buildSync({
+    entryPoints: [join(packageDir, "src", "frame-bootstrap.ts")],
+    bundle: true,
+    platform: "browser",
+    format: "iife",
+    target: "es2020",
+    write: false,
+    logLevel: "silent",
+  }).outputFiles[0].text
+  adaptFigCraftUi({ sourceDir: figcraftTarget, destinationDir: figcraftTarget, bridgeScript: frameBundle })
   const files = []
   const walk = (dir, prefix = "") => {
     for (const entry of require("node:fs").readdirSync(dir, { withFileTypes: true })) {
@@ -90,9 +91,10 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import
   if (process.argv.includes("--build-figcraft")) {
     if (!root) throw new Error("FIGCRAFT_ROOT is required")
     const script = join(resolve(root), "scripts", "build-wasm.mjs")
-    spawnFileSync(process.execPath, [script], { cwd: resolve(root), stdio: "inherit" })
+    spawnSync(process.execPath, [script], { cwd: resolve(root), stdio: "inherit" })
   }
   buildPackage({ packageDir: PACKAGE_DIR, figcraftRoot: root })
 }
 
 export { buildPackage }
+

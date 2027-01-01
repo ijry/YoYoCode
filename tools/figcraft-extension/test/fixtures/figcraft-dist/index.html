@@ -1,0 +1,18 @@
+<!doctype html>
+<html>
+<head>
+<script>
+window.figcraftOtools = {
+  available: function () { return true; },
+  readHostFile: function () { return fetch("https://ardot.tencent.com/file/token"); },
+  openFiles: function () { return window.__TAURI_INTERNALS__.invoke("pick"); }
+};
+// <otools-mcp-bridge>
+window.__otoolsMcp = {
+  listTools: function () { return []; },
+  call: function () { return { content: [] }; }
+};
+</script>
+</head>
+<body><canvas id="figcraft_canvas"></canvas></body>
+</html>
