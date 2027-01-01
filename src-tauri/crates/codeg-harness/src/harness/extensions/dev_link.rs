@@ -781,9 +781,12 @@ pub fn checked_folder(path: &Path) -> Result<PathBuf, InstallError> {
             message: format!("{} is not an absolute path", path.display()),
         });
     }
-    let folder = std::fs::canonicalize(path).map_err(|error| InstallError::InvalidRequest {
-        message: format!("{} cannot be used: {error}", path.display()),
-    })?;
+    let folder =
+        crate::paths::simplify_verbatim_path(&std::fs::canonicalize(path).map_err(|error| {
+            InstallError::InvalidRequest {
+                message: format!("{} cannot be used: {error}", path.display()),
+            }
+        })?);
     if !folder.is_dir() {
         return Err(InstallError::InvalidRequest {
             message: format!("{} is not a directory", path.display()),
@@ -1167,6 +1170,18 @@ mod tests {
 
     fn ctx_id() -> ExtensionId {
         id("acme.board")
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn checked_folder_drops_windows_verbatim_prefix() {
+        let kit = Kit::new().await;
+        let folder = checked_folder(&kit.root).expect("canonical folder");
+        assert!(
+            !folder.to_string_lossy().starts_with(r"\\?\"),
+            "dev links must pass plain Windows paths to Node: {}",
+            folder.display()
+        );
     }
 
     #[tokio::test]
