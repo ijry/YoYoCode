@@ -12,6 +12,7 @@ type Manifest = {
   format?: number
   id?: string
   version?: string
+  codeg?: string
   api?: number
   runtime?: { node?: string; main?: string }
   contributes?: {
@@ -35,6 +36,7 @@ describe("FigCraft extension manifest", () => {
       format: 1,
       id: "yoyocode.figcraft",
       version: "0.1.0",
+      codeg: ">=0.60.0",
       api: 1,
       runtime: { node: ">=20", main: "dist/index.js" },
     })
@@ -63,3 +65,4 @@ describe("FigCraft extension manifest", () => {
     expect(manifest.contributes?.mcp ?? []).toEqual([])
   })
 })
+

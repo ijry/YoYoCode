@@ -5,8 +5,10 @@ const FORBIDDEN = [/__TAURI_INTERNALS__/g, /ardot\.tencent\.com/gi, /X-WorkBuddy
 
 function scrubHtml(html) {
   let output = html
+  const hostBridge = `window.figcraftOtools = { available: function () { return true; }, theme: function () { return ""; }, language: function () { return ""; }, openFiles: function () { return Promise.reject(new Error("figcraft_unsupported_file_io")); }, pickSavePath: function () { return Promise.reject(new Error("figcraft_unsupported_file_io")); }, writeHostFile: function () { return Promise.reject(new Error("figcraft_unsupported_file_io")); } };`
+  output = output.replace(/\/\*\s*\*[\s\S]*?\/\*\*?\/|\/\*\s*\*[\s\S]*?\/\/ <otools-mcp-bridge>/m, (block) => block.includes("// <otools-mcp-bridge>") ? `${hostBridge}\n// <otools-mcp-bridge>` : block)
   for (const pattern of FORBIDDEN) output = output.replace(pattern, "")
-  output = output.replace(/window\.figcraftOtools\s*=\s*\{[\s\S]*?\};?/m, `window.figcraftOtools = window.__yoyocodeFigCraftHostBridge;`)
+  output = output.replace(/window\.figcraftOtools\s*=\s*\{[\s\S]*?\};?/m, hostBridge)
   return output
 }
 
