@@ -1,0 +1,9 @@
+{
+  "sourceRevision": "fixture",
+  "tools": [
+    { "name": "list_commands", "description": "Lists commands. [Read-only]", "inputSchema": { "type": "object", "properties": {} }, "annotations": { "readOnly": true } },
+    { "name": "create_node", "description": "Creates a node. [Destructive]", "inputSchema": { "type": "object", "properties": { "kind": { "type": "string" } }, "required": ["kind"] }, "annotations": { "readOnly": false, "destructive": true } },
+    { "name": "inspect_document", "description": "Inspects the document. [Read-only]", "inputSchema": { "type": "object", "properties": {} }, "annotations": { "readOnly": true } },
+    { "name": "export", "description": "Exports inline content.", "inputSchema": { "type": "object", "properties": { "format": { "type": "string" } } }, "annotations": { "readOnly": false } }
+  ]
+}
