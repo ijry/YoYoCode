@@ -4,6 +4,10 @@ import { describe, expect, it } from "vitest"
 
 const root = resolve(import.meta.dirname, "..")
 
+function readJson<T>(path: string): T {
+  return JSON.parse(readFileSync(resolve(root, path), "utf8")) as T
+}
+
 type Manifest = {
   format?: number
   id?: string
@@ -11,6 +15,7 @@ type Manifest = {
   api?: number
   runtime?: { node?: string; main?: string }
   contributes?: {
+    tools?: Array<{ id?: string; input?: { type?: string } }>
     panels?: Array<{
       id?: string
       placements?: string[]
@@ -22,15 +27,11 @@ type Manifest = {
   }
 }
 
-function readManifest(): Manifest {
-  return JSON.parse(
-    readFileSync(resolve(root, "codeg-extension.json"), "utf8")
-  ) as Manifest
-}
-
 describe("FigCraft extension manifest", () => {
+  const manifest = readJson<Manifest>("codeg-extension.json")
+
   it("declares the fixed package identity and runtime", () => {
-    expect(readManifest()).toMatchObject({
+    expect(manifest).toMatchObject({
       format: 1,
       id: "yoyocode.figcraft",
       version: "0.1.0",
@@ -40,7 +41,7 @@ describe("FigCraft extension manifest", () => {
   })
 
   it("declares one FigCraft frame for workspace and page", () => {
-    expect(readManifest().contributes?.panels).toEqual([
+    expect(manifest.contributes?.panels).toEqual([
       expect.objectContaining({
         id: "figcraft",
         placements: ["workspace", "page"],
@@ -51,7 +52,14 @@ describe("FigCraft extension manifest", () => {
     ])
   })
 
+  it("declares the 18 unique OTools allowlisted object-schema tools", () => {
+    const tools = manifest.contributes?.tools ?? []
+    expect(tools).toHaveLength(18)
+    expect(new Set(tools.map((tool) => tool.id)).size).toBe(18)
+    expect(tools.every((tool) => tool.input?.type === "object")).toBe(true)
+  })
+
   it("does not declare an independent MCP server", () => {
-    expect(readManifest().contributes?.mcp ?? []).toEqual([])
+    expect(manifest.contributes?.mcp ?? []).toEqual([])
   })
 })

@@ -77,12 +77,12 @@ The generated FigCraft UI is staged during `npm run build` and is not hand-edite
 - Create: `tools/figcraft-extension/README.md`
 - Create: `tools/figcraft-extension/codeg-extension.json`
 - Create: `tools/figcraft-extension/scripts/build.mjs`
-- Test: `tools/figcraft-extension/test/manifest.test.ts`
+- Test: `tools/figcraft-extension/test/manifest.test.ts`\n- Test: `tools/figcraft-extension/test/build.test.ts`
 
 **Interfaces:**
 - The manifest declares `runtime.main: "dist/index.js"`, panel `figcraft`, panel entry `ui/figcraft/index.html`, and no `contributes.mcp` entry.
 - `package.json` pins `@spacering-net/codeg-extension` to `^1.6.0`, uses Node 20-compatible TypeScript/esbuild/Vitest tooling, and exposes `sync-tools`, `build`, `validate`, `test`, and `dev` scripts.
-- `scripts/build.mjs` exports `buildPackage(options)` for tests and accepts `FIGCRAFT_ROOT` through the process environment in normal use.
+- `scripts/build.mjs` exports `buildPackage(options)` for tests and accepts `FIGCRAFT_ROOT` through the process environment in normal use. The package-local Vitest config is `vitest.config.ts` so root workspace test globs cannot shadow package tests.
 
 - [ ] **Step 1: Write the failing manifest tests**
 
@@ -149,13 +149,13 @@ The generated FigCraft UI is staged during `npm run build` and is not hand-edite
 
   Implement `scripts/sync-tools.mjs` as follows:
   1. read `FIGCRAFT_ROOT/plugin.json` and validate `mcp.expose` and `mcp.annotations`;
-  2. when `--figcraft-root` is used, create a temporary Rust helper whose path dependency is `FIGCRAFT_ROOT/upstream/crates/mcp`, call `figcraft_mcp::tool_definitions()`, and parse its JSON stdout;
+  2. when `--figcraft-root` is used, read upstream `crates/mcp/src/tools.rs` and `crates/engine/src/automation/inspect.rs`; create a temporary standalone Rust helper with the exact upstream schema helpers, `tool_definitions()` and `tools()` source span plus the upstream `NODE_KEYS` constant; remove only the `#[cfg(not(target_arch = "wasm32"))]` `agent_folders` tool because the OTools WebAssembly package cannot compile/expose it; compile with `serde_json` and parse stdout;
   3. when `--from-definitions` is used, use the fixture JSON instead;
   4. filter and validate the allowlist, normalize descriptions/annotations, and write `src/generated-tools.json` with stable two-space JSON;
   5. update only the generated `contributes.tools` array in `codeg-extension.json`, preserving the fixed manifest fields;
   6. support `--check` by regenerating in memory and comparing bytes without modifying files.
 
-  Do not commit the temporary Rust helper or any generated absolute path. The generated JSON must contain a source revision field derived from `FIGCRAFT_ROOT/upstream.pin` so a FigCraft upgrade makes drift visible.
+  Do not commit the temporary Rust helper or any generated absolute path. The generated JSON must contain the upstream commit SHA parsed from `FIGCRAFT_ROOT/upstream.pin` so a FigCraft upgrade makes drift visible. This extraction keeps the schema source in the upstream Rust source while avoiding compilation of the full engine/native graph.
 
 - [ ] **Step 3: Run generator and manifest tests**
 
@@ -577,6 +577,7 @@ The command-line mode exits nonzero for missing `dist/dist/index.js`, missing `d
 - **Type consistency:** `FigCraftBridge.poll/call/complete`, `FigCraftError`, `assertFilePolicy`, `buildPackage`, `adaptFigCraftUi`, and `verifyPackage` are defined once and consumed consistently by later tasks.
 - **Review focus:** All five high-risk input classes are pinned by bridge, runtime, shim, file-policy, or package tests.
 - **Proportion:** The plan describes interfaces, exact test assertions, paths, and commands without reproducing implementation bodies.
+
 
 
 

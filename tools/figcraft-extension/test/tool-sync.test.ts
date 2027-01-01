@@ -1,19 +1,21 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 
-const root = new URL("..", import.meta.url)
 const script = new URL("../scripts/sync-tools.mjs", import.meta.url)
 const fixture = new URL("./fixtures/tool-definitions.json", import.meta.url)
 
 async function loadSync() {
   return (await import(/* @vite-ignore */ script.href)) as {
+    cargoManifest: (cratePath: string) => string
     generateFromDefinitions: (input: {
       plugin: { mcp: { expose: string[]; annotations?: Record<string, unknown> } }
       definitions: unknown[]
       sourceRevision?: string
     }) => unknown
+    main: (argv: string[], options?: { packageDir?: string }) => Promise<void>
     writeGenerated: (options: {
       packageDir: string
       plugin: { mcp: { expose: string[]; annotations?: Record<string, unknown> } }
@@ -64,13 +66,10 @@ describe("FigCraft tool catalogue sync", () => {
 
   it("refuses a non-object input schema", async () => {
     const sync = await loadSync()
-    const data = input()
     expect(() =>
       sync.generateFromDefinitions({
         plugin: { mcp: { expose: ["bad"] } },
-        definitions: [
-          { name: "bad", description: "bad", inputSchema: { type: "string" } },
-        ],
+        definitions: [{ name: "bad", description: "bad", inputSchema: { type: "string" } }],
       })
     ).toThrow("inputSchema must be an object schema: bad")
   })
@@ -97,6 +96,48 @@ describe("FigCraft tool catalogue sync", () => {
       rmSync(packageDir, { recursive: true, force: true })
     }
   })
+
+  it("extracts the pinned upstream commit from upstream.pin JSON", async () => {
+    const sync = await loadSync()
+    expect(sync.sourceRevisionFromPin(JSON.stringify({ commit: "abc123" }))).toBe("abc123")
+    expect(() => sync.sourceRevisionFromPin(JSON.stringify({ ref: "main" }))).toThrow(
+      "upstream.pin is missing commit"
+    )
+  })
+  it("uses the isolated Rust helper resolver without a path dependency", async () => {
+    const sync = await loadSync()
+    const manifest = sync.cargoManifest("D:\\Repos\\otools\\crates\\mcp")
+    expect(manifest).toContain('resolver = "3"')
+    expect(manifest).toContain('name = "figcraft-tool-definitions"')
+    expect(manifest).not.toContain("figcraft-mcp")
+  })
+
+  it("builds a definitions-only program from the upstream source slices", async () => {
+    const sync = await loadSync()
+    const program = sync.buildDefinitionProgram(
+      `fn num(desc: &str) -> Value { json!({"type":"number", "description":desc}) }\npub const TOOL_NAMES: &[&str] = &["test"];\npub fn tool_definitions() -> Vec<Value> { tools() }\nfn tools() -> Vec<Value> { vec![tool("test", "Test", "test", obj(json!({}), &[]), true)] }\n// ---------- helpers ----------`,
+      `pub const NODE_KEYS: &[&str] = &[\n"id",\n"name",\n];\n`
+    )
+    expect(program).toContain('pub const NODE_KEYS: &[&str] = &[\n"id",\n"name",\n];')
+    expect(program).toContain("pub fn tool_definitions()")
+    expect(program).not.toContain("figcraft_engine::")
+  })
+
+  it("runs the fixture CLI against its embedded plugin allowlist", async () => {
+    const sync = await loadSync()
+    const data = input()
+    const packageDir = mkdtempSync(join(tmpdir(), "figcraft-tool-cli-"))
+    try {
+      writeFileSync(join(packageDir, "codeg-extension.json"), JSON.stringify({ format: 1, contributes: { tools: [] } }))
+      await sync.main(["--from-definitions", fileURLToPath(fixture), "--write"], { packageDir })
+      const manifest = JSON.parse(readFileSync(join(packageDir, "codeg-extension.json"), "utf8"))
+      expect(manifest.contributes.tools.map((tool: { id: string }) => tool.id)).toEqual(data.allowlist)
+    } finally {
+      rmSync(packageDir, { recursive: true, force: true })
+    }
+  })
 })
+
+
 
 
