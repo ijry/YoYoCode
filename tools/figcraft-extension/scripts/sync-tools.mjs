@@ -172,15 +172,15 @@ async function main(argv = process.argv.slice(2), options = {}) {
   if (args.get("check")) {
     const expectedGenerated = generatedText(generated)
     const expectedManifest = manifestText(packageDir, generated)
-    if (readFileSync(join(packageDir, "src", "generated-tools.json"), "utf8") !== expectedGenerated) {
+    const normalizeText = (text) => text.replaceAll("\r\n", "\n")
+    if (normalizeText(readFileSync(join(packageDir, "src", "generated-tools.json"), "utf8")) !== normalizeText(expectedGenerated)) {
       throw new Error("generated FigCraft tool catalogue is stale")
     }
-    if (readFileSync(join(packageDir, "codeg-extension.json"), "utf8") !== expectedManifest) {
+    if (normalizeText(readFileSync(join(packageDir, "codeg-extension.json"), "utf8")) !== normalizeText(expectedManifest)) {
       throw new Error("FigCraft manifest tool contributions are stale")
     }
     return
-  }
-  if (!args.get("write")) throw new Error("--write is required")
+  }  if (!args.get("write")) throw new Error("--write is required")
   writeGenerated({ packageDir, plugin, definitions, sourceRevision })
 }
 
@@ -189,6 +189,8 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import
 }
 
 export { buildDefinitionProgram, cargoManifest, dumpDefinitionsFromFigCraft, generateFromDefinitions, main, sourceRevisionFromPin, writeGenerated }
+
+
 
 
 

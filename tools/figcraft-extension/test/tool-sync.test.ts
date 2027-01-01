@@ -22,6 +22,8 @@ async function loadSync() {
       definitions: unknown[]
       sourceRevision?: string
     }) => void
+    sourceRevisionFromPin: (text: string) => string
+    buildDefinitionProgram: (tools: string, inspect: string) => string
   }
 }
 
@@ -121,6 +123,22 @@ describe("FigCraft tool catalogue sync", () => {
     expect(program).toContain('pub const NODE_KEYS: &[&str] = &[\n"id",\n"name",\n];')
     expect(program).toContain("pub fn tool_definitions()")
     expect(program).not.toContain("figcraft_engine::")
+  })
+
+  it("accepts CRLF manifest files during generated drift checks", async () => {
+    const sync = await loadSync()
+    const data = input()
+    const packageDir = mkdtempSync(join(tmpdir(), "figcraft-tool-crlf-"))
+    try {
+      writeFileSync(join(packageDir, "codeg-extension.json"), JSON.stringify({ format: 1, contributes: { tools: [] } }))
+      await sync.main(["--from-definitions", fileURLToPath(fixture), "--write"], { packageDir })
+      const manifestPath = join(packageDir, "codeg-extension.json")
+      writeFileSync(manifestPath, readFileSync(manifestPath, "utf8").replaceAll("\n", "\r\n"))
+      await expect(sync.main(["--from-definitions", fileURLToPath(fixture), "--check"], { packageDir })).resolves.toBeUndefined()
+      expect(data.allowlist).toHaveLength(4)
+    } finally {
+      rmSync(packageDir, { recursive: true, force: true })
+    }
   })
 
   it("runs the fixture CLI against its embedded plugin allowlist", async () => {

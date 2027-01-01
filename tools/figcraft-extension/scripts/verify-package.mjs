@@ -8,7 +8,7 @@ const FORBIDDEN = [
   /X-WorkBuddy-Session-Id/i,
   /X-WorkBuddy-Welcome-Mode/i,
 ]
-const TEXT_EXTENSIONS = new Set([".html", ".js", ".mjs", ".json", ".txt", ".css", ".map"])
+const TEXT_EXTENSIONS = new Set([".html", ".js", ".mjs", ".json", ".txt", ".css", ".map", ".md"])
 
 function walk(dir, prefix = "") {
   const files = []
@@ -44,8 +44,11 @@ export function verifyPackage(distDir) {
   assertPackagePath(root, panel.entry, "figcraft panel entry")
   const tools = manifest.contributes?.tools
   if (!Array.isArray(tools) || tools.length !== 18) throw new Error(`expected 18 tools, got ${tools?.length ?? 0}`)
+  const ids = new Set()
   for (const tool of tools) {
     if (typeof tool.id !== "string" || tool.input?.type !== "object") throw new Error(`invalid tool schema: ${tool.id}`)
+    if (ids.has(tool.id)) throw new Error(`duplicate tool id: ${tool.id}`)
+    ids.add(tool.id)
   }
   const wasmFiles = walk(join(root, "ui", "figcraft"), "ui/figcraft").filter((file) => file.endsWith(".wasm"))
   if (wasmFiles.length === 0) throw new Error("package has no FigCraft wasm asset")

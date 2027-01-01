@@ -43,7 +43,7 @@ describe("FigCraft extension runtime", () => {
 
   it("returns figcraft_no_frame before any frame polls", async () => {
     const host = await load()
-    await expect(host.callTool("inspect_document", {}, "conversation-1")).rejects.toThrow(/figcraft_no_frame/)
+    await expect(host.callTool("inspect_document", {}, "conversation-1")).rejects.toMatchObject({ code: -32004, data: { figcraftCode: "figcraft_no_frame" } })
     await host.unload()
   })
 

@@ -89,8 +89,10 @@ describe("FigCraft frame runtime", () => {
     resolveCall({ content: [{ type: "text", text: "late" }] })
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(fx.requests.some((request) => request.name === "figcraft.bridge.result")).toBe(false)
+    expect(fx.requests.some((request) => request.name === "figcraft.bridge.close")).toBe(true)
     stop()
   })
 })
+
 
 

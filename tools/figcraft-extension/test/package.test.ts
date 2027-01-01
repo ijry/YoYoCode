@@ -55,8 +55,17 @@ describe("FigCraft package verification", () => {
 
   it("rejects forbidden host strings and absolute path leaks", () => {
     const { dist } = fixture()
-    writeFileSync(join(dist, "ui", "figcraft", "index.html"), "__TAURI_INTERNALS__ C:/secret/FIGCRAFT_ROOT ardot.tencent.com X-WorkBuddy-Session-Id")
+    writeFileSync(join(dist, "README.md"), "C:/secret/FIGCRAFT_ROOT")
+    writeFileSync(join(dist, "ui", "figcraft", "index.html"), "__TAURI_INTERNALS__ ardot.tencent.com X-WorkBuddy-Session-Id")
     expect(() => verifyPackage(dist)).toThrow(/forbidden|absolute/i)
+  })
+
+  it("rejects duplicate tool ids", () => {
+    const { dist } = fixture()
+    const manifest = JSON.parse(readFileSync(join(dist, "codeg-extension.json"), "utf8"))
+    manifest.contributes.tools[1].id = manifest.contributes.tools[0].id
+    writeFileSync(join(dist, "codeg-extension.json"), JSON.stringify(manifest))
+    expect(() => verifyPackage(dist)).toThrow(/unique|duplicate/i)
   })
 
   it("rejects invalid manifest paths and tool counts", () => {
@@ -68,4 +77,6 @@ describe("FigCraft package verification", () => {
     expect(() => verifyPackage(dist)).toThrow(/18|path|invalid/i)
   })
 })
+
+
 

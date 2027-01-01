@@ -91,11 +91,12 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import
   if (process.argv.includes("--build-figcraft")) {
     if (!root) throw new Error("FIGCRAFT_ROOT is required")
     const script = join(resolve(root), "scripts", "build-wasm.mjs")
-    const buildEnv = { ...process.env }; delete buildEnv.NO_COLOR; spawnSync(process.execPath, [script], { cwd: resolve(root), stdio: "inherit", env: buildEnv })
+    const buildEnv = { ...process.env }; delete buildEnv.NO_COLOR; const buildResult = spawnSync(process.execPath, [script], { cwd: resolve(root), stdio: "inherit", env: buildEnv }); if (buildResult.error) throw buildResult.error; if (buildResult.status !== 0) throw new Error(`FigCraft WebAssembly build failed with status ${buildResult.status ?? "unknown"}`)
   }
   buildPackage({ packageDir: PACKAGE_DIR, figcraftRoot: root })
 }
 
 export { buildPackage }
+
 
 

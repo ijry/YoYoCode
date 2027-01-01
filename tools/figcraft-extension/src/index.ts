@@ -1,4 +1,4 @@
-import { defineExtension } from "@spacering-net/codeg-extension"
+import { CodegError, ErrorCode, defineExtension } from "@spacering-net/codeg-extension"
 
 import { FigCraftBridge } from "./bridge"
 import { FigCraftError } from "./errors"
@@ -47,7 +47,16 @@ function requireResultInput(value: unknown) {
 }
 
 function agentError(error: unknown): Error {
-  if (error instanceof FigCraftError) return new Error(`${error.code}: ${error.message}`)
+  if (error instanceof FigCraftError) {
+    const code = error.code === "figcraft_no_frame" || error.code === "figcraft_cancelled"
+      ? ErrorCode.Unavailable
+      : error.code === "figcraft_busy"
+        ? ErrorCode.Conflict
+        : error.code === "figcraft_error"
+          ? ErrorCode.InternalError
+          : ErrorCode.InvalidParams
+    return new CodegError(code, `${error.code}: ${error.message}`, { figcraftCode: error.code })
+  }
   return error instanceof Error ? error : new Error(String(error))
 }
 
@@ -74,6 +83,14 @@ export default defineExtension({
       } catch (error) {
         throw agentError(error)
       }
+    })
+
+    codeg.panels.handle("figcraft", "figcraft.bridge.close", async (input) => {
+      const value = record(input)
+      const frameNonce = typeof value?.frameNonce === "string" ? value.frameNonce.trim() : ""
+      if (!frameNonce) throw agentError(new FigCraftError("figcraft_invalid_result", "figcraft.bridge.close requires frameNonce"))
+      bridge?.unregister(frameNonce)
+      return { ok: true }
     })
 
     codeg.panels.handle("figcraft", "figcraft.bridge.result", async (input) => {
