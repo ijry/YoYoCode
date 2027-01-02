@@ -267,7 +267,7 @@ jobs:
       - name: Build and verify FigCraft extension
         shell: bash
         env:
-          FIGCRAFT_ROOT: ../otools/otools-figcraft
+          FIGCRAFT_ROOT: ../../../otools/otools-figcraft
         run: |
           pnpm --dir tools/figcraft-extension run build:figcraft
           pnpm --dir tools/figcraft-extension run sync-tools -- --write
