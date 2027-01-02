@@ -6,6 +6,7 @@ export type FigCraftErrorCode =
   | "figcraft_invalid_result"
   | "figcraft_result_too_large"
   | "figcraft_unsupported_file_io"
+  | "figcraft_workspace_error"
   | "figcraft_error"
 
 export class FigCraftError extends Error {

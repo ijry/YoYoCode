@@ -59,7 +59,9 @@ export function verifyPackage(distDir) {
     if (!TEXT_EXTENSIONS.has(extension)) continue
     const text = readFileSync(join(root, relativePath), "utf8")
     for (const pattern of FORBIDDEN) if (pattern.test(text)) absolutePathLeaks.push(`${relativePath}: forbidden bridge string`)
-    if (/(^|[^A-Za-z0-9_])[A-Za-z]:[\\/]|\\\\[^\\/\\r\\n]+[\\/][^\\/\\r\\n]+/.test(text)) absolutePathLeaks.push(`${relativePath}: absolute path`) 
+    const hasDrivePath = /[A-Za-z]:[\\/][^\\/\r\\n]{2,}[\\/]/.test(text)
+    const hasUncPath = /\\(?:\?\\|[A-Za-z0-9._-]+\\)[A-Za-z0-9._ -]+(?:\\|\/)/.test(text)
+    if (hasDrivePath || hasUncPath) absolutePathLeaks.push(`${relativePath}: absolute path`)
   }
   if (absolutePathLeaks.length) throw new Error(`forbidden or absolute path leaks: ${absolutePathLeaks.join("; ")}`)
   return { toolCount: tools.length, frameEntry: panel.entry, wasmFiles, absolutePathLeaks }

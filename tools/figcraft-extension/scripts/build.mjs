@@ -13,6 +13,7 @@ import { spawnSync } from "node:child_process"
 import { adaptFigCraftUi } from "./adapt-figcraft-ui.mjs"
 
 const PACKAGE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..")
+const defaultFigCraftRoot = resolve(PACKAGE_DIR, "../../../../otools/otools-figcraft")
 const require = createRequire(import.meta.url)
 
 function readManifest(packageDir) {
@@ -42,15 +43,14 @@ function buildRuntime(packageDir, outDir, source) {
 
 function buildPackage(options = {}) {
   const packageDir = resolve(options.packageDir ?? PACKAGE_DIR)
-  const figcraftRoot = options.figcraftRoot ?? process.env.FIGCRAFT_ROOT
-  if (!figcraftRoot) throw new Error("FIGCRAFT_ROOT is required")
+  const figcraftRoot = options.figcraftRoot ?? process.env.FIGCRAFT_ROOT ?? defaultFigCraftRoot
   const root = resolve(figcraftRoot)
+  if (!existsSync(join(root, "plugin.json")) || !existsSync(join(root, "dist"))) {
+    throw new Error(`FigCraft source not found at ${root}; set FIGCRAFT_ROOT to override the repository-relative source.`)
+  }
   const manifest = readManifest(packageDir)
   const runtimeSource = join(packageDir, "src", "index.ts")
   requireFile(runtimeSource, "runtime entry source missing: src/index.ts")
-  requireFile(join(root, "plugin.json"), "FigCraft plugin.json missing")
-  requireFile(join(root, "dist"), "FigCraft dist missing")
-
   const outDir = join(packageDir, "dist")
   rmSync(outDir, { recursive: true, force: true })
   mkdirSync(outDir, { recursive: true })
@@ -87,16 +87,15 @@ function buildPackage(options = {}) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
-  const root = process.env.FIGCRAFT_ROOT
+  const root = process.env.FIGCRAFT_ROOT ?? defaultFigCraftRoot
   if (process.argv.includes("--build-figcraft")) {
-    if (!root) throw new Error("FIGCRAFT_ROOT is required")
     const script = join(resolve(root), "scripts", "build-wasm.mjs")
     const buildEnv = { ...process.env }; delete buildEnv.NO_COLOR; const buildResult = spawnSync(process.execPath, [script], { cwd: resolve(root), stdio: "inherit", env: buildEnv }); if (buildResult.error) throw buildResult.error; if (buildResult.status !== 0) throw new Error(`FigCraft WebAssembly build failed with status ${buildResult.status ?? "unknown"}`)
   }
   buildPackage({ packageDir: PACKAGE_DIR, figcraftRoot: root })
 }
 
-export { buildPackage }
+export { buildPackage, defaultFigCraftRoot }
 
 
 

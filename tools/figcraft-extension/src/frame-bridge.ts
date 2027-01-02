@@ -12,14 +12,17 @@ type FrameStartOptions = {
   onClosed?: (frameNonce: string) => void
 }
 
+type DeliveredFile = { path: string; name: string; dataBase64: string }
+
 type WindowLike = {
+  dispatchEvent?: (event: Event) => boolean
   __otoolsMcp?: {
     listTools?: () => Promise<unknown>
     call?: (name: string, input: unknown) => Promise<unknown>
   }
   figcraftOtools?: {
     available?: () => boolean
-    takeDelivered?: () => unknown
+    takeDelivered?: () => DeliveredFile[]
     theme: () => string
     language: () => string
     openFiles: () => Promise<unknown>
@@ -28,9 +31,10 @@ type WindowLike = {
   }
 }
 
-function unsupported(): Promise<never> {
-  return Promise.reject(new FigCraftError("figcraft_unsupported_file_io", "figcraft_unsupported_file_io: File operations are unavailable in the extension MVP."))
+function workspaceError(message: string): FigCraftError {
+  return new FigCraftError("figcraft_workspace_error", message)
 }
+
 
 const STOPPED = Symbol("figcraft-frame-stopped")
 
@@ -45,6 +49,9 @@ export async function startFigCraftFrame(
   let resolveStopped!: () => void
   const stoppedPromise = new Promise<typeof STOPPED>((resolve) => { resolveStopped = () => resolve(STOPPED) })
   let context = frame.context
+  let pendingOpenPath: string | undefined
+  let delivered: DeliveredFile[] = []
+  let deliveredConsumed: (() => void) | undefined
   const nonce = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()
     : `figcraft-${Date.now()}-${Math.random().toString(16).slice(2)}`
@@ -61,13 +68,56 @@ export async function startFigCraftFrame(
     notifyClosed()
   }
   const revokedSubscription = frame.onRevoked(revoke)
+  const conversationId = () => context.conversation?.conversationId
+  const dispatchOpenFilesArrived = () => {
+    if (!window.dispatchEvent) return
+    if (typeof Event !== "undefined") window.dispatchEvent(new Event("otools-open-files-arrived"))
+  }
+  const openFiles = async () => {
+    const path = pendingOpenPath
+    if (!path) return []
+    const id = conversationId()
+    if (!id) throw workspaceError("FigCraft frame is not attached to a conversation")
+    const file = await frame.request<DeliveredFile>("figcraft.files.read", { conversationId: id, path })
+    delivered.push(file)
+    const consumed = new Promise<void>((resolve) => { deliveredConsumed = resolve })
+    dispatchOpenFilesArrived()
+    await Promise.race([consumed, new Promise<void>((resolve) => setTimeout(resolve, 2_000))])
+    return [file]
+  }
+  const pickSavePath = async (name: string) => {
+    const id = conversationId()
+    if (!id) throw workspaceError("FigCraft frame is not attached to a conversation")
+    const result = await frame.request<{ path: string }>("figcraft.files.defaultPath", {
+      conversationId: id,
+      fallbackName: name,
+    })
+    return result.path
+  }
+  const writeHostFile = async (path: string, dataBase64: string) => {
+    const id = conversationId()
+    if (!id) throw workspaceError("FigCraft frame is not attached to a conversation")
+    return frame.request("figcraft.files.write", {
+      conversationId: id,
+      path,
+      dataBase64,
+      fallbackName: path,
+    })
+  }
   window.figcraftOtools = {
     available: () => true,
     theme: () => (context.theme as { mode?: string })?.mode ?? "",
     language: () => (context.locale as string) ?? "",
-    openFiles: unsupported,
-    pickSavePath: unsupported,
-    writeHostFile: unsupported,
+    takeDelivered: () => {
+      const batch = delivered
+      delivered = []
+      deliveredConsumed?.()
+      deliveredConsumed = undefined
+      return batch
+    },
+    openFiles,
+    pickSavePath,
+    writeHostFile,
   }
   const run = async () => {
     while (!stopped && !frame.revoked) {
@@ -79,6 +129,20 @@ export async function startFigCraftFrame(
         if (!call || stopped || frame.revoked) {
           if (!stopped && !frame.revoked) await new Promise((resolve) => setTimeout(resolve, 0))
           continue
+        }
+        if (call.tool === "open_file") {
+          const input = call.input && typeof call.input === "object" && !Array.isArray(call.input)
+            ? call.input as Record<string, unknown>
+            : undefined
+          const path = typeof input?.path === "string" ? input.path.trim() : ""
+          if (path) {
+            pendingOpenPath = path
+            try {
+              await openFiles()
+            } finally {
+              pendingOpenPath = undefined
+            }
+          }
         }
         const result = await Promise.race([
           window.__otoolsMcp?.call?.(call.tool, call.input),

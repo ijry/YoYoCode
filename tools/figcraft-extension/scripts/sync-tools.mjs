@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
 
 const PACKAGE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..")
+const defaultFigCraftRoot = resolve(PACKAGE_DIR, "../../../../otools/otools-figcraft")
 
 function objectSchema(value, name) {
   if (!value || value.type !== "object") {
@@ -157,8 +158,12 @@ function parseArgs(argv) {
 async function main(argv = process.argv.slice(2), options = {}) {
   const args = parseArgs(argv)
   const source = args.get("from-definitions")
-  const figcraftRoot = args.get("figcraft-root") ?? process.env.FIGCRAFT_ROOT
+  const explicitRoot = args.get("figcraft-root") ?? process.env.FIGCRAFT_ROOT
+  const figcraftRoot = explicitRoot ?? (source ? null : defaultFigCraftRoot)
   if (!source && !figcraftRoot) throw new Error("--figcraft-root or --from-definitions is required")
+  if (!source && !existsSync(join(resolve(figcraftRoot), "plugin.json"))) {
+    throw new Error(`FigCraft source not found at ${resolve(figcraftRoot)}; set FIGCRAFT_ROOT to override the repository-relative source.`)
+  }
   const fixture = source ? JSON.parse(readFileSync(resolve(source), "utf8")) : null
   const definitions = fixture ? fixture.definitions : dumpDefinitionsFromFigCraft(figcraftRoot)
   const plugin = figcraftRoot
@@ -188,7 +193,7 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import
   await main()
 }
 
-export { buildDefinitionProgram, cargoManifest, dumpDefinitionsFromFigCraft, generateFromDefinitions, main, sourceRevisionFromPin, writeGenerated }
+export { buildDefinitionProgram, cargoManifest, defaultFigCraftRoot, dumpDefinitionsFromFigCraft, generateFromDefinitions, main, sourceRevisionFromPin, writeGenerated }
 
 
 

@@ -33,10 +33,7 @@ function fixture() {
 async function loadBuildPackage() {
   const script = pathToFileURL(resolve(import.meta.dirname, "../scripts/build.mjs")).href
   const module = await import(/* @vite-ignore */ script)
-  return module.buildPackage as (options: {
-    packageDir: string
-    figcraftRoot?: string | null
-  }) => { outDir: string }
+  return module
 }
 
 afterEach(() => {
@@ -46,15 +43,20 @@ afterEach(() => {
 })
 
 describe("FigCraft extension package build preflight", () => {
+  it("computes the upstream source from the repository-relative layout", async () => {
+    const module = await loadBuildPackage()
+    expect(module.defaultFigCraftRoot).toMatch(/[\\/]otools[\\/]otools-figcraft$/)
+  })
+
   it("requires FIGCRAFT_ROOT before changing package output", async () => {
     const { packageDir } = fixture()
     const dist = join(packageDir, "dist")
     mkdirSync(dist)
     writeFileSync(join(dist, "keep.txt"), "preserve until valid preflight")
-    const buildPackage = await loadBuildPackage()
+    const buildPackage = (await loadBuildPackage()).buildPackage
 
-    expect(() => buildPackage({ packageDir, figcraftRoot: null })).toThrow(
-      "FIGCRAFT_ROOT is required"
+    expect(() => buildPackage({ packageDir, figcraftRoot: join(packageDir, "missing-source") })).toThrow(
+      "FigCraft source not found"
     )
     expect(readFileSync(join(dist, "keep.txt"), "utf8")).toBe(
       "preserve until valid preflight"
@@ -63,7 +65,7 @@ describe("FigCraft extension package build preflight", () => {
 
   it("reports a missing runtime source explicitly", async () => {
     const { packageDir, figcraftRoot } = fixture()
-    const buildPackage = await loadBuildPackage()
+    const buildPackage = (await loadBuildPackage()).buildPackage
 
     expect(() => buildPackage({ packageDir, figcraftRoot })).toThrow(
       "runtime entry source missing: src/index.ts"
@@ -84,7 +86,7 @@ describe("FigCraft extension package build preflight", () => {
         },
       })
     )
-    const buildPackage = await loadBuildPackage()
+    const buildPackage = (await loadBuildPackage()).buildPackage
 
     writeFileSync(join(figcraftRoot, "dist", "entry-removed"), "marker")
     expect(() => buildPackage({ packageDir, figcraftRoot })).not.toThrow()
@@ -114,7 +116,7 @@ describe("FigCraft extension package build preflight", () => {
     const sibling = join(root, "dist")
     mkdirSync(sibling)
     writeFileSync(join(sibling, "keep.txt"), "untouched")
-    const buildPackage = await loadBuildPackage()
+    const buildPackage = (await loadBuildPackage()).buildPackage
 
     const result = buildPackage({ packageDir, figcraftRoot })
 

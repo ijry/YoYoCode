@@ -78,13 +78,9 @@ describe("FigCraft extension runtime", () => {
     expect(delivered.requestId).toBeTruthy()
   })
 
-  it("rejects unsupported file tools before a frame poll", async () => {
+  it("routes workspace-backed file tools through a live frame", async () => {
     const host = await load()
-    await expect(host.callTool("open_file", { path: "C:/design.figcraft" }, "conversation-1")).rejects.toThrow(/figcraft_unsupported_file_io/)
-    const abort = new AbortController()
-    const poll = host.requestPanel("figcraft", "figcraft.bridge.poll", { frameNonce: "frame-a", conversationId: "conversation-1" }, undefined, { signal: abort.signal })
-    abort.abort()
-    await expect(poll).rejects.toThrow()
+    await expect(host.callTool("open_file", { path: "design.figcraft" }, "conversation-1")).rejects.toThrow(/figcraft_no_frame/)
     await host.unload()
   })
 

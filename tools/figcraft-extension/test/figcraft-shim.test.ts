@@ -40,20 +40,71 @@ function frameFixture() {
 }
 
 describe("FigCraft frame runtime", () => {
-  it("reads theme/language from Codeg context and rejects file operations", async () => {
+  it("reads theme/language and routes file operations through the frame", async () => {
     const fx = frameFixture()
+    ;(fx.frame as any).request = async (name: string, input: unknown) => {
+      fx.requests.push({ name, input })
+      if (name === "figcraft.bridge.poll") {
+        return null
+      }
+      if (name === "figcraft.files.defaultPath") return { path: "C:/work/.yoyocode/figcraft/Card.figcraft" }
+      if (name === "figcraft.files.write") return { path: "C:/work/.yoyocode/figcraft/Card.figcraft", bytes: 3 }
+      if (name === "figcraft.files.read") return { path: "C:/work/Card.figcraft", name: "Card.figcraft", dataBase64: "YWJj" }
+      return { ok: true }
+    }
     const win = {
       __otoolsMcp: {
         async call() { return { content: [{ type: "text", text: "ok" }] } },
         async listTools() { return [{ name: "inspect_document" }] },
       },
+      dispatchEvent() {},
     } as any
     const stop = await startFigCraftFrame(async () => fx.frame as any, win)
     expect(win.figcraftOtools.theme()).toBe("dark")
     expect(win.figcraftOtools.language()).toBe("zh-CN")
-    await expect(win.figcraftOtools.openFiles()).rejects.toThrow(/figcraft_unsupported_file_io/)
-    await expect(win.figcraftOtools.pickSavePath("x")).rejects.toThrow(/figcraft_unsupported_file_io/)
-    await expect(win.figcraftOtools.writeHostFile("x", "y")).rejects.toThrow(/figcraft_unsupported_file_io/)
+    await expect(win.figcraftOtools.pickSavePath("Card")).resolves.toBe("C:/work/.yoyocode/figcraft/Card.figcraft")
+    await expect(win.figcraftOtools.writeHostFile("C:/work/.yoyocode/figcraft/Card.figcraft", "YWJj")).resolves.toMatchObject({ bytes: 3 })
+    expect(fx.requests).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: "figcraft.files.defaultPath", input: expect.objectContaining({ conversationId: "conversation-1", fallbackName: "Card" }) }),
+      expect.objectContaining({ name: "figcraft.files.write", input: expect.objectContaining({ conversationId: "conversation-1", dataBase64: "YWJj" }) }),
+    ]))
+    stop()
+  })
+
+  it("preloads an agent open_file through the delivered-file queue", async () => {
+    const requests: Array<{ name: string; input: unknown }> = []
+    let polls = 0
+    const context = { theme: { mode: "dark" }, locale: "zh-CN", conversation: { conversationId: "conversation-1" } }
+    const frame = {
+      context,
+      revoked: false,
+      async request(name: string, input: unknown) {
+        requests.push({ name, input })
+        if (name === "figcraft.bridge.poll") {
+          polls += 1
+          return polls === 1 ? { requestId: "open-1", tool: "open_file", input: { path: "design.figcraft" } } : null
+        }
+        if (name === "figcraft.files.read") return { path: "C:/work/design.figcraft", name: "design.figcraft", dataBase64: "ZmlsZQ==" }
+        return { ok: true }
+      },
+      onContext() { return { dispose() {} } },
+      onRevoked() { return { dispose() {} } },
+    }
+    const calls: Array<[string, unknown]> = []
+    const win = {
+      __otoolsMcp: {
+        async call(name: string, input: unknown) { calls.push([name, input]); return { content: [{ type: "text", text: "opened" }] } },
+        async listTools() { return [] },
+      },
+      dispatchEvent() { win.figcraftOtools.takeDelivered() },
+    } as any
+    const stop = await startFigCraftFrame(async () => frame as any, win)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(calls).toEqual([["open_file", { path: "design.figcraft" }]])
+    expect(requests).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: "figcraft.files.read", input: { conversationId: "conversation-1", path: "design.figcraft" } }),
+      expect.objectContaining({ name: "figcraft.bridge.result", input: expect.objectContaining({ requestId: "open-1" }) }),
+    ]))
     stop()
   })
 

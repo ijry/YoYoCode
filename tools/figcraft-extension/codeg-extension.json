@@ -15,6 +15,10 @@
     "node": ">=20",
     "main": "dist/index.js"
   },
+  "capabilities": [
+    "conversations:read",
+    "folders:read"
+  ],
   "contributes": {
     "tools": [
       {
