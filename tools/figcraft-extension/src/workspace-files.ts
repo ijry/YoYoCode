@@ -1,6 +1,13 @@
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { randomUUID } from "node:crypto"
-import { basename, extname, isAbsolute, join, relative, resolve } from "node:path"
+import {
+  basename,
+  extname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+} from "node:path"
 
 export const FIGCRAFT_WORKSPACE_DIR = ".yoyocode/figcraft"
 export const MAX_WORKSPACE_FILE_BYTES = 64 * 1024 * 1024
@@ -20,7 +27,11 @@ function assertInsideWorkspace(workspace: string, candidate: string): string {
   const root = resolve(workspace)
   const path = resolve(candidate)
   const rest = relative(root, path)
-  if (rest === ".." || rest.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`) || isAbsolute(rest)) {
+  if (
+    rest === ".." ||
+    rest.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`) ||
+    isAbsolute(rest)
+  ) {
     throw new Error(`path is outside workspace: ${candidate}`)
   }
   return path
@@ -36,7 +47,11 @@ export function resolveWorkspacePath(
   fallbackName: string
 ): string {
   const raw = requestedPath?.trim()
-  const candidate = raw ? (isAbsolute(raw) ? raw : join(workspace, raw)) : workspaceDefaultPath(workspace, fallbackName)
+  const candidate = raw
+    ? isAbsolute(raw)
+      ? raw
+      : join(workspace, raw)
+    : workspaceDefaultPath(workspace, fallbackName)
   const path = assertInsideWorkspace(workspace, candidate)
   if (raw && !extname(path)) return `${path}.figcraft`
   return path
@@ -53,14 +68,21 @@ function decode(dataBase64: string): Buffer {
   return bytes
 }
 
-export async function readWorkspaceFile(workspace: string, requestedPath: string) {
+export async function readWorkspaceFile(
+  workspace: string,
+  requestedPath: string
+) {
   const path = resolveWorkspacePath(workspace, requestedPath, "design")
   let bytes: Buffer
   try {
     bytes = await readFile(path)
   } catch (error) {
-    const code = error && typeof error === "object" && "code" in error ? error.code : undefined
-    if (code === "ENOENT") throw new Error(`workspace file does not exist: ${path}`)
+    const code =
+      error && typeof error === "object" && "code" in error
+        ? error.code
+        : undefined
+    if (code === "ENOENT")
+      throw new Error(`workspace file does not exist: ${path}`)
     throw error
   }
   if (bytes.length > MAX_WORKSPACE_FILE_BYTES) {

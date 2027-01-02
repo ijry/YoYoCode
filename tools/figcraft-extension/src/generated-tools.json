@@ -46,9 +46,7 @@
             "type": "object"
           }
         },
-        "required": [
-          "command"
-        ],
+        "required": ["command"],
         "type": "object"
       },
       "annotations": {
@@ -77,9 +75,7 @@
                   "type": "object"
                 }
               },
-              "required": [
-                "command"
-              ],
+              "required": ["command"],
               "type": "object"
             },
             "minItems": 1,
@@ -102,16 +98,11 @@
           },
           "onError": {
             "description": "abort (default) rolls back the whole batch on the first failure; continue rolls back only the failed step, runs the rest and returns one {step, command, ok, result|error} object per step",
-            "enum": [
-              "abort",
-              "continue"
-            ],
+            "enum": ["abort", "continue"],
             "type": "string"
           }
         },
-        "required": [
-          "commands"
-        ],
+        "required": ["commands"],
         "type": "object"
       },
       "annotations": {
@@ -364,9 +355,7 @@
             "type": "number"
           }
         },
-        "required": [
-          "type"
-        ],
+        "required": ["type"],
         "type": "object"
       },
       "annotations": {
@@ -546,9 +535,7 @@
             "type": "object"
           }
         },
-        "required": [
-          "props"
-        ],
+        "required": ["props"],
         "type": "object"
       },
       "annotations": {
@@ -910,9 +897,7 @@
             "type": "boolean"
           }
         },
-        "required": [
-          "id"
-        ],
+        "required": ["id"],
         "type": "object"
       },
       "annotations": {
@@ -950,9 +935,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "ids"
-        ],
+        "required": ["ids"],
         "type": "object"
       },
       "annotations": {
@@ -966,10 +949,7 @@
         "properties": {
           "bleed": {
             "description": "PDF: bleed around each page, in points or as a length like `3mm` or `0.125in`",
-            "type": [
-              "number",
-              "string"
-            ]
+            "type": ["number", "string"]
           },
           "bleedMarks": {
             "description": "PDF: bleed marks",
@@ -981,11 +961,7 @@
           },
           "colorProfile": {
             "description": "PNG, JPG and WebP: the color profile of the file (default sameAsFile: the document's); colors are converted and out-of-gamut ones clip. SVG, XML and RGB PDF output are always sRGB; PDF with cmyk is DeviceCMYK",
-            "enum": [
-              "sameAsFile",
-              "srgb",
-              "displayP3"
-            ],
+            "enum": ["sameAsFile", "srgb", "displayP3"],
             "type": "string"
           },
           "contentsOnly": {
@@ -1009,16 +985,7 @@
           },
           "format": {
             "description": "Format (default png, or from the path's extension)",
-            "enum": [
-              "png",
-              "jpg",
-              "svg",
-              "webp",
-              "pdf",
-              "xml",
-              "fig",
-              "webm"
-            ],
+            "enum": ["png", "jpg", "svg", "webp", "pdf", "xml", "fig", "webm"],
             "type": "string"
           },
           "ids": {
@@ -1049,11 +1016,7 @@
           },
           "pdfQuality": {
             "description": "PDF: how much images are compressed (default medium; high keeps them as they are). Page size stays the same, and text and vectors too, except those a layer effect draws into one image with a picture, compressed with it",
-            "enum": [
-              "low",
-              "medium",
-              "high"
-            ],
+            "enum": ["low", "medium", "high"],
             "type": "string"
           },
           "quality": {
@@ -1084,11 +1047,7 @@
           },
           "vdCompat": {
             "description": "XML: what a Vector Drawable can't draw exactly is approximated with a warning (bestEffort, default), left out with a warning (exact), or written as far as it maps without warnings (ignore: overlapping layer opacity dropped, even-odd fills kept as fillType=evenOdd, diamond gradients left out)",
-            "enum": [
-              "bestEffort",
-              "exact",
-              "ignore"
-            ],
+            "enum": ["bestEffort", "exact", "ignore"],
             "type": "string"
           }
         },
@@ -1172,9 +1131,7 @@
             "description": "REST API file JSON only: the local variables JSON (`GET /v1/files/:key/variables/local`) as a path or the JSON object. Default: `<name>.variables.json` or `variables.json` next to the file."
           }
         },
-        "required": [
-          "path"
-        ],
+        "required": ["path"],
         "type": "object"
       },
       "annotations": {
@@ -1277,15 +1234,7 @@
           },
           "kind": {
             "description": "Gesture (default click)",
-            "enum": [
-              "click",
-              "double",
-              "drag",
-              "down",
-              "move",
-              "up",
-              "hover"
-            ],
+            "enum": ["click", "double", "drag", "down", "move", "up", "hover"],
             "type": "string"
           },
           "pressure": {
@@ -1331,10 +1280,7 @@
             "type": "number"
           }
         },
-        "required": [
-          "x",
-          "y"
-        ],
+        "required": ["x", "y"],
         "type": "object"
       },
       "annotations": {
@@ -1368,9 +1314,7 @@
             "type": "boolean"
           }
         },
-        "required": [
-          "key"
-        ],
+        "required": ["key"],
         "type": "object"
       },
       "annotations": {
@@ -1399,9 +1343,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "text"
-        ],
+        "required": ["text"],
         "type": "object"
       },
       "annotations": {

@@ -37,14 +37,17 @@ function fixture() {
     "dashboard-design.md",
     "poster-design.md",
     "design-to-code.md",
-  ]) writeFileSync(join(packageDir, "skills", skill), `# ${skill}`)
+  ])
+    writeFileSync(join(packageDir, "skills", skill), `# ${skill}`)
   return { root, packageDir, figcraftRoot }
 }
 
 async function loadBuildPackage() {
-  const script = pathToFileURL(resolve(import.meta.dirname, "../scripts/build.mjs")).href
-  const module = await import(/* @vite-ignore */ script)
-  return module
+  const script = pathToFileURL(
+    resolve(import.meta.dirname, "../scripts/build.mjs")
+  ).href
+  const buildModule = await import(/* @vite-ignore */ script)
+  return buildModule
 }
 
 afterEach(() => {
@@ -55,8 +58,10 @@ afterEach(() => {
 
 describe("FigCraft extension package build preflight", () => {
   it("computes the upstream source from the repository-relative layout", async () => {
-    const module = await loadBuildPackage()
-    expect(module.defaultFigCraftRoot).toMatch(/[\\/]otools[\\/]otools-figcraft$/)
+    const buildModule = await loadBuildPackage()
+    expect(buildModule.defaultFigCraftRoot).toMatch(
+      /[\\/]otools[\\/]otools-figcraft$/
+    )
   })
 
   it("requires FIGCRAFT_ROOT before changing package output", async () => {
@@ -66,9 +71,12 @@ describe("FigCraft extension package build preflight", () => {
     writeFileSync(join(dist, "keep.txt"), "preserve until valid preflight")
     const buildPackage = (await loadBuildPackage()).buildPackage
 
-    expect(() => buildPackage({ packageDir, figcraftRoot: join(packageDir, "missing-source") })).toThrow(
-      "FigCraft source not found"
-    )
+    expect(() =>
+      buildPackage({
+        packageDir,
+        figcraftRoot: join(packageDir, "missing-source"),
+      })
+    ).toThrow("FigCraft source not found")
     expect(readFileSync(join(dist, "keep.txt"), "utf8")).toBe(
       "preserve until valid preflight"
     )
@@ -87,7 +95,10 @@ describe("FigCraft extension package build preflight", () => {
     const { packageDir, figcraftRoot } = fixture()
     mkdirSync(join(packageDir, "src"), { recursive: true })
     writeFileSync(join(packageDir, "src", "index.ts"), "export {}")
-    writeFileSync(join(packageDir, "src", "frame-bootstrap.ts"), "console.log(\"frame\")")
+    writeFileSync(
+      join(packageDir, "src", "frame-bootstrap.ts"),
+      'console.log("frame")'
+    )
     writeFileSync(
       join(packageDir, "codeg-extension.json"),
       JSON.stringify({
@@ -107,7 +118,10 @@ describe("FigCraft extension package build preflight", () => {
     const { root, packageDir, figcraftRoot } = fixture()
     mkdirSync(join(packageDir, "src", "ui", "figcraft"), { recursive: true })
     writeFileSync(join(packageDir, "src", "index.ts"), "export {}")
-    writeFileSync(join(packageDir, "src", "frame-bootstrap.ts"), "console.log(\"frame\")")
+    writeFileSync(
+      join(packageDir, "src", "frame-bootstrap.ts"),
+      'console.log("frame")'
+    )
     writeFileSync(
       join(packageDir, "codeg-extension.json"),
       JSON.stringify({
@@ -140,5 +154,3 @@ describe("FigCraft extension package build preflight", () => {
     expect(readFileSync(join(sibling, "keep.txt"), "utf8")).toBe("untouched")
   })
 })
-
-

@@ -21,7 +21,9 @@ describe("FigCraft design skill router", () => {
   })
 
   it("uses conversion routing before a generic website route", () => {
-    expect(classifyDesignPrompt("把这个官网设计稿转成 HTML 和 Tailwind")).toBe("design-to-code")
+    expect(classifyDesignPrompt("把这个官网设计稿转成 HTML 和 Tailwind")).toBe(
+      "design-to-code"
+    )
   })
 
   it("does not inject design rules for unrelated prompts", () => {

@@ -7,10 +7,37 @@
     "export": { "readOnly": false }
   },
   "definitions": [
-    { "name": "list_commands", "description": "Lists commands.", "inputSchema": { "type": "object", "properties": {} } },
-    { "name": "create_node", "description": "Creates a node.", "inputSchema": { "type": "object", "properties": { "kind": { "type": "string" } }, "required": ["kind"] } },
-    { "name": "inspect_document", "description": "Inspects the document.", "inputSchema": { "type": "object", "properties": {} } },
-    { "name": "export", "description": "Exports inline content.", "inputSchema": { "type": "object", "properties": { "format": { "type": "string" } } } },
-    { "name": "ignored_upstream", "description": "Must not be included.", "inputSchema": { "type": "object", "properties": {} } }
+    {
+      "name": "list_commands",
+      "description": "Lists commands.",
+      "inputSchema": { "type": "object", "properties": {} }
+    },
+    {
+      "name": "create_node",
+      "description": "Creates a node.",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "kind": { "type": "string" } },
+        "required": ["kind"]
+      }
+    },
+    {
+      "name": "inspect_document",
+      "description": "Inspects the document.",
+      "inputSchema": { "type": "object", "properties": {} }
+    },
+    {
+      "name": "export",
+      "description": "Exports inline content.",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "format": { "type": "string" } }
+      }
+    },
+    {
+      "name": "ignored_upstream",
+      "description": "Must not be included.",
+      "inputSchema": { "type": "object", "properties": {} }
+    }
   ]
 }

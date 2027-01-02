@@ -1,1 +1,1 @@
-console.log("figcraft fixture");
+console.log("figcraft fixture")

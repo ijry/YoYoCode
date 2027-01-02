@@ -1,4 +1,10 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 
@@ -16,17 +22,32 @@ function fixture() {
     description: { en: `Tool ${index}` },
     input: { type: "object", properties: {} },
   }))
-  writeFileSync(join(dist, "codeg-extension.json"), JSON.stringify({
-    format: 1,
-    id: "yoyocode.figcraft",
-    version: "0.1.0",
-    api: 1,
-    runtime: { node: ">=20", main: "dist/index.js" },
-    contributes: {
-      tools,
-      panels: [{ id: "figcraft", placements: ["workspace", "page"], ui: "frame", entry: "ui/figcraft/index.html", nav: {} }],
-    },
-  }, null, 2))
+  writeFileSync(
+    join(dist, "codeg-extension.json"),
+    JSON.stringify(
+      {
+        format: 1,
+        id: "yoyocode.figcraft",
+        version: "0.1.0",
+        api: 1,
+        runtime: { node: ">=20", main: "dist/index.js" },
+        contributes: {
+          tools,
+          panels: [
+            {
+              id: "figcraft",
+              placements: ["workspace", "page"],
+              ui: "frame",
+              entry: "ui/figcraft/index.html",
+              nav: {},
+            },
+          ],
+        },
+      },
+      null,
+      2
+    )
+  )
   writeFileSync(join(dist, "dist", "index.js"), "console.log('runtime')")
   writeFileSync(join(dist, "ui", "figcraft", "index.html"), "<html></html>")
   writeFileSync(join(dist, "ui", "figcraft", "figcraft_bg.wasm"), "wasm")
@@ -40,12 +61,14 @@ function fixture() {
     "dashboard-design.md",
     "poster-design.md",
     "design-to-code.md",
-  ]) writeFileSync(join(dist, "skills", skill), `# ${skill}`)
+  ])
+    writeFileSync(join(dist, "skills", skill), `# ${skill}`)
   return { root, dist }
 }
 
 afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
+  for (const root of roots.splice(0))
+    rmSync(root, { recursive: true, force: true })
 })
 
 describe("FigCraft package verification", () => {
@@ -68,13 +91,18 @@ describe("FigCraft package verification", () => {
   it("rejects forbidden host strings and absolute path leaks", () => {
     const { dist } = fixture()
     writeFileSync(join(dist, "README.md"), "C:/secret/FIGCRAFT_ROOT")
-    writeFileSync(join(dist, "ui", "figcraft", "index.html"), "__TAURI_INTERNALS__ ardot.tencent.com X-WorkBuddy-Session-Id")
+    writeFileSync(
+      join(dist, "ui", "figcraft", "index.html"),
+      "__TAURI_INTERNALS__ ardot.tencent.com X-WorkBuddy-Session-Id"
+    )
     expect(() => verifyPackage(dist)).toThrow(/forbidden|absolute/i)
   })
 
   it("rejects duplicate tool ids", () => {
     const { dist } = fixture()
-    const manifest = JSON.parse(readFileSync(join(dist, "codeg-extension.json"), "utf8"))
+    const manifest = JSON.parse(
+      readFileSync(join(dist, "codeg-extension.json"), "utf8")
+    )
     manifest.contributes.tools[1].id = manifest.contributes.tools[0].id
     writeFileSync(join(dist, "codeg-extension.json"), JSON.stringify(manifest))
     expect(() => verifyPackage(dist)).toThrow(/unique|duplicate/i)
@@ -82,13 +110,12 @@ describe("FigCraft package verification", () => {
 
   it("rejects invalid manifest paths and tool counts", () => {
     const { dist } = fixture()
-    const manifest = JSON.parse(readFileSync(join(dist, "codeg-extension.json"), "utf8"))
+    const manifest = JSON.parse(
+      readFileSync(join(dist, "codeg-extension.json"), "utf8")
+    )
     manifest.contributes.tools.pop()
     manifest.contributes.panels[0].entry = "../outside.html"
     writeFileSync(join(dist, "codeg-extension.json"), JSON.stringify(manifest))
     expect(() => verifyPackage(dist)).toThrow(/18|path|invalid/i)
   })
 })
-
-
-

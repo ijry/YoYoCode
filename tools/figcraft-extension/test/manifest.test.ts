@@ -65,4 +65,3 @@ describe("FigCraft extension manifest", () => {
     expect(manifest.contributes?.mcp ?? []).toEqual([])
   })
 })
-

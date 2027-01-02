@@ -40,24 +40,40 @@ describe("FigCraftBridge", () => {
 
   it("rejects a tool call when no frame has polled", async () => {
     const bridge = new FigCraftBridge()
-    await expect(bridge.call("inspect_document", {}, undefined, controller().signal)).rejects.toMatchObject({
+    await expect(
+      bridge.call("inspect_document", {}, undefined, controller().signal)
+    ).rejects.toMatchObject({
       code: "figcraft_no_frame",
     })
   })
 
   it("routes a call to a live frame for the same conversation before a newer unrelated frame", async () => {
-    const bridge = new FigCraftBridge()
     let time = 1
     const routed = new FigCraftBridge({ now: () => time++ })
-    const firstPoll = routed.poll({ frameNonce: "frame-a", conversationId: "conversation-a" }, controller().signal)
-    const secondPoll = routed.poll({ frameNonce: "frame-b", conversationId: "conversation-b" }, controller().signal)
-    const call = routed.call("inspect_document", {}, "conversation-a", controller().signal)
+    const firstPoll = routed.poll(
+      { frameNonce: "frame-a", conversationId: "conversation-a" },
+      controller().signal
+    )
+    const secondPoll = routed.poll(
+      { frameNonce: "frame-b", conversationId: "conversation-b" },
+      controller().signal
+    )
+    const call = routed.call(
+      "inspect_document",
+      {},
+      "conversation-a",
+      controller().signal
+    )
 
     const delivered = await firstPoll
     expect(delivered?.tool).toBe("inspect_document")
     expect(delivered?.input).toEqual({})
     await expectPending(secondPoll)
-    routed.complete({ frameNonce: "frame-a", requestId: delivered!.requestId, result: result() })
+    routed.complete({
+      frameNonce: "frame-a",
+      requestId: delivered!.requestId,
+      result: result(),
+    })
     await expect(call).resolves.toEqual(result())
     routed.shutdown()
   })
@@ -66,14 +82,29 @@ describe("FigCraftBridge", () => {
     const bridge = new FigCraftBridge()
     let time = 1
     const routed = new FigCraftBridge({ now: () => time++ })
-    const oldPoll = routed.poll({ frameNonce: "frame-old", conversationId: "other" }, controller().signal)
-    const newestPoll = routed.poll({ frameNonce: "frame-new", conversationId: "different" }, controller().signal)
-    const call = routed.call("inspect_document", {}, "missing", controller().signal)
+    const oldPoll = routed.poll(
+      { frameNonce: "frame-old", conversationId: "other" },
+      controller().signal
+    )
+    const newestPoll = routed.poll(
+      { frameNonce: "frame-new", conversationId: "different" },
+      controller().signal
+    )
+    const call = routed.call(
+      "inspect_document",
+      {},
+      "missing",
+      controller().signal
+    )
 
     const delivered = await newestPoll
     expect(delivered?.tool).toBe("inspect_document")
     await expectPending(oldPoll)
-    routed.complete({ frameNonce: "frame-new", requestId: delivered!.requestId, result: result() })
+    routed.complete({
+      frameNonce: "frame-new",
+      requestId: delivered!.requestId,
+      result: result(),
+    })
     await expect(call).resolves.toEqual(result())
     routed.shutdown()
     bridge.shutdown()
@@ -81,27 +112,56 @@ describe("FigCraftBridge", () => {
 
   it("queues a second call behind the active call and delivers it after completion", async () => {
     const bridge = new FigCraftBridge()
-    const firstPoll = bridge.poll({ frameNonce: "frame-a" }, controller().signal)
-    const first = bridge.call("inspect_document", {}, undefined, controller().signal)
+    const firstPoll = bridge.poll(
+      { frameNonce: "frame-a" },
+      controller().signal
+    )
+    const first = bridge.call(
+      "inspect_document",
+      {},
+      undefined,
+      controller().signal
+    )
     const firstCall = await firstPoll
-    const second = bridge.call("list_commands", {}, undefined, controller().signal)
+    const second = bridge.call(
+      "list_commands",
+      {},
+      undefined,
+      controller().signal
+    )
 
-    bridge.complete({ frameNonce: "frame-a", requestId: firstCall!.requestId, result: result("first") })
+    bridge.complete({
+      frameNonce: "frame-a",
+      requestId: firstCall!.requestId,
+      result: result("first"),
+    })
     await expect(first).resolves.toEqual(result("first"))
-    const secondCall = await bridge.poll({ frameNonce: "frame-a" }, controller().signal)
+    const secondCall = await bridge.poll(
+      { frameNonce: "frame-a" },
+      controller().signal
+    )
     expect(secondCall?.tool).toBe("list_commands")
-    bridge.complete({ frameNonce: "frame-a", requestId: secondCall!.requestId, result: result("second") })
+    bridge.complete({
+      frameNonce: "frame-a",
+      requestId: secondCall!.requestId,
+      result: result("second"),
+    })
     await expect(second).resolves.toEqual(result("second"))
     bridge.shutdown()
   })
 
   it("rejects a frame whose active-plus-queued call count reaches the cap", async () => {
     const bridge = new FigCraftBridge({ maxQueuedCallsPerFrame: 2 })
-    const initialPoll = bridge.poll({ frameNonce: "frame-a" }, controller().signal)
+    const initialPoll = bridge.poll(
+      { frameNonce: "frame-a" },
+      controller().signal
+    )
     const active = bridge.call("one", {}, undefined, controller().signal)
     await initialPoll
     const queued = bridge.call("two", {}, undefined, controller().signal)
-    await expect(bridge.call("three", {}, undefined, controller().signal)).rejects.toMatchObject({
+    await expect(
+      bridge.call("three", {}, undefined, controller().signal)
+    ).rejects.toMatchObject({
       code: "figcraft_busy",
     })
     bridge.shutdown()
@@ -112,29 +172,56 @@ describe("FigCraftBridge", () => {
   it("resolves exactly one matching request on complete", async () => {
     const bridge = new FigCraftBridge()
     const poll = bridge.poll({ frameNonce: "frame-a" }, controller().signal)
-    const call = bridge.call("inspect_document", {}, undefined, controller().signal)
+    const call = bridge.call(
+      "inspect_document",
+      {},
+      undefined,
+      controller().signal
+    )
     const delivered = await poll
-    bridge.complete({ frameNonce: "frame-a", requestId: delivered!.requestId, result: result("done") })
+    bridge.complete({
+      frameNonce: "frame-a",
+      requestId: delivered!.requestId,
+      result: result("done"),
+    })
     await expect(call).resolves.toEqual(result("done"))
   })
 
   it("rejects duplicate or unknown results without resolving a newer call", async () => {
     const bridge = new FigCraftBridge()
-    const firstPoll = bridge.poll({ frameNonce: "frame-a" }, controller().signal)
+    const firstPoll = bridge.poll(
+      { frameNonce: "frame-a" },
+      controller().signal
+    )
     const first = bridge.call("first", {}, undefined, controller().signal)
     const firstCall = await firstPoll
-    bridge.complete({ frameNonce: "frame-a", requestId: firstCall!.requestId, result: result("first") })
+    bridge.complete({
+      frameNonce: "frame-a",
+      requestId: firstCall!.requestId,
+      result: result("first"),
+    })
     await expect(first).resolves.toEqual(result("first"))
 
-    const secondPoll = bridge.poll({ frameNonce: "frame-a" }, controller().signal)
+    const secondPoll = bridge.poll(
+      { frameNonce: "frame-a" },
+      controller().signal
+    )
     const second = bridge.call("second", {}, undefined, controller().signal)
     const secondCall = await secondPoll
     expect(secondCall?.requestId).not.toBe(firstCall?.requestId)
-    expect(() => bridge.complete({ frameNonce: "frame-a", requestId: firstCall!.requestId, result: result("stale") })).toThrow(
-      expect.objectContaining({ code: "figcraft_stale_result" })
-    )
+    expect(() =>
+      bridge.complete({
+        frameNonce: "frame-a",
+        requestId: firstCall!.requestId,
+        result: result("stale"),
+      })
+    ).toThrow(expect.objectContaining({ code: "figcraft_stale_result" }))
     await expectPending(second)
-    bridge.complete({ frameNonce: "frame-a", requestId: secondCall!.requestId, result: result("second") })
+    bridge.complete({
+      frameNonce: "frame-a",
+      requestId: secondCall!.requestId,
+      result: result("second"),
+    })
     await expect(second).resolves.toEqual(result("second"))
   })
 
@@ -142,15 +229,24 @@ describe("FigCraftBridge", () => {
     const bridge = new FigCraftBridge()
     const callController = controller()
     const poll = bridge.poll({ frameNonce: "frame-a" }, controller().signal)
-    const call = bridge.call("inspect_document", {}, undefined, callController.signal)
+    const call = bridge.call(
+      "inspect_document",
+      {},
+      undefined,
+      callController.signal
+    )
     const delivered = await poll
 
     callController.abort()
 
     await expect(call).rejects.toMatchObject({ code: "figcraft_cancelled" })
-    expect(() => bridge.complete({ frameNonce: "frame-a", requestId: delivered!.requestId, result: result() })).toThrow(
-      expect.objectContaining({ code: "figcraft_stale_result" })
-    )
+    expect(() =>
+      bridge.complete({
+        frameNonce: "frame-a",
+        requestId: delivered!.requestId,
+        result: result(),
+      })
+    ).toThrow(expect.objectContaining({ code: "figcraft_stale_result" }))
   })
 
   it("aborting a poll removes only its waiter and keeps its frame registered", async () => {
@@ -160,10 +256,22 @@ describe("FigCraftBridge", () => {
     pollController.abort()
     await expect(poll).rejects.toMatchObject({ code: "figcraft_cancelled" })
 
-    const call = bridge.call("inspect_document", {}, undefined, controller().signal)
-    const nextPoll = await bridge.poll({ frameNonce: "frame-a" }, controller().signal)
+    const call = bridge.call(
+      "inspect_document",
+      {},
+      undefined,
+      controller().signal
+    )
+    const nextPoll = await bridge.poll(
+      { frameNonce: "frame-a" },
+      controller().signal
+    )
     expect(nextPoll?.tool).toBe("inspect_document")
-    bridge.complete({ frameNonce: "frame-a", requestId: nextPoll!.requestId, result: result() })
+    bridge.complete({
+      frameNonce: "frame-a",
+      requestId: nextPoll!.requestId,
+      result: result(),
+    })
     await expect(call).resolves.toEqual(result())
   })
 
@@ -178,22 +286,32 @@ describe("FigCraftBridge", () => {
 
     await expect(active).rejects.toMatchObject({ code: "figcraft_cancelled" })
     await expect(queued).rejects.toMatchObject({ code: "figcraft_cancelled" })
-    await expect(bridge.call("after-close", {}, undefined, controller().signal)).rejects.toMatchObject({
+    await expect(
+      bridge.call("after-close", {}, undefined, controller().signal)
+    ).rejects.toMatchObject({
       code: "figcraft_no_frame",
     })
   })
 
   it("shutdown rejects every pending poll and tool call", async () => {
     const bridge = new FigCraftBridge()
-    const firstPoll = bridge.poll({ frameNonce: "frame-a" }, controller().signal)
+    const firstPoll = bridge.poll(
+      { frameNonce: "frame-a" },
+      controller().signal
+    )
     const active = bridge.call("active", {}, undefined, controller().signal)
     await firstPoll
-    const waitingPoll = bridge.poll({ frameNonce: "frame-a" }, controller().signal)
+    const waitingPoll = bridge.poll(
+      { frameNonce: "frame-a" },
+      controller().signal
+    )
     const queued = bridge.call("queued", {}, undefined, controller().signal)
 
     bridge.shutdown("test shutdown")
 
-    await expect(waitingPoll).rejects.toMatchObject({ code: "figcraft_cancelled" })
+    await expect(waitingPoll).rejects.toMatchObject({
+      code: "figcraft_cancelled",
+    })
     await expect(active).rejects.toMatchObject({ code: "figcraft_cancelled" })
     await expect(queued).rejects.toMatchObject({ code: "figcraft_cancelled" })
   })
@@ -205,12 +323,15 @@ describe("FigCraftBridge", () => {
     const delivered = await poll
     const large = result("x".repeat(4 * 1024 * 1024 - 4096 + 1))
 
-    expect(() => bridge.complete({ frameNonce: "frame-a", requestId: delivered!.requestId, result: large })).toThrow(
-      expect.objectContaining({ code: "figcraft_result_too_large" })
-    )
-    await expect(call).rejects.toMatchObject({ code: "figcraft_result_too_large" })
+    expect(() =>
+      bridge.complete({
+        frameNonce: "frame-a",
+        requestId: delivered!.requestId,
+        result: large,
+      })
+    ).toThrow(expect.objectContaining({ code: "figcraft_result_too_large" }))
+    await expect(call).rejects.toMatchObject({
+      code: "figcraft_result_too_large",
+    })
   })
 })
-
-
-
