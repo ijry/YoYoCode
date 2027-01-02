@@ -464,6 +464,12 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
+      # The extension has its own lockfile and is intentionally outside the
+      # root workspace; install its SDK so the release type-check can resolve
+      # the extension source included in the static build.
+      - name: Install FigCraft extension dependencies
+        working-directory: tools/figcraft-extension
+        run: pnpm install --ignore-workspace --frozen-lockfile --dangerously-allow-all-builds
       - name: Download bundled FigCraft extension
         uses: actions/download-artifact@v4
         with:
@@ -1411,6 +1417,7 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=4096
         run: |
           pnpm install --frozen-lockfile
+          pnpm --dir tools/figcraft-extension install --ignore-workspace --frozen-lockfile --dangerously-allow-all-builds
           pnpm build
 
       - name: Build server + yoyocode-mcp companion + computer-use helper + yoyo-cli
