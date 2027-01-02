@@ -262,7 +262,7 @@ jobs:
           git -C ../otools/otools-figcraft checkout 09e5f5afe8cd0ab53f13298d06b40401e63b6236
 
       - name: Install FigCraft extension dependencies
-        run: pnpm --dir tools/figcraft-extension install --frozen-lockfile
+        run: pnpm --dir tools/figcraft-extension install --ignore-workspace --frozen-lockfile
 
       - name: Build and verify FigCraft extension
         shell: bash
