@@ -13,7 +13,14 @@ import { spawnSync } from "node:child_process"
 import { adaptFigCraftUi } from "./adapt-figcraft-ui.mjs"
 
 const PACKAGE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..")
-const defaultFigCraftRoot = resolve(PACKAGE_DIR, "../../../../otools/otools-figcraft")
+const defaultFigCraftRoots = [
+  resolve(PACKAGE_DIR, "../../../../otools/otools-figcraft"),
+  resolve(PACKAGE_DIR, "../../otools/otools-figcraft"),
+  resolve(PACKAGE_DIR, "../otools-figcraft"),
+]
+const defaultFigCraftRoot =
+  defaultFigCraftRoots.find((root) => existsSync(join(root, "plugin.json"))) ??
+  defaultFigCraftRoots[0]
 const require = createRequire(import.meta.url)
 
 function readManifest(packageDir) {
@@ -43,10 +50,16 @@ function buildRuntime(packageDir, outDir, source) {
 
 function buildPackage(options = {}) {
   const packageDir = resolve(options.packageDir ?? PACKAGE_DIR)
-  const figcraftRoot = options.figcraftRoot ?? process.env.FIGCRAFT_ROOT ?? defaultFigCraftRoot
+  const figcraftRoot =
+    options.figcraftRoot ?? process.env.FIGCRAFT_ROOT ?? defaultFigCraftRoot
   const root = resolve(figcraftRoot)
-  if (!existsSync(join(root, "plugin.json")) || !existsSync(join(root, "dist"))) {
-    throw new Error(`FigCraft source not found at ${root}; set FIGCRAFT_ROOT to override the repository-relative source.`)
+  if (
+    !existsSync(join(root, "plugin.json")) ||
+    !existsSync(join(root, "dist"))
+  ) {
+    throw new Error(
+      `FigCraft source not found at ${root}; set FIGCRAFT_ROOT to override the repository-relative source.`
+    )
   }
   const manifest = readManifest(packageDir)
   const runtimeSource = join(packageDir, "src", "index.ts")
@@ -75,30 +88,50 @@ function buildPackage(options = {}) {
     write: false,
     logLevel: "silent",
   }).outputFiles[0].text
-  adaptFigCraftUi({ sourceDir: figcraftTarget, destinationDir: figcraftTarget, bridgeScript: frameBundle })
+  adaptFigCraftUi({
+    sourceDir: figcraftTarget,
+    destinationDir: figcraftTarget,
+    bridgeScript: frameBundle,
+  })
   const files = []
   const walk = (dir, prefix = "") => {
-    for (const entry of require("node:fs").readdirSync(dir, { withFileTypes: true })) {
+    for (const entry of require("node:fs").readdirSync(dir, {
+      withFileTypes: true,
+    })) {
       const relative = prefix ? `${prefix}/${entry.name}` : entry.name
       if (entry.isDirectory()) walk(join(dir, entry.name), relative)
       else if (entry.name !== "package.json") files.push(relative)
     }
   }
   walk(outDir)
-  writeFileSync(join(outDir, "package.json"), `${JSON.stringify({ name: "@yoyocode/figcraft-extension", version: manifest.version, files: files.sort() }, null, 2)}\n`)
+  writeFileSync(
+    join(outDir, "package.json"),
+    `${JSON.stringify({ name: "@yoyocode/figcraft-extension", version: manifest.version, files: files.sort() }, null, 2)}\n`
+  )
   return { outDir }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
+if (
+  process.argv[1] &&
+  resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))
+) {
   const root = process.env.FIGCRAFT_ROOT ?? defaultFigCraftRoot
   if (process.argv.includes("--build-figcraft")) {
     const script = join(resolve(root), "scripts", "build-wasm.mjs")
-    const buildEnv = { ...process.env }; delete buildEnv.NO_COLOR; const buildResult = spawnSync("node", [script], { cwd: resolve(root), stdio: "inherit", env: buildEnv }); if (buildResult.error) throw buildResult.error; if (buildResult.status !== 0) throw new Error(`FigCraft WebAssembly build failed with status ${buildResult.status ?? "unknown"}`)
+    const buildEnv = { ...process.env }
+    delete buildEnv.NO_COLOR
+    const buildResult = spawnSync("node", [script], {
+      cwd: resolve(root),
+      stdio: "inherit",
+      env: buildEnv,
+    })
+    if (buildResult.error) throw buildResult.error
+    if (buildResult.status !== 0)
+      throw new Error(
+        `FigCraft WebAssembly build failed with status ${buildResult.status ?? "unknown"}`
+      )
   }
   buildPackage({ packageDir: PACKAGE_DIR, figcraftRoot: root })
 }
 
 export { buildPackage, defaultFigCraftRoot }
-
-
-
