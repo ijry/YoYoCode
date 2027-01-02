@@ -27,6 +27,17 @@ function fixture() {
   writeFileSync(join(figcraftRoot, "dist", "index.html"), "<html></html>")
   writeFileSync(join(packageDir, "codeg-extension.json"), '{"id":"fixture"}')
   writeFileSync(join(packageDir, "README.md"), "fixture README")
+  mkdirSync(join(packageDir, "skills"), { recursive: true })
+  for (const skill of [
+    "design-router.md",
+    "design-core.md",
+    "ui-design.md",
+    "mobile-design.md",
+    "landing-page.md",
+    "dashboard-design.md",
+    "poster-design.md",
+    "design-to-code.md",
+  ]) writeFileSync(join(packageDir, "skills", skill), `# ${skill}`)
   return { root, packageDir, figcraftRoot }
 }
 

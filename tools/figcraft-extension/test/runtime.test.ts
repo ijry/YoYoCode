@@ -21,7 +21,44 @@ async function load() {
   return host
 }
 
+async function loadWithDesignHooks() {
+  const host = createTestHost({ grantedCapabilities: ["hooks:session", "hooks:prompt"] })
+  await host.load(extension)
+  return host
+}
+
 describe("FigCraft extension runtime", () => {
+  it("injects core design guidance when a design session opens", async () => {
+    const host = await loadWithDesignHooks()
+    const output = await host.runHook("session.open.before", {
+      agent: "codex",
+      workingDir: "C:/project",
+      reason: "new",
+      origin: { kind: "user" },
+    })
+    expect(output?.instructions?.[0]).toMatch(/FigCraft|router|路由/i)
+    await host.unload()
+  })
+
+  it("routes a design prompt to one hidden domain guideline", async () => {
+    const host = await loadWithDesignHooks()
+    const output = await host.runHook("prompt.before", {
+      agent: "codex",
+      kind: "prompt",
+      text: "设计一个移动端登录页面",
+      origin: { kind: "user" },
+    })
+    expect(output?.append?.[0]).toMatchObject({ visible: false })
+    expect(output?.append?.[0]?.text).toMatch(/structure|结构/i)
+    expect(output?.append?.[0]?.text).toMatch(/mobile|移动/i)
+    await expect(host.runHook("prompt.before", {
+      agent: "codex",
+      kind: "prompt",
+      text: "修复 Rust 编译错误",
+      origin: { kind: "user" },
+    })).resolves.toBeNull()
+    await host.unload()
+  })
   it("announces all generated tools and the FigCraft panel handler", async () => {
     const host = await load()
     expect(host.initializeResult?.handlers.tools).toEqual(TOOL_IDS)

@@ -17,9 +17,21 @@
   },
   "capabilities": [
     "conversations:read",
-    "folders:read"
+    "folders:read",
+    "hooks:session",
+    "hooks:prompt"
   ],
   "contributes": {
+    "hooks": [
+      {
+        "event": "session.open.before",
+        "onError": "pass"
+      },
+      {
+        "event": "prompt.before",
+        "onError": "pass"
+      }
+    ],
     "tools": [
       {
         "id": "list_commands",

@@ -9,6 +9,16 @@ const FORBIDDEN = [
   /X-WorkBuddy-Welcome-Mode/i,
 ]
 const TEXT_EXTENSIONS = new Set([".html", ".js", ".mjs", ".json", ".txt", ".css", ".map", ".md"])
+const REQUIRED_SKILLS = [
+  "design-router.md",
+  "design-core.md",
+  "ui-design.md",
+  "mobile-design.md",
+  "landing-page.md",
+  "dashboard-design.md",
+  "poster-design.md",
+  "design-to-code.md",
+]
 
 function walk(dir, prefix = "") {
   const files = []
@@ -50,6 +60,10 @@ export function verifyPackage(distDir) {
     if (ids.has(tool.id)) throw new Error(`duplicate tool id: ${tool.id}`)
     ids.add(tool.id)
   }
+  const skillFiles = REQUIRED_SKILLS.map((skill) => `skills/${skill}`)
+  for (const skill of REQUIRED_SKILLS) {
+    if (!existsSync(join(root, "skills", skill))) throw new Error(`missing FigCraft Skill resource: skills/${skill}`)
+  }
   const wasmFiles = walk(join(root, "ui", "figcraft"), "ui/figcraft").filter((file) => file.endsWith(".wasm"))
   if (wasmFiles.length === 0) throw new Error("package has no FigCraft wasm asset")
 
@@ -64,12 +78,12 @@ export function verifyPackage(distDir) {
     if (hasDrivePath || hasUncPath) absolutePathLeaks.push(`${relativePath}: absolute path`)
   }
   if (absolutePathLeaks.length) throw new Error(`forbidden or absolute path leaks: ${absolutePathLeaks.join("; ")}`)
-  return { toolCount: tools.length, frameEntry: panel.entry, wasmFiles, absolutePathLeaks }
+  return { toolCount: tools.length, frameEntry: panel.entry, wasmFiles, skillFiles, absolutePathLeaks }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
   const dist = process.argv[2] ?? join(resolve(fileURLToPath(import.meta.url)), "..", "..", "dist")
   const report = verifyPackage(dist)
-  console.log(`package verified: ${report.toolCount} tools, ${report.wasmFiles.length} wasm files`)
+  console.log(`package verified: ${report.toolCount} tools, ${report.wasmFiles.length} wasm files, ${report.skillFiles.length} design skills`)
 }
 

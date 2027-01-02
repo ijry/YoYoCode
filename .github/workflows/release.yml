@@ -218,10 +218,74 @@ jobs:
     permissions:
       contents: read
 
+  figcraft-extension:
+    runs-on: ubuntu-22.04
+    needs:
+      - create-draft-release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: "pnpm"
+
+      - name: Install Rust and wasm target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install trunk
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL -o /tmp/trunk.tar.gz \
+            "https://github.com/trunk-rs/trunk/releases/download/v0.21.14/trunk-x86_64-unknown-linux-gnu.tar.gz"
+          tar -xzf /tmp/trunk.tar.gz -C "$HOME/.local/bin" trunk
+          chmod +x "$HOME/.local/bin/trunk"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          trunk --version
+
+      - name: Fetch pinned FigCraft source
+        shell: bash
+        run: |
+          mkdir -p ../otools
+          git clone https://github.com/ootools/otools-figcraft.git ../otools/otools-figcraft
+          git -C ../otools/otools-figcraft checkout 09e5f5afe8cd0ab53f13298d06b40401e63b6236
+
+      - name: Install FigCraft extension dependencies
+        run: pnpm --dir tools/figcraft-extension install --frozen-lockfile
+
+      - name: Build and verify FigCraft extension
+        shell: bash
+        run: |
+          pnpm --dir tools/figcraft-extension run build:figcraft
+          pnpm --dir tools/figcraft-extension run sync-tools -- --write
+          pnpm --dir tools/figcraft-extension run build
+          node tools/figcraft-extension/scripts/verify-package.mjs
+          test -f tools/figcraft-extension/dist/skills/design-core.md
+          test -f tools/figcraft-extension/dist/ui/figcraft/index.html
+
+      - name: Upload bundled FigCraft extension
+        uses: actions/upload-artifact@v4
+        with:
+          name: figcraft-extension
+          path: tools/figcraft-extension/dist
+          if-no-files-found: error
+
   build-tauri:
     needs:
       - create-draft-release
       - speech
+      - figcraft-extension
     environment:
       name: release
     name: Build ${{ matrix.name }}
@@ -397,6 +461,15 @@ jobs:
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Download bundled FigCraft extension
+        uses: actions/download-artifact@v4
+        with:
+          name: figcraft-extension
+          path: tools/figcraft-extension/dist
+
+      - name: Verify bundled FigCraft extension
+        run: node tools/figcraft-extension/scripts/verify-package.mjs
 
       # 构建期身份注入：productName / identifier / updater 都在本步改写，
       # git 历史里这些字段与上游逐位相同（见 docs/PLUS-PATCHES.md）。必须在
@@ -1199,6 +1272,7 @@ jobs:
     needs:
       - create-draft-release
       - speech
+      - figcraft-extension
     name: Server ${{ matrix.name }}
     permissions:
       contents: write
@@ -1224,6 +1298,20 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Download bundled FigCraft extension
+        uses: actions/download-artifact@v4
+        with:
+          name: figcraft-extension
+          path: tools/figcraft-extension/dist
+
+      - name: Verify bundled FigCraft extension
+        run: node tools/figcraft-extension/scripts/verify-package.mjs
 
       - name: Enlarge swap on the Linux runner
         # Same as build-tauri above: compiling the codeg crate in release can
@@ -1556,6 +1644,8 @@ jobs:
           cp -r artifacts/yoyocode-speech dist/${{ matrix.artifact }}/yoyocode-speech
           chmod +x dist/${{ matrix.artifact }}/yoyocode-speech/yoyocode-speech
           cp -r out dist/${{ matrix.artifact }}/web
+          mkdir -p dist/${{ matrix.artifact }}/web/extensions
+          cp -r tools/figcraft-extension/dist dist/${{ matrix.artifact }}/web/extensions/yoyocode.figcraft
           tar czf "dist/${{ matrix.artifact }}.tar.gz" -C dist "${{ matrix.artifact }}"
 
       - name: Package (Windows)
@@ -1570,6 +1660,8 @@ jobs:
           # The speech engine: the program and the libraries beside it.
           Copy-Item -Recurse artifacts/yoyocode-speech dist/${{ matrix.artifact }}/yoyocode-speech
           Copy-Item -Recurse out dist/${{ matrix.artifact }}/web
+          New-Item -ItemType Directory -Force -Path dist/${{ matrix.artifact }}/web/extensions | Out-Null
+          Copy-Item -Recurse tools/figcraft-extension/dist dist/${{ matrix.artifact }}/web/extensions/yoyocode.figcraft
           Compress-Archive -Path "dist/${{ matrix.artifact }}" -DestinationPath "dist/${{ matrix.artifact }}.zip"
 
       - name: Smoke test packaged artifact (Unix)
@@ -1582,6 +1674,8 @@ jobs:
           test -x "dist/${{ matrix.artifact }}/yoyocode-mcp"
           test -x "dist/${{ matrix.artifact }}/yoyocode-computer-helper"
           test -x "dist/${{ matrix.artifact }}/yoyo-cli"
+          test -f "dist/${{ matrix.artifact }}/web/extensions/yoyocode.figcraft/codeg-extension.json"
+          test -f "dist/${{ matrix.artifact }}/web/extensions/yoyocode.figcraft/skills/design-core.md"
           test -s "dist/${{ matrix.artifact }}/yoyocode-speech/yoyocode-speech"
           # Read back from the archive itself, which is what an update
           # unpacks: the bit must be set there, and the updater takes no
@@ -1628,6 +1722,9 @@ jobs:
           }
           if (-not (Test-Path "dist/${{ matrix.artifact }}/yoyo-cli.exe")) {
             throw "yoyo-cli.exe missing from packaged artifact"
+          }
+          if (-not (Test-Path "dist/${{ matrix.artifact }}/web/extensions/yoyocode.figcraft/codeg-extension.json")) {
+            throw "bundled FigCraft extension missing from packaged artifact"
           }
           $serverVersion = & "dist/${{ matrix.artifact }}/yoyocode-server.exe" --version
           if ($LASTEXITCODE -ne 0 -or $serverVersion -ne $env:TAG.TrimStart('v')) {

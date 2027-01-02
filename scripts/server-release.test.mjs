@@ -24,6 +24,16 @@ const rustTests = parse(
   readFileSync(join(root, ".github/workflows/test.yml"), "utf8")
 ).jobs.rust
 
+test("desktop and server releases require the bundled FigCraft extension", () => {
+  assert.ok(desktop.needs.includes("figcraft-extension"), "desktop build must wait for FigCraft")
+  assert.ok(server.needs.includes("figcraft-extension"), "server package must wait for FigCraft")
+  const download = desktop.steps.find((step) => step.name === "Download bundled FigCraft extension")
+  assert.ok(download, "desktop build must download the bundled extension")
+  assert.match(download.with?.path ?? "", /tools\/figcraft-extension\/dist/)
+  const config = JSON.parse(readFileSync(join(root, "src-tauri/tauri.conf.json"), "utf8"))
+  assert.equal(config.bundle.resources["../tools/figcraft-extension/dist"], "extensions/yoyocode.figcraft/")
+})
+
 test("Linux speech package verification follows the injected product name", () => {
   const verification = desktop.steps.find(
     (step) => step.name === "Verify the speech engine in the Linux packages"
@@ -561,6 +571,9 @@ test("CI packages one asset with a matching root and unchanged executables", (t)
   )
   mkdirSync(join(dir, "out"))
   writeFileSync(join(dir, "out/index.html"), "fixture frontend")
+  mkdirSync(join(dir, "tools/figcraft-extension/dist/skills"), { recursive: true })
+  writeFileSync(join(dir, "tools/figcraft-extension/dist/codeg-extension.json"), "{}")
+  writeFileSync(join(dir, "tools/figcraft-extension/dist/skills/design-core.md"), "fixture skill")
   const step = server.steps.find((entry) => entry.name === "Package (Unix)")
   const script = step.run.replace(
     /\$\{\{ matrix\.(\w+) \}\}/g,
@@ -573,6 +586,8 @@ test("CI packages one asset with a matching root and unchanged executables", (t)
     .split(/\r?\n/)
   for (const bin of bins) assert.ok(entries.includes(`${name}/${bin}`))
   assert.ok(entries.includes(`${name}/web/index.html`))
+  assert.ok(entries.includes(`${name}/web/extensions/yoyocode.figcraft/codeg-extension.json`))
+  assert.ok(entries.includes(`${name}/web/extensions/yoyocode.figcraft/skills/design-core.md`))
   assert.ok(entries.includes(`${name}/yoyocode-speech/yoyocode-speech`))
   assert.ok(entries.includes(`${name}/yoyocode-speech/libtranscribe.so`))
   assert.ok(entries.every((entry) => entry.startsWith(`${name}/`)))
@@ -614,6 +629,9 @@ test(
     )
     mkdirSync(join(dir, "out"))
     writeFileSync(join(dir, "out/index.html"), "fixture frontend")
+  mkdirSync(join(dir, "tools/figcraft-extension/dist/skills"), { recursive: true })
+  writeFileSync(join(dir, "tools/figcraft-extension/dist/codeg-extension.json"), "{}")
+  writeFileSync(join(dir, "tools/figcraft-extension/dist/skills/design-core.md"), "fixture skill")
     const step = server.steps.find(
       (entry) => entry.name === "Package (Windows)"
     )
@@ -626,7 +644,7 @@ test(
       `$ErrorActionPreference = 'Stop'\n${script}\n
     $name = 'yoyocode-server-windows-x64'
     Expand-Archive -Path "dist/$name.zip" -DestinationPath "check/$name"
-    foreach ($leaf in @('yoyocode-server.exe', 'yoyocode-mcp.exe', 'yoyocode-computer-helper.exe', 'yoyo-cli.exe', 'yoyocode-speech/yoyocode-speech.exe', 'yoyocode-speech/ggml.dll', 'web/index.html')) {
+    foreach ($leaf in @('yoyocode-server.exe', 'yoyocode-mcp.exe', 'yoyocode-computer-helper.exe', 'yoyo-cli.exe', 'yoyocode-speech/yoyocode-speech.exe', 'yoyocode-speech/ggml.dll', 'web/index.html', 'web/extensions/yoyocode.figcraft/codeg-extension.json', 'web/extensions/yoyocode.figcraft/skills/design-core.md')) {
       if (-not (Test-Path "check/$name/$name/$leaf")) { throw "Missing $name/$leaf" }
     }
   `

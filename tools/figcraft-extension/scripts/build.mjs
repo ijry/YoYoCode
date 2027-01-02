@@ -58,6 +58,9 @@ function buildPackage(options = {}) {
     requireFile(join(packageDir, file), `package file missing: ${file}`)
     cpSync(join(packageDir, file), join(outDir, file))
   }
+  const skillsSource = join(packageDir, "skills")
+  requireFile(skillsSource, "Skill resources missing: skills")
+  cpSync(skillsSource, join(outDir, "skills"), { recursive: true })
   buildRuntime(packageDir, outDir, runtimeSource)
   const figcraftTarget = join(outDir, "ui", "figcraft")
   mkdirSync(figcraftTarget, { recursive: true })

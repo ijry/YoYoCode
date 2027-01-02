@@ -71,9 +71,9 @@ use std::time::Duration;
 
 use codeg_extension::events::BackendEventSink;
 use codeg_extension::gate::RevocationGate;
-use codeg_extension::install::{GitCredentialProvider, SourceOverrides, SourceRegistry};
+use codeg_extension::install::{GitCredentialProvider, SourceOverrides, SourceRegistry, SourceSpec};
 use codeg_extension::layout::ExtensionsLayout;
-use codeg_extension::manifest::HostCompat;
+use codeg_extension::manifest::{HostCompat, PackageVersion};
 use codeg_extension::runtime::{
     ActivationSource, DevLinkReload, ExtensionLifecycle, InboundDispatcher, RevokeReason,
 };
@@ -383,6 +383,10 @@ struct LifecycleState {
     /// coordinator, the installer or the dev folder watcher may hold
     /// something to drain). While it is false `shutdown` returns at once.
     ran: bool,
+}
+
+fn bundled_version_is_newer(current: Option<&PackageVersion>, bundled: &PackageVersion) -> bool {
+    current.is_none_or(|installed| bundled > installed)
 }
 
 impl ExtensionHost {
@@ -714,6 +718,54 @@ impl ExtensionHost {
             return Ok(());
         }
         self.start_run().await
+    }
+
+    /// Installs or updates a trusted bundled extension from a package directory.
+    /// Existing installations are never downgraded; an installed copy with the
+    /// same or newer manifest version is left untouched, preserving its enabled
+    /// setting and user-controlled lifecycle state.
+    pub async fn ensure_bundled_extension(&self, package_dir: PathBuf) -> Result<(), HostError> {
+        let manifest_path = package_dir.join("codeg-extension.json");
+        let manifest_text = std::fs::read_to_string(&manifest_path).map_err(|error| {
+            HostError::Startup(format!("bundled extension manifest read failed: {error}"))
+        })?;
+        let manifest: serde_json::Value = serde_json::from_str(&manifest_text).map_err(|error| {
+            HostError::Startup(format!("bundled extension manifest parse failed: {error}"))
+        })?;
+        let id = manifest
+            .get("id")
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| HostError::Startup("bundled extension manifest has no id".to_owned()))?
+            .parse::<codeg_extension::ids::ExtensionId>()
+            .map_err(|error| HostError::Startup(format!("bundled extension id is invalid: {error}")))?;
+        let bundled_version = manifest
+            .get("version")
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| HostError::Startup("bundled extension manifest has no version".to_owned()))?
+            .parse::<PackageVersion>()
+            .map_err(|error| HostError::Startup(format!("bundled extension version is invalid: {error}")))?;
+        let records = self
+            .installer
+            .records()
+            .await
+            .map_err(|error| HostError::Startup(format!("bundled extension records failed: {error}")))?;
+        if !bundled_version_is_newer(records.get(&id).map(|record| &record.version), &bundled_version) {
+            return Ok(());
+        }
+
+        let source = SourceSpec::Dir {
+            path: package_dir.to_string_lossy().into_owned(),
+        };
+        let preview = self
+            .installer
+            .preview_install(source, Some("bundled:yoyocode.figcraft".to_owned()))
+            .await
+            .map_err(|error| HostError::Startup(format!("bundled extension preview failed: {error}")))?;
+        self.installer
+            .confirm_install(&preview.preview_id, &preview.preview.consent_sha256)
+            .await
+            .map_err(|error| HostError::Startup(format!("bundled extension install failed: {error}")))?;
+        Ok(())
     }
 
     /// Stops everything (plan §5 "停止流程"): no new starts; every
@@ -1217,11 +1269,23 @@ impl crate::harness::updates::ExtensionUpdates for SwitchedExtensionUpdates {
 mod tests {
     use std::sync::Arc;
 
+    use codeg_extension::manifest::PackageVersion;
+
     use futures::FutureExt;
 
     use super::HostError;
     use crate::app_state::AppState;
     use crate::db::test_helpers::fresh_in_memory_db;
+
+    #[test]
+    fn bundled_extension_only_replaces_an_older_version() {
+        let current = "1.0.0".parse::<PackageVersion>().expect("version");
+        let same = "1.0.0".parse::<PackageVersion>().expect("version");
+        let newer = "1.1.0".parse::<PackageVersion>().expect("version");
+        assert!(!super::bundled_version_is_newer(Some(&current), &same));
+        assert!(super::bundled_version_is_newer(Some(&current), &newer));
+        assert!(super::bundled_version_is_newer(None, &same));
+    }
 
     /// The late-bound relays hold the gateway and the installer weakly, so
     /// dropping the `AppState` frees the host and every component (and the

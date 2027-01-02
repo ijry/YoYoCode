@@ -3,6 +3,7 @@ declare module "*.mjs" {
     toolCount: number
     frameEntry: string
     wasmFiles: string[]
+    skillFiles: string[]
     absolutePathLeaks: string[]
   }
 }

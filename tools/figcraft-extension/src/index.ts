@@ -6,6 +6,7 @@ import { FigCraftError } from "./errors"
 import { assertFilePolicy } from "./file-policy"
 import generated from "./generated-tools.json"
 import { readWorkspaceFile, workspaceDefaultPath, writeWorkspaceFile } from "./workspace-files"
+import { classifyDesignPrompt, designCoreInstructions, domainInstructions, routerInstructions } from "./skill-router"
 
 const MAX_POLL_INPUT_BYTES = 4096
 
@@ -84,6 +85,21 @@ export default defineExtension({
   activate(codeg) {
     host = codeg
     bridge = new FigCraftBridge()
+    codeg.hooks.on("session.open.before", () => ({
+      instructions: [routerInstructions()],
+    }))
+
+    codeg.hooks.on("prompt.before", (input) => {
+      const domain = classifyDesignPrompt(input.text)
+      if (!domain) return
+      return {
+        append: [{
+          text: `${designCoreInstructions()}\n\n${domainInstructions(domain)}`,
+          visible: false,
+        }],
+      }
+    })
+
     for (const tool of generatedTools()) {
       codeg.tools.handle(tool.name, async (input, context) => {
         try {

@@ -30,6 +30,17 @@ function fixture() {
   writeFileSync(join(dist, "dist", "index.js"), "console.log('runtime')")
   writeFileSync(join(dist, "ui", "figcraft", "index.html"), "<html></html>")
   writeFileSync(join(dist, "ui", "figcraft", "figcraft_bg.wasm"), "wasm")
+  mkdirSync(join(dist, "skills"), { recursive: true })
+  for (const skill of [
+    "design-router.md",
+    "design-core.md",
+    "ui-design.md",
+    "mobile-design.md",
+    "landing-page.md",
+    "dashboard-design.md",
+    "poster-design.md",
+    "design-to-code.md",
+  ]) writeFileSync(join(dist, "skills", skill), `# ${skill}`)
   return { root, dist }
 }
 
@@ -44,6 +55,7 @@ describe("FigCraft package verification", () => {
     expect(report.toolCount).toBe(18)
     expect(report.frameEntry).toBe("ui/figcraft/index.html")
     expect(report.wasmFiles).toEqual(["ui/figcraft/figcraft_bg.wasm"])
+    expect(report.skillFiles).toHaveLength(8)
     expect(report.absolutePathLeaks).toEqual([])
   })
 

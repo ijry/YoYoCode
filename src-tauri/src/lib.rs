@@ -1707,8 +1707,18 @@ mod tauri_app {
                 // intents, activate what is enabled — nothing while the switch
                 // is off. Off the way of the window; never fatal.
                 {
+                    let bundled_extension = app
+                        .path()
+                        .resource_dir()
+                        .ok()
+                        .map(|dir| dir.join("extensions").join("yoyocode.figcraft"));
                     let host = extension_host.clone();
                     tauri::async_runtime::spawn(async move {
+                        if let Some(path) = bundled_extension.filter(|path| path.is_dir()) {
+                            if let Err(error) = host.ensure_bundled_extension(path).await {
+                                tracing::warn!("[extensions] bundled FigCraft install: {error}");
+                            }
+                        }
                         if let Err(error) = host.start().await {
                             tracing::warn!("[extensions] startup: {error}");
                         }

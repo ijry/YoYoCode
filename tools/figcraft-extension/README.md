@@ -42,3 +42,9 @@ stores editable `.figcraft` files by default under
 `.yoyocode/figcraft/`. PNG/SVG/PDF exports with a path are confined to the same
 workspace. The installed package contains the copied FigCraft assets; the
 upstream checkout is only a build/update source.
+
+The same package also includes the FigCraft design guidance under `skills/`.
+The runtime uses Codeg's existing `session.open.before` and `prompt.before`
+hooks to inject the core workflow and route UI, mobile, landing-page,
+dashboard, poster, or design-to-code prompts to one domain guideline. No
+separate Skill installation is required.

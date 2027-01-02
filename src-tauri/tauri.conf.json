@@ -27,7 +27,8 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "../out": "web/"
+      "../out": "web/",
+      "../tools/figcraft-extension/dist": "extensions/yoyocode.figcraft/"
     },
     "externalBin": [
       "binaries/yoyocode-mcp",

@@ -996,8 +996,20 @@ async fn async_main(
     // activate what is enabled — nothing while the switch is off. Never fatal.
     // Every return after this point shuts them down again.
     {
+        let bundled_extension = std::env::var_os("CODEG_BUNDLED_EXTENSION_DIR")
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("CODEG_STATIC_DIR")
+                    .map(PathBuf::from)
+                    .map(|dir| dir.join("extensions").join("yoyocode.figcraft"))
+            });
         let host = state.extensions.clone();
         tokio::spawn(async move {
+            if let Some(path) = bundled_extension.filter(|path| path.is_dir()) {
+                if let Err(error) = host.ensure_bundled_extension(path).await {
+                    tracing::warn!("[extensions] bundled FigCraft install: {error}");
+                }
+            }
             if let Err(error) = host.start().await {
                 tracing::warn!("[extensions] startup: {error}");
             }
