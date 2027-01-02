@@ -120,7 +120,7 @@ if (
     const script = join(resolve(root), "scripts", "build-wasm.mjs")
     const buildEnv = { ...process.env }
     delete buildEnv.NO_COLOR
-    const buildResult = spawnSync("node", [script], {
+    const buildResult = spawnSync(process.execPath, [script], {
       cwd: resolve(root),
       stdio: "inherit",
       env: buildEnv,
